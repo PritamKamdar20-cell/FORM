@@ -1,16 +1,19 @@
 /**
- * Verification delivery checks: request shape for Resend, SMS Gateway for
- * Android and Twilio, failure handling, and the missing-provider path. fetch
- * is stubbed, so no message is ever sent and no credential is needed.
+ * Verification delivery checks: request shape for Plunk, Resend, SMS Gateway
+ * for Android and Twilio, failure handling, and the missing-provider path.
+ * fetch is stubbed, so no message is ever sent and no credential is needed.
  * Run with: bun scripts/verify-delivery.ts
  */
 import {
+  PLUNK_DEFAULT_URL,
   SMS_GATEWAY_DEFAULT_URL,
   codeMessage,
   deliveryConfigured,
   gatewayUrl,
   mailAddress,
+  mailFrom,
   makeSender,
+  plunkUrl,
   smsBody,
 } from "../shared/deliver.ts";
 import { routeAccount, type AccountStore, type AccountUser, type StoredCode } from "../shared/account.ts";
@@ -94,6 +97,40 @@ check(
     gatewayUrl({ SMS_GATEWAY_URL: "not a url" }) === null &&
     deliveryConfigured({ SMS_GATEWAY_USERNAME: "u", SMS_GATEWAY_PASSWORD: "p", SMS_GATEWAY_URL: "not a url" }).phone === false,
 );
+check(
+  "plunk email needs a secret key (sk_) and a usable sender",
+  deliveryConfigured({ PLUNK_API_KEY: "sk_test123" }).email === false &&
+    deliveryConfigured({ PLUNK_API_KEY: "sk_test123", FORM_MAIL_FROM: "hi@form.app" }).email === true,
+);
+check(
+  "plunk refuses a public key, a blank key and a broken sender",
+  deliveryConfigured({ PLUNK_API_KEY: "pk_public123", FORM_MAIL_FROM: "hi@form.app" }).email === false &&
+    deliveryConfigured({ PLUNK_API_KEY: "  sk_test123  ", FORM_MAIL_FROM: "broken-sender" }).email === false &&
+    deliveryConfigured({ PLUNK_API_KEY: "   ", FORM_MAIL_FROM: "hi@form.app" }).email === false &&
+    deliveryConfigured({ PLUNK_API_KEY: "sk_test123", FORM_MAIL_FROM: "hi@form.app" }).email === true,
+);
+check(
+  "plunk falls back to the hosted api, not the retired v1 host",
+  plunkUrl({ PLUNK_API_KEY: "sk_test123" }) === PLUNK_DEFAULT_URL &&
+    plunkUrl({}) === "https://next-api.useplunk.com/v1/send" &&
+    new URL(plunkUrl({})!).hostname === "next-api.useplunk.com",
+);
+check(
+  "plunk accepts a self-hosted http(s) url and refuses a broken one",
+  plunkUrl({ PLUNK_API_URL: " https://plunk.example.com/v1/send " }) === "https://plunk.example.com/v1/send" &&
+    plunkUrl({ PLUNK_API_URL: "http://192.168.1.5:4000/v1/send" }) === "http://192.168.1.5:4000/v1/send" &&
+    plunkUrl({ PLUNK_API_URL: "ftp://plunk.example.com/v1/send" }) === null &&
+    plunkUrl({ PLUNK_API_URL: "not a url" }) === null &&
+    deliveryConfigured({ PLUNK_API_KEY: "sk_test123", FORM_MAIL_FROM: "hi@form.app", PLUNK_API_URL: "not a url" }).email === false,
+);
+check(
+  "sender display name is split from the address for plunk",
+  mailFrom("FORM <hi@form.app>")?.name === "FORM" &&
+    mailFrom("FORM <hi@form.app>")?.email === "hi@form.app" &&
+    mailFrom("hi@form.app")?.name === undefined &&
+    mailFrom("hi@form.app")?.email === "hi@form.app" &&
+    mailFrom("broken") === null,
+);
 check("plain address is kept", mailAddress("hi@form.app") === "hi@form.app");
 check("display name is stripped", mailAddress("FORM <hi@form.app>") === "hi@form.app");
 check("invalid sender is refused", mailAddress("not-an-address") === null);
@@ -106,6 +143,73 @@ check("text carries the code and expiry", mail.text.includes("482913") && mail.t
 check("html is self-contained and carries the code", mail.html.includes("482913") && !mail.html.includes("<script"));
 check("sms body carries the code", smsBody("482913").includes("482913"));
 check("code never appears in a URL-looking string", !/https?:\/\/.*482913/.test(mail.text + smsBody("482913")));
+
+// --- Plunk request (open-source email platform)
+{
+  const { calls, fetchImpl } = stub(200);
+  const send = makeSender({ PLUNK_API_KEY: "sk_secretkey", FORM_MAIL_FROM: "FORM <hi@form.app>" }, fetchImpl)!;
+  const ok = await send("email", "runner@example.com", "111222");
+  check("plunk send succeeds on 200", ok);
+  check("plunk hits the current hosted send endpoint", calls[0]?.url === "https://next-api.useplunk.com/v1/send");
+  check("plunk is a POST", calls[0]?.init.method === "POST");
+  const headers = calls[0]?.init.headers as Record<string, string>;
+  check("plunk uses the secret key as a bearer token", headers.Authorization === "Bearer sk_secretkey");
+  check("plunk posts json", headers["Content-Type"] === "application/json");
+  const body = JSON.parse(String(calls[0]?.init.body));
+  const message = codeMessage("111222");
+  check("plunk sends to the user", body.to === "runner@example.com");
+  check("plunk sends the subject and html body with the code", body.subject === message.subject && body.body === message.html && body.body.includes("111222"));
+  check("plunk gets the sender as name + address", body.from?.name === "FORM" && body.from?.email === "hi@form.app");
+  check("plunk send has a timeout signal", calls[0]?.init.signal instanceof AbortSignal);
+  check("plunk does not send a template id", !("template" in body));
+}
+{
+  const { calls, fetchImpl } = stub(200);
+  const send = makeSender({ PLUNK_API_KEY: " sk_secretkey ", FORM_MAIL_FROM: " hi@form.app " }, fetchImpl)!;
+  await send("email", "a@b.co", "123456");
+  const headers = calls[0]?.init.headers as Record<string, string>;
+  const body = JSON.parse(String(calls[0]?.init.body));
+  check("plunk trims the key before use", headers.Authorization === "Bearer sk_secretkey");
+  check("a bare plunk sender is sent as a plain address", body.from === "hi@form.app");
+}
+{
+  const { calls, fetchImpl } = stub(200);
+  const send = makeSender(
+    { PLUNK_API_KEY: "sk_secretkey", FORM_MAIL_FROM: "FORM <hi@form.app>", PLUNK_API_URL: " https://plunk.example.com/v1/send " },
+    fetchImpl,
+  )!;
+  const ok = await send("email", "a@b.co", "123456");
+  check("plunk can target a self-hosted instance", ok && calls[0]?.url === "https://plunk.example.com/v1/send");
+}
+{
+  for (const status of [401, 403, 422, 500]) {
+    const send = makeSender({ PLUNK_API_KEY: "sk_secretkey", FORM_MAIL_FROM: "hi@form.app" }, stub(status).fetchImpl)!;
+    check(`plunk treats ${status} as not sent`, (await send("email", "a@b.co", "123456")) === false);
+  }
+  const throwing = async () => {
+    throw new Error("offline");
+  };
+  const offline = makeSender({ PLUNK_API_KEY: "sk_secretkey", FORM_MAIL_FROM: "hi@form.app" }, throwing)!;
+  check("plunk network throw returns false", (await offline("email", "a@b.co", "123456")) === false);
+}
+{
+  const { calls, fetchImpl } = stub(200);
+  const plunkOnly = makeSender({ PLUNK_API_KEY: "sk_secretkey", FORM_MAIL_FROM: "hi@form.app" }, fetchImpl)!;
+  check("phone send fails when only plunk is configured", (await plunkOnly("phone", "+91987", "123456")) === false);
+  check("no request is made for phone without an sms provider", calls.length === 0);
+  const publicKey = makeSender({ PLUNK_API_KEY: "pk_public", FORM_MAIL_FROM: "hi@form.app" }, fetchImpl);
+  check("a plunk public key alone gives no sender", publicKey === undefined && calls.length === 0);
+  const both = makeSender(
+    { PLUNK_API_KEY: "sk_secretkey", FORM_MAIL_FROM: "hi@form.app", RESEND_API_KEY: "re_secret", SMS_GATEWAY_USERNAME: "gwuser", SMS_GATEWAY_PASSWORD: "gwpass" },
+    fetchImpl,
+  )!;
+  const okMail = await both("email", "a@b.co", "123456");
+  const okSms = await both("phone", "+91987", "123456");
+  check(
+    "plunk is preferred over resend and the phone gateway over twilio",
+    okMail && okSms && calls.length === 2 && calls[0].url === PLUNK_DEFAULT_URL && calls[1].url === SMS_GATEWAY_DEFAULT_URL,
+  );
+}
 
 // --- Resend request
 {
@@ -272,6 +376,17 @@ check("code never appears in a URL-looking string", !/https?:\/\/.*482913/.test(
   const { calls, fetchImpl } = stub(200);
   const brokenOnly = makeSender({ RESEND_API_KEY: "re", FORM_MAIL_FROM: "broken-sender" }, fetchImpl);
   check("an unusable mail sender alone gives no sender", brokenOnly === undefined && calls.length === 0);
+  const brokenPlunk = makeSender({ PLUNK_API_KEY: "sk_secretkey", FORM_MAIL_FROM: "broken-sender" }, fetchImpl);
+  check("plunk with an unusable sender gives no sender", brokenPlunk === undefined && calls.length === 0);
+  const fallback = stub(200);
+  const resendWhenPlunkBroken = makeSender(
+    { PLUNK_API_KEY: "sk_secretkey", FORM_MAIL_FROM: "hi@form.app", RESEND_API_KEY: "re_fallback", PLUNK_API_URL: "not a url" },
+    fallback.fetchImpl,
+  )!;
+  check(
+    "a broken plunk url falls back to resend instead of failing",
+    (await resendWhenPlunkBroken("email", "a@b.co", "123456")) && fallback.calls[0]?.url === "https://api.resend.com/emails",
+  );
   const withPhone = makeSender(
     { RESEND_API_KEY: "re", FORM_MAIL_FROM: "broken-sender", TWILIO_ACCOUNT_SID: "AC", TWILIO_AUTH_TOKEN: "t", TWILIO_FROM: "+1" },
     fetchImpl,
@@ -377,6 +492,35 @@ function memoryStore(): AccountStore {
     secure: true,
   });
   check("unconfigured deployment refuses signup", res.status === 503 && (res.body as any).code === "no_delivery");
+}
+
+// --- email sign-up end to end through Plunk
+{
+  const { calls, fetchImpl } = stub(200);
+  const send = makeSender({ PLUNK_API_KEY: "sk_secretkey", FORM_MAIL_FROM: "FORM <hi@form.app>" }, fetchImpl);
+  const res = await routeAccount(memoryStore(), {
+    method: "POST",
+    path: "/api/auth/signup",
+    body: { email: "plunk@example.com", password: "hidden-valley" },
+    cookie: null,
+    secure: true,
+    sendCode: send,
+  });
+  check("router signup succeeds when plunk queues the email", res.status === 201 && calls.length === 1 && calls[0].url === PLUNK_DEFAULT_URL);
+  check("router plunk signup never reveals the code", !JSON.stringify(res.body).includes("devCode") && !String(calls[0]?.init.body).includes("devCode"));
+}
+{
+  const { fetchImpl } = stub(401);
+  const send = makeSender({ PLUNK_API_KEY: "sk_secretkey", FORM_MAIL_FROM: "FORM <hi@form.app>" }, fetchImpl);
+  const res = await routeAccount(memoryStore(), {
+    method: "POST",
+    path: "/api/auth/signup",
+    body: { email: "plunkfail@example.com", password: "hidden-valley" },
+    cookie: null,
+    secure: true,
+    sendCode: send,
+  });
+  check("router reports a plunk delivery failure", res.status === 502 && (res.body as any).code === "delivery_failed" && !res.cookie);
 }
 
 // --- phone sign-up end to end through the SMS Gateway sender

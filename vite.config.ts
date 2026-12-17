@@ -13,12 +13,14 @@ import { fileStore } from "./server/devStore.ts";
 
 /**
  * Real OTP delivery in the preview when provider credentials are present in
- * the environment (Resend for email; SMS Gateway for Android or Twilio for
- * SMS). Codes are never shown on screen; without credentials sign-up reports
- * that delivery is not configured.
+ * the environment (Plunk, or Resend as fallback, for email; SMS Gateway for
+ * Android or Twilio for SMS). Codes are never shown on screen; without
+ * credentials sign-up reports that delivery is not configured.
  */
 function deliveryEnv(): DeliveryEnv {
   return {
+    PLUNK_API_KEY: process.env.PLUNK_API_KEY,
+    PLUNK_API_URL: process.env.PLUNK_API_URL,
     RESEND_API_KEY: process.env.RESEND_API_KEY,
     FORM_MAIL_FROM: process.env.FORM_MAIL_FROM,
     SMS_GATEWAY_USERNAME: process.env.SMS_GATEWAY_USERNAME,
@@ -264,8 +266,8 @@ function coachApi(): Plugin {
       cookie: req.headers.cookie ?? null,
       authorization: req.headers.authorization ?? null,
       secure: false,
-      // Codes are only ever delivered by email (Resend) or SMS (SMS Gateway for
-      // Android, or Twilio). They are never returned to the page: without
+      // Codes are only ever delivered by email (Plunk, or Resend) or SMS (SMS
+      // Gateway for Android, or Twilio). They are never returned to the page: without
       // provider credentials sign-up answers 503 "not configured" instead of
       // showing a code on screen.
       sendCode: sender,

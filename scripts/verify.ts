@@ -419,8 +419,11 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
 
   const wrangler = readFileSync("wrangler.jsonc", "utf8").replace(/^\s*\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
   const config = JSON.parse(wrangler);
-  const names = ["RESEND_API_KEY", "FORM_MAIL_FROM", "SMS_GATEWAY_USERNAME", "SMS_GATEWAY_PASSWORD", "SMS_GATEWAY_URL", "SMS_GATEWAY_DEVICE_ID", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM"];
+  const names = ["PLUNK_API_KEY", "PLUNK_API_URL", "RESEND_API_KEY", "FORM_MAIL_FROM", "SMS_GATEWAY_USERNAME", "SMS_GATEWAY_PASSWORD", "SMS_GATEWAY_URL", "SMS_GATEWAY_DEVICE_ID", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM"];
   check("Preview passes the phone-gateway env through to delivery", ["SMS_GATEWAY_USERNAME", "SMS_GATEWAY_PASSWORD", "SMS_GATEWAY_URL", "SMS_GATEWAY_DEVICE_ID"].every((n) => vite.includes(`process.env.${n}`)));
+  check("Preview passes the plunk email env through to delivery", ["PLUNK_API_KEY", "PLUNK_API_URL", "RESEND_API_KEY", "FORM_MAIL_FROM"].every((n) => vite.includes(`process.env.${n}`)));
+  check("Email delivery prefers open-source Plunk and keeps Resend as fallback", readFileSync("shared/deliver.ts", "utf8").includes("if (plunkReady(env)) return sendViaPlunk(env, target, code, fetchImpl);") && readFileSync("shared/deliver.ts", "utf8").includes("const email = plunkReady(env) || resendReady(env);") && readFileSync("shared/deliver.ts", "utf8").includes('PLUNK_DEFAULT_URL = "https://next-api.useplunk.com/v1/send"'));
+  check("Blocked Create account names Plunk for mail", panel.includes("mail (Plunk)") && !panel.includes("mail (Resend)"));
   check("Blocked Create account names the phone gateway as the SMS option", panel.includes("SMS (SMS Gateway for Android)") && !panel.includes("SMS (Twilio)"));
   check("Wrangler requires only the AI key so publishing is never blocked on mail/SMS setup", config.secrets.required.join(",") === "GEMINI_API_KEY" && config.env.development.secrets.required.join(",") === "GEMINI_API_KEY" && config.env.production.secrets.required.join(",") === "GEMINI_API_KEY");
   check("Wrangler documents every delivery secret next to the required list", names.every((n) => readFileSync("wrangler.jsonc", "utf8").includes(n)) && readFileSync("wrangler.jsonc", "utf8").includes("sent ONLY by email or SMS"));
@@ -438,7 +441,7 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
   check("Local preview model bootstrap falls back to a mirror and checks the file size", bootstrap.includes("www.modelscope.cn/models/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/master/") && bootstrap.includes("huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/") && bootstrap.includes('MODEL_BYTES="491400032"') && bootstrap.includes('[ "$(stat -c %s "${MODEL_FILE}.part")" = "$MODEL_BYTES" ]'));
 
   const source = ["src/lib/account.tsx", "shared/deliver.ts", "shared/account.ts", "worker/index.ts", "vite.config.ts"].map((f) => readFileSync(f, "utf8")).join("\n");
-  check("No provider credential is hardcoded in source", !/re_[A-Za-z0-9]{20,}/.test(source) && !/\bAC[0-9a-f]{32}\b/.test(source) && !/\bMG[0-9a-f]{32}\b/.test(source) && !/AIza[0-9A-Za-z_-]{20,}/.test(source));
+  check("No provider credential is hardcoded in source", !/re_[A-Za-z0-9]{20,}/.test(source) && !/\bAC[0-9a-f]{32}\b/.test(source) && !/\bMG[0-9a-f]{32}\b/.test(source) && !/AIza[0-9A-Za-z_-]{20,}/.test(source) && !/\bsk_[A-Za-z0-9]{20,}/.test(source));
 }
 
 // Winter Arc: the December–February season

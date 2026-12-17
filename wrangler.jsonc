@@ -26,9 +26,14 @@
   // screen. Save these in Project Secrets to switch it on for the published
   // site (they are optional for publishing, so the site goes live without them
   // and Create account stays off until they are added):
-  //   email: RESEND_API_KEY + FORM_MAIL_FROM (a Resend-verified sender, e.g.
-  //          "FORM <hello@yourdomain.com>"; onboarding@resend.dev only mails
-  //          the Resend account owner)
+  //   email: PLUNK_API_KEY + FORM_MAIL_FROM, using the open-source Plunk
+  //          platform (github.com/useplunk/plunk). PLUNK_API_KEY is a secret
+  //          key (sk_...) from the Plunk dashboard; FORM_MAIL_FROM is a sender
+  //          on a domain verified in Plunk, e.g. "FORM <hello@yourdomain.com>".
+  //          Optional PLUNK_API_URL points at a self-hosted Plunk (default
+  //          https://next-api.useplunk.com/v1/send). Or RESEND_API_KEY +
+  //          FORM_MAIL_FROM for Resend (onboarding@resend.dev only mails the
+  //          Resend account owner). When both are set, Plunk is used.
   //   SMS:   SMS_GATEWAY_USERNAME + SMS_GATEWAY_PASSWORD from the free,
   //          open-source SMS Gateway for Android app (it texts from your own
   //          Android phone's SIM; the free cloud relay is the default, and

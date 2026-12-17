@@ -100,8 +100,8 @@ export function AccountPanel({ profileName }: { profileName: string }) {
     ? `${channelWord === "email" ? "Email" : "SMS"} codes are switched on when you publish.`
     : `${channelWord === "email" ? "Email" : "SMS"} sign-up is not switched on for this site yet.`;
   const blockedNote = preview
-    ? `This workspace preview cannot send email or SMS. Sign-up opens on your published site once the mail (Resend) and SMS (SMS Gateway for Android) keys are saved in Project Secrets.`
-    : `Codes are sent by email and SMS only. Add the mail (Resend) and SMS (SMS Gateway for Android) keys to this project, then reload.`;
+    ? `This workspace preview cannot send email or SMS. Sign-up opens on your published site once the mail (Plunk) and SMS (SMS Gateway for Android) keys are saved in Project Secrets.`
+    : `Codes are sent by email and SMS only. Add the mail (Plunk) and SMS (SMS Gateway for Android) keys to this project, then reload.`;
 
   const reset = () => {
     setReceipt(null);

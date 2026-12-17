@@ -34,7 +34,7 @@ in the host's secret settings, never in a file in this repository.
 | Feature | Secret names | Notes |
 | --- | --- | --- |
 | AI coach, photo meals | `GEMINI_API_KEY` (optional backup: `GROQ_API_KEY`) | |
-| Email verification codes | `RESEND_API_KEY`, `FORM_MAIL_FROM` | `onboarding@resend.dev` only mails the Resend account owner; other recipients need a verified domain |
+| Email verification codes | `PLUNK_API_KEY`, `FORM_MAIL_FROM` | Open-source [Plunk](https://github.com/useplunk/plunk): `PLUNK_API_KEY` is a secret key (`sk_...`); the sender's domain must be verified in Plunk. Optional `PLUNK_API_URL` for a self-hosted Plunk. Resend (`RESEND_API_KEY`) is used only when Plunk is not configured |
 | SMS verification codes | `SMS_GATEWAY_USERNAME`, `SMS_GATEWAY_PASSWORD` | Free, open-source [SMS Gateway for Android](https://github.com/capcom6/android-sms-gateway): texts from your own Android phone's SIM. Optional `SMS_GATEWAY_URL` (Local Server) and `SMS_GATEWAY_DEVICE_ID` |
 | SMS (alternative) | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` | Used only when the phone gateway is not configured |
 
