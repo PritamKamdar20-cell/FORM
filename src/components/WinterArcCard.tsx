@@ -1,9 +1,24 @@
 import { useState } from "react";
 import { ArrowRight, Beef, Check, Droplets, Dumbbell, Footprints, Plus, Snowflake, Sparkles } from "lucide-react";
 import type { PageAPI } from "../lib/pageTypes";
-import { WINTER_ARC, WINTER_ARC_MISSIONS, arcDaysBetween, arcShortDate, type WinterArcMissionId } from "../data/winterArc";
+import { BrandGlyph } from "./BrandGlyph";
+import {
+  WINTER_ARC,
+  WINTER_ARC_CHALLENGES,
+  WINTER_ARC_MISSIONS,
+  WINTER_ARC_PHASES,
+  arcDaysBetween,
+  arcShortDate,
+  challengeSearchUrl,
+  challengeUrl,
+  type WinterArcMissionId,
+  type WinterArcPhase,
+} from "../data/winterArc";
 import { winterArcProgress } from "../lib/winterArc";
 import { hasWinterArcPlan, winterArcPlan } from "../data/plans";
+
+/** How many challenges a month shows before "Show N more". */
+const CHALLENGE_PREVIEW = 3;
 
 const MISSION_ICONS: Record<WinterArcMissionId, typeof Dumbbell> = {
   train: Dumbbell,
@@ -46,6 +61,31 @@ export function WinterArcCard({ state, profile, update, notify, go, now }: Props
   // Which month of the timeline is "now", or -1 outside the season.
   const monthIndex = status.inSeason ? status.monthIndex : -1;
 
+  // Challenges: tabbed by arc month, opening on the month the arc is in (or
+  // December off-season, when the next arc starts). "Tried" ticks are saved in
+  // the synced app state with everything else.
+  const [challengeMonth, setChallengeMonth] = useState<WinterArcPhase["id"]>(WINTER_ARC_PHASES[monthIndex < 0 ? 0 : monthIndex].id);
+  const [allChallengesShown, setAllChallengesShown] = useState(false);
+  const challengeDone = state.arcChallenges ?? {};
+  // Months can hold more than three videos; the extra ones stay behind a
+  // "Show N more" button so the Today card does not grow too tall on phones.
+  const monthChallenges = WINTER_ARC_CHALLENGES.filter((c) => c.month === challengeMonth);
+  const hiddenChallenges = Math.max(0, monthChallenges.length - CHALLENGE_PREVIEW);
+  const shownChallenges = allChallengesShown ? monthChallenges : monthChallenges.slice(0, CHALLENGE_PREVIEW);
+  const pickChallengeMonth = (month: WinterArcPhase["id"]) => {
+    setChallengeMonth(month);
+    setAllChallengesShown(false);
+  };
+  const doneCount = WINTER_ARC_CHALLENGES.filter((c) => challengeDone[c.id]).length;
+  const toggleChallenge = (id: string) => {
+    update((s) => {
+      const next = { ...(s.arcChallenges ?? {}) };
+      if (next[id]) delete next[id];
+      else next[id] = true;
+      return { ...s, arcChallenges: next };
+    });
+  };
+
   const monthFill = (index: number): number => {
     if (!status.inSeason || monthIndex < 0) return 0;
     const month = season.months[index];
@@ -54,6 +94,97 @@ export function WinterArcCard({ state, profile, update, notify, go, now }: Props
     const elapsed = arcDaysBetween(month.start, status.today) + 1;
     return Math.min(100, Math.max(2, Math.round((elapsed / month.days) * 100)));
   };
+
+  // Shared by both states: in-season it sits between the tally and footer, off-season
+  // it lets people browse the challenges before 1 December.
+  const challengeBlock = (
+    <div className="arc__challenges">
+      <div className="arc__challenges-head">
+        <h3>
+          <BrandGlyph kind="youtube" size={16} /> Winter Arc challenges
+        </h3>
+        <span>
+          {doneCount} of {WINTER_ARC_CHALLENGES.length} tried · videos open on YouTube
+        </span>
+      </div>
+      <div className="arc__challenge-tabs" role="tablist" aria-label="Challenges by arc month">
+        {WINTER_ARC_PHASES.map((phase) => (
+          <button
+            key={phase.id}
+            id={`arc-challenge-tab-${phase.id}`}
+            type="button"
+            role="tab"
+            aria-selected={challengeMonth === phase.id}
+            aria-controls="arc-challenge-panel"
+            className={challengeMonth === phase.id ? "is-active" : ""}
+            onClick={() => pickChallengeMonth(phase.id)}
+          >
+            {phase.name}
+            <em>{WINTER_ARC_CHALLENGES.filter((c) => c.month === phase.id).length}</em>
+          </button>
+        ))}
+      </div>
+      <ul
+        className="arc__challenge-list"
+        id="arc-challenge-panel"
+        role="tabpanel"
+        aria-labelledby={`arc-challenge-tab-${challengeMonth}`}
+      >
+        {shownChallenges.map((challenge) => {
+          const done = Boolean(challengeDone[challenge.id]);
+          return (
+            <li key={challenge.id} className={done ? "is-done" : ""}>
+              <button
+                type="button"
+                className="arc__challenge-tick"
+                aria-pressed={done}
+                aria-label={`Mark “${challenge.title}” as ${done ? "not tried" : "tried"}`}
+                onClick={() => toggleChallenge(challenge.id)}
+              >
+                {done && <Check size={13} />}
+              </button>
+              <div className="arc__challenge-copy">
+                <strong>{challenge.title}</strong>
+                <small>
+                  {challenge.channel} · {challenge.task}
+                </small>
+              </div>
+              <a
+                className="arc__challenge-link"
+                href={challengeUrl(challenge)}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Watch “${challenge.title}” by ${challenge.channel} on YouTube (opens in a new tab)`}
+              >
+                Watch on YouTube <ArrowRight size={13} aria-hidden="true" />
+              </a>
+              <a
+                className="arc__challenge-more"
+                href={challengeSearchUrl(challenge)}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Search YouTube for “${challenge.title}” if the video has moved (opens in a new tab)`}
+                title="Video moved? Search YouTube for it"
+              >
+                Search
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+      {hiddenChallenges > 0 && (
+        <button
+          type="button"
+          className="arc__challenge-toggle"
+          aria-expanded={allChallengesShown}
+          aria-controls="arc-challenge-panel"
+          onClick={() => setAllChallengesShown((v) => !v)}
+        >
+          {allChallengesShown ? "Show fewer" : `Show ${hiddenChallenges} more`}
+        </button>
+      )}
+    </div>
+  );
 
   return (
     <section className={`arc${inSeason ? "" : " arc--offseason"}`} aria-label="Winter Arc season">
@@ -156,6 +287,7 @@ export function WinterArcCard({ state, profile, update, notify, go, now }: Props
               <dd>{progress.stepDays}</dd>
             </div>
           </dl>
+          {challengeBlock}
           <footer className="arc__foot">
             <p>
               <strong>{progress.rate}%</strong> of the arc's weekly targets kept since {arcShortDate(season.start)}.
@@ -179,6 +311,8 @@ export function WinterArcCard({ state, profile, update, notify, go, now }: Props
           </footer>
         </>
       )}
+
+      {!inSeason && challengeBlock}
 
       {!inSeason && (
         <footer className="arc__foot">

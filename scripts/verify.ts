@@ -25,10 +25,11 @@ import {
 import { DIET_PLANS, FOODS, dietPlans, fitPlan, pickDietPlan } from "../src/data/foods";
 import { dietAllows } from "../src/data/diet";
 import { EXERCISES, EXERCISE_MAP, TEMPLATES, TEMPLATE_MAP, filterExercises, sessionPreview, suggestTemplate } from "../src/data/exercises";
-import { WINTER_ARC, WINTER_ARC_MISSIONS, WINTER_ARC_PHASES, addArcDays, arcDaysBetween, arcShortDate, winterArcSeason, winterArcSeasonStarting, winterArcStatus } from "../src/data/winterArc";
+import { WINTER_ARC, WINTER_ARC_CHALLENGES, WINTER_ARC_MISSIONS, WINTER_ARC_PHASES, addArcDays, arcDaysBetween, arcShortDate, challengeSearchUrl, challengeUrl, challengesForMonth, winterArcSeason, winterArcSeasonStarting, winterArcStatus } from "../src/data/winterArc";
 import { winterArcProgress } from "../src/lib/winterArc";
 import { WINTER_ARC_PLAN_DAYS, hasWinterArcPlan, winterArcPlan } from "../src/data/plans";
 import { WinterArcCard } from "../src/components/WinterArcCard";
+import { normalizeState } from "../src/lib/store";
 import { BACK_KEYS, BACK_REGIONS, FIGURE_VIEWS, FRONT_KEYS, FRONT_REGIONS, regionsFor } from "../src/data/figure";
 import { coachAnswer } from "../src/lib/coach";
 import { COACH_CHIPS } from "../src/data/foods";
@@ -540,6 +541,104 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
   check("Off-season card counts down to 1 December and hides live missions", offHtml.includes("Winter Arc opens 1 December.") && offHtml.includes("139 days until the next arc opens") && offHtml.includes("arc--offseason") && !offHtml.includes("This week's missions") && !offHtml.includes("arc__missions") && offHtml.includes("Add the Winter Arc plan"));
   const lastHtml = renderArc(new Date(2027, 1, 28));
   check("Last day of the arc says so", lastHtml.includes("Last day of the arc") && lastHtml.includes("90<em>/90</em>"));
+
+  // Winter Arc challenges: real YouTube videos, grouped by arc month.
+  {
+    const ids = WINTER_ARC_CHALLENGES.map((c) => c.id);
+    const phaseIds = WINTER_ARC_PHASES.map((p) => p.id);
+    check(
+      "Arc challenges have unique ids and 11-character YouTube video ids",
+      WINTER_ARC_CHALLENGES.length >= 9 && new Set(ids).size === ids.length && WINTER_ARC_CHALLENGES.every((c) => /^[A-Za-z0-9_-]{11}$/.test(c.videoId)),
+      JSON.stringify(WINTER_ARC_CHALLENGES.filter((c) => !/^[A-Za-z0-9_-]{11}$/.test(c.videoId)).map((c) => c.id)),
+    );
+    check(
+      "Every arc challenge has a title, channel, task and a real arc month",
+      WINTER_ARC_CHALLENGES.every((c) => c.title.trim().length > 8 && c.channel.trim().length > 2 && c.task.trim().length > 10 && phaseIds.includes(c.month)),
+    );
+    check(
+      "Each arc month has at least three challenges",
+      WINTER_ARC_PHASES.every((p) => challengesForMonth(p.id).length >= 3 && challengesForMonth(p.id).every((c) => c.month === p.id)),
+    );
+    check(
+      "Challenge links open YouTube watch pages with an encoded search fallback",
+      challengeUrl(WINTER_ARC_CHALLENGES[0]) === `https://www.youtube.com/watch?v=${WINTER_ARC_CHALLENGES[0].videoId}` &&
+        WINTER_ARC_CHALLENGES.every((c) => challengeUrl(c).startsWith("https://www.youtube.com/watch?v=")) &&
+        WINTER_ARC_CHALLENGES.every((c) => /^https:\/\/www\.youtube\.com\/results\?search_query=[^\s"&<>]+$/.test(challengeSearchUrl(c))),
+    );
+  }
+  const challengeBlockOf = (html: string) => html.slice(html.indexOf("arc__challenges"), html.indexOf('class="arc__challenge-toggle"') + 400);
+  const decChallenges = challengeBlockOf(decHtml);
+  const decList = WINTER_ARC_CHALLENGES.filter((c) => c.month === "december");
+  const janList = WINTER_ARC_CHALLENGES.filter((c) => c.month === "january");
+  const decHidden = decList.slice(3);
+  check(
+    "December card lists the first three December challenges with watch links that open in a new tab",
+    decHtml.includes("Winter Arc challenges") &&
+      decChallenges.includes('id="arc-challenge-tab-december"') &&
+      decChallenges.includes('role="tabpanel"') &&
+      decList.slice(0, 3).every((c) => decHtml.includes(`href="${challengeUrl(c)}"`) && decHtml.includes(c.channel)) &&
+      decChallenges.includes('target="_blank"') &&
+      decChallenges.includes('rel="noopener noreferrer"') &&
+      !janList.some((c) => decHtml.includes(challengeUrl(c))),
+  );
+  check(
+    "Extra challenges stay behind a Show more button so the card stays short",
+    decHidden.length > 0 &&
+      decHidden.every((c) => !decHtml.includes(challengeUrl(c))) &&
+      decChallenges.includes('class="arc__challenge-toggle"') &&
+      decChallenges.includes(`Show ${decHidden.length} more`) &&
+      decChallenges.includes('aria-expanded="false"') &&
+      decChallenges.includes('aria-controls="arc-challenge-panel"'),
+  );
+  check(
+    "December is the active tab in December and the counts show per month",
+    /id="arc-challenge-tab-december"[^>]*aria-selected="true"/.test(decHtml) &&
+      /id="arc-challenge-tab-january"[^>]*aria-selected="false"/.test(decHtml) &&
+      decHtml.includes(`0 of ${WINTER_ARC_CHALLENGES.length} tried`),
+  );
+  const janChallengeHtml = renderArc(new Date(2027, 0, 15));
+  const janHidden = janList.slice(3);
+  check(
+    "January opens on the first three January challenges with a Show more button",
+    /id="arc-challenge-tab-january"[^>]*aria-selected="true"/.test(janChallengeHtml) &&
+      janList.slice(0, 3).every((c) => janChallengeHtml.includes(`href="${challengeUrl(c)}"`)) &&
+      janHidden.every((c) => !janChallengeHtml.includes(challengeUrl(c))) &&
+      janChallengeHtml.includes(`Show ${janHidden.length} more`) &&
+      !decList.some((c) => janChallengeHtml.includes(challengeUrl(c))),
+  );
+  check(
+    "Every challenge in a month beyond the preview is in the same month list",
+    [...decHidden, ...janHidden, ...WINTER_ARC_CHALLENGES.filter((c) => c.month === "february").slice(3)].every((c) => challengesForMonth(c.month).includes(c)),
+  );
+  const triedHtml = renderArc(new Date(2026, 11, 17), { ...arcState, arcChallenges: { [decList[0].id]: true } });
+  check(
+    "Ticked challenges show as done and are counted",
+    triedHtml.includes("arc__challenge-list") &&
+      (() => {
+        const doneIdx = triedHtml.indexOf('<li class="is-done">');
+        const linkIdx = triedHtml.indexOf(`href="${challengeUrl(decList[0])}"`, doneIdx);
+        const closeIdx = triedHtml.indexOf("</li>", doneIdx);
+        return doneIdx > 0 && linkIdx > doneIdx && linkIdx < closeIdx;
+      })() &&
+      triedHtml.includes(`1 of ${WINTER_ARC_CHALLENGES.length} tried`) &&
+      triedHtml.includes('aria-pressed="true"'),
+  );
+  check(
+    "Off-season card still lets people browse the challenges",
+    offHtml.includes("Winter Arc challenges") &&
+      decList.slice(0, 3).every((c) => offHtml.includes(`href="${challengeUrl(c)}"`)) &&
+      offHtml.includes(`Show ${decHidden.length} more`) &&
+      !offHtml.includes("This week&#x27;s missions") &&
+      offHtml.includes("Add the Winter Arc plan"),
+  );
+  check(
+    "Tried challenges survive a store round-trip without a schema bump",
+    (() => {
+      const restored = normalizeState({ ...arcState, version: 6, arcChallenges: { squats: true, bogus: "yes" } } as never);
+      const fresh = normalizeState({ version: 6 } as never);
+      return restored.arcChallenges?.squats === true && !("bogus" in (restored.arcChallenges ?? {})) && fresh.arcChallenges !== null && typeof fresh.arcChallenges === "object";
+    })(),
+  );
 
   // Wiring and styles
   const todaySrc = readFileSync("src/pages/Today.tsx", "utf8");

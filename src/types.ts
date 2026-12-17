@@ -180,6 +180,8 @@ export interface AppState {
   activities: ActivityEntry[];
   /** Best known step count per day, keyed by local date. */
   steps: Record<string, StepEntry>;
+  /** Winter Arc challenges the person has ticked as tried, keyed by challenge id. */
+  arcChallenges?: Record<string, boolean>;
 }
 
 export type ExerciseGroup = "push" | "pull" | "legs" | "core" | "cardio" | "mobility" | "yoga";

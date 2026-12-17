@@ -338,6 +338,222 @@
   color: rgba(207, 233, 143, 0.82);
 }
 
+/* Winter Arc challenges: real YouTube videos for each arc month */
+.arc__challenges {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(242, 240, 231, 0.13);
+}
+
+.arc__challenges-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.arc__challenges-head h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--paper);
+}
+
+.arc__challenges-head h3 svg {
+  color: #f2a3a3;
+}
+
+.arc__challenges-head span {
+  font-size: 11.5px;
+  color: rgba(242, 240, 231, 0.76);
+  font-variant-numeric: tabular-nums;
+}
+
+.arc__challenge-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(242, 240, 231, 0.07);
+  border: 1px solid rgba(242, 240, 231, 0.1);
+}
+
+.arc__challenge-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(242, 240, 231, 0.8);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.arc__challenge-tabs button em {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(242, 240, 231, 0.12);
+  color: inherit;
+}
+
+.arc__challenge-tabs button:hover {
+  color: var(--paper);
+}
+
+.arc__challenge-tabs button.is-active {
+  background: var(--lime);
+  color: var(--ink);
+}
+
+.arc__challenge-tabs button.is-active em {
+  background: rgba(16, 35, 26, 0.14);
+}
+
+.arc__challenge-tabs button:focus-visible,
+.arc__challenge-tick:focus-visible,
+.arc__challenge-link:focus-visible,
+.arc__challenge-more:focus-visible,
+.arc__challenge-toggle:focus-visible {
+  outline: 2px solid var(--lime);
+  outline-offset: 2px;
+}
+
+.arc__challenge-list {
+  list-style: none;
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.arc__challenge-list li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(242, 240, 231, 0.1);
+  background: rgba(242, 240, 231, 0.055);
+}
+
+.arc__challenge-tick {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 1.5px solid rgba(242, 240, 231, 0.34);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  padding: 0;
+}
+
+.arc__challenge-list li.is-done .arc__challenge-tick {
+  background: var(--lime);
+  border-color: var(--lime);
+}
+
+.arc__challenge-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.arc__challenge-copy strong {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--paper);
+}
+
+.arc__challenge-list li.is-done .arc__challenge-copy strong {
+  color: rgba(207, 233, 143, 0.9);
+}
+
+.arc__challenge-copy small {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: rgba(242, 240, 231, 0.76);
+}
+
+.arc__challenge-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(207, 233, 143, 0.14);
+  border: 1px solid rgba(207, 233, 143, 0.36);
+  color: var(--lime);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.arc__challenge-link:hover {
+  background: var(--lime);
+  color: var(--ink);
+}
+
+.arc__challenge-more {
+  grid-column: 2 / -1;
+  justify-self: start;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(242, 240, 231, 0.62);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.arc__challenge-more:hover {
+  color: var(--paper);
+}
+
+.arc__challenge-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  margin-top: 10px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(242, 240, 231, 0.22);
+  background: transparent;
+  color: var(--paper);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.arc__challenge-toggle:hover {
+  background: rgba(242, 240, 231, 0.08);
+  border-color: rgba(242, 240, 231, 0.4);
+}
+
 /* Season tally */
 .arc__tally {
   display: grid;
@@ -464,6 +680,31 @@
   .arc {
     border-radius: 22px;
     padding: 20px 16px;
+  }
+
+  .arc__challenge-list li {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .arc__challenge-tick {
+    margin-top: 1px;
+  }
+
+  .arc__challenge-link {
+    grid-column: 2 / -1;
+    justify-self: start;
+  }
+
+  .arc__challenge-tabs {
+    width: 100%;
+    border-radius: 16px;
+  }
+
+  .arc__challenge-tabs button {
+    flex: 1 1 0;
+    justify-content: center;
+    padding: 5px 6px;
   }
 
   .arc__months {

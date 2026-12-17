@@ -19,6 +19,7 @@ export const emptyState: AppState = {
   plans: [],
   activities: [],
   steps: {},
+  arcChallenges: {},
 };
 
 type LegacyMessage = { id: string; role: "user" | "coach"; text: string; at: number; source?: "ai" | "local" };
@@ -64,11 +65,22 @@ function normalize(parsed: StoredState): AppState {
         })
         .filter((row): row is [string, StepEntry] => row !== null),
     ),
+    // Additive field (no version bump): older saves simply have none ticked yet.
+    arcChallenges: Object.fromEntries(
+      Object.entries(parsed.arcChallenges && typeof parsed.arcChallenges === "object" ? parsed.arcChallenges : {}).filter(
+        (row): row is [string, boolean] => row[1] === true,
+      ),
+    ),
     workouts: Array.isArray(parsed.workouts) ? parsed.workouts : [],
     food: Array.isArray(parsed.food) ? parsed.food : [],
     water: parsed.water && typeof parsed.water === "object" ? parsed.water : {},
     active: parsed.active ?? null,
   };
+}
+
+/** Public wrapper so check suites can test how older saves are upgraded. */
+export function normalizeState(parsed: Partial<AppState> & { version?: number }): AppState {
+  return normalize(parsed as StoredState);
 }
 
 function load(): AppState {
