@@ -1,0 +1,362 @@
+/* Outdoor games and everyday movement — logged next to the gym work, not apart from it. */
+.activity-panel {
+  display: grid;
+  gap: 18px;
+}
+
+.activity-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+
+.activity-summary span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.activity-summary strong {
+  font-family: "Archivo", sans-serif;
+  font-size: 16px;
+  color: var(--ink);
+}
+
+.activity-tools {
+  display: grid;
+  gap: 12px;
+}
+
+.activity-search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.5);
+  color: var(--ink-3);
+}
+
+.activity-search:focus-within {
+  border-color: var(--ink);
+  background: #fff;
+}
+
+.activity-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.filter-row--tight {
+  gap: 6px;
+}
+
+.filter-row--tight .chip {
+  padding: 6px 11px;
+  font-size: 12px;
+}
+
+.activity-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(178px, 1fr));
+  gap: 10px;
+}
+
+.activity-tile {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  padding: 14px 40px 14px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.45);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+
+.activity-tile:hover {
+  transform: translateY(-2px);
+  border-color: var(--line-strong);
+  background: #fff;
+}
+
+.activity-tile:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 2px;
+}
+
+.activity-tile__kind {
+  font-size: 10px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  font-weight: 700;
+  color: var(--ink-3);
+}
+
+.activity-tile__kind.is-field,
+.activity-tile__kind.is-racket {
+  color: var(--orange-2);
+}
+
+.activity-tile__kind.is-water {
+  color: #2f6d8a;
+}
+
+.activity-tile strong {
+  font-family: "Archivo", sans-serif;
+  font-size: 15px;
+  line-height: 1.2;
+  color: var(--ink);
+}
+
+.activity-tile__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.activity-tile__add {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--bone-2);
+  color: var(--ink);
+}
+
+.activity-tile:hover .activity-tile__add {
+  background: var(--orange);
+}
+
+.activity-empty {
+  font-size: 13px;
+  color: var(--ink-3);
+}
+
+.activity-log {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+
+.activity-log__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+
+.activity-log__head strong {
+  font-family: "Archivo", sans-serif;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.activity-log ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.activity-log li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.4);
+}
+
+.activity-log__main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.activity-log__main strong {
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.activity-log__main span {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.activity-log li em {
+  font-family: "Archivo", sans-serif;
+  font-style: normal;
+  font-size: 14px;
+  color: var(--orange-2);
+  white-space: nowrap;
+}
+
+.activity-form {
+  display: grid;
+  gap: 14px;
+  padding: 4px 0 2px;
+}
+
+.activity-form__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--ink-3);
+}
+
+.activity-form__hint,
+.activity-form__tip {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-3);
+}
+
+.activity-form__tip {
+  padding: 10px 12px;
+  border-left: 2px solid var(--orange);
+  background: var(--orange-soft);
+  border-radius: 0 10px 10px 0;
+  color: var(--ink);
+}
+
+.activity-form__burn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--ink);
+  color: var(--bone);
+}
+
+.activity-form__burn strong {
+  font-family: "Archivo", sans-serif;
+  font-size: 26px;
+  letter-spacing: -0.02em;
+}
+
+.activity-form__burn span {
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+/* Today: a quiet strip that points at the activity log. */
+.activity-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 22px;
+  padding: 22px 26px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: linear-gradient(120deg, rgba(255, 255, 255, 0.55), rgba(207, 233, 143, 0.16));
+}
+
+.activity-strip__lead {
+  flex: 1 1 260px;
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.activity-strip__icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--bone);
+}
+
+.activity-strip h2 {
+  font-family: "Archivo", sans-serif;
+  font-size: 19px;
+  margin: 2px 0 4px;
+}
+
+.activity-strip p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-3);
+  max-width: 46ch;
+}
+
+.activity-strip__figures {
+  display: flex;
+  gap: 22px;
+  flex-wrap: wrap;
+}
+
+.activity-strip__figures div {
+  display: grid;
+  gap: 2px;
+}
+
+.activity-strip__figures strong {
+  font-family: "Archivo", sans-serif;
+  font-size: 22px;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.activity-strip__figures span {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+@media (max-width: 640px) {
+  .activity-grid {
+    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  }
+
+  .activity-strip {
+    padding: 18px;
+    gap: 16px;
+  }
+
+  .activity-strip__figures {
+    gap: 18px;
+  }
+
+  .activity-strip .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .activity-log li {
+    flex-wrap: wrap;
+  }
+}

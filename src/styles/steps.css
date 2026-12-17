@@ -1,0 +1,240 @@
+/* Steps: counted on the phone from its motion sensor, or added by hand. */
+.steps-card {
+  display: grid;
+  gap: 16px;
+}
+
+.steps-source {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  background: var(--bone-2);
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.steps-source.is-sensor {
+  background: var(--ink);
+  color: var(--bone);
+}
+
+.steps-source.is-manual {
+  background: var(--orange-soft);
+  color: var(--orange-2);
+}
+
+.steps-headline {
+  display: grid;
+  gap: 10px;
+}
+
+.steps-headline > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.steps-headline strong {
+  font-family: "Archivo", sans-serif;
+  font-size: clamp(30px, 5vw, 44px);
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.steps-headline span {
+  font-size: 13px;
+  color: var(--ink-3);
+}
+
+.steps-band {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+.steps-week {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  min-height: 74px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.4);
+}
+
+.steps-week__day {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  height: 62px;
+}
+
+.steps-week__bar {
+  display: block;
+  width: 100%;
+  max-width: 22px;
+  border-radius: 4px 4px 2px 2px;
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
+}
+
+.steps-week__day.is-today .steps-week__bar {
+  background: var(--orange);
+}
+
+.steps-week__day em {
+  font-style: normal;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-3);
+}
+
+.steps-week__day.is-today em {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.steps-week__total {
+  margin-left: auto;
+  align-self: center;
+  font-size: 11.5px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.steps-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.steps-live {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bone-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.steps-live svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--ink-3);
+}
+
+.steps-live.is-on {
+  background: color-mix(in srgb, var(--lime) 34%, transparent);
+  color: var(--ink);
+}
+
+.steps-live.is-on svg {
+  color: var(--ink);
+}
+
+.steps-add {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.steps-add__label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.steps-add__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.steps-add__row input {
+  flex: 1 1 140px;
+  min-width: 0;
+  max-width: 220px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+.steps-add__row input:focus {
+  outline: 2px solid var(--orange);
+  outline-offset: 1px;
+}
+
+.steps-note,
+.steps-privacy,
+.steps-error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+}
+
+.steps-note {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bone-2);
+  color: var(--ink-2);
+}
+
+.steps-error {
+  padding: 10px 12px;
+  border-left: 2px solid var(--orange);
+  background: var(--orange-soft);
+  border-radius: 0 10px 10px 0;
+  color: var(--ink);
+}
+
+.steps-privacy {
+  opacity: 0.8;
+}
+
+@media (max-width: 560px) {
+  .steps-week {
+    gap: 5px;
+    padding: 8px;
+  }
+
+  .steps-week__total {
+    display: none;
+  }
+
+  .steps-actions .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .steps-add .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
