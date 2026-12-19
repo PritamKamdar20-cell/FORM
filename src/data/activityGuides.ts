@@ -4,35 +4,64 @@ const g = (instructions: string[], warnings: string[], rules: string[]): MoveGui
 
 /**
  * Instructions, warnings and rules for every activity in ACTIVITIES, keyed by
- * activity id. For games the rules are the ones that keep it fair and safe;
- * for solo activities they are the standards that make the session count.
+ * activity id. For games the rules are the real rules of that sport — players,
+ * scoring, fouls, cards and how a match is won; for solo activities they are
+ * the standards that make the session count.
  */
 export const ACTIVITY_GUIDES: Record<string, MoveGuide> = {
   // ---------------- team and field games ----------------
   football: g(
     ["Warm up for 10 minutes with jogging, leg swings and short sprints before kick-off.", "Play your position, call for the ball and stay on your feet in challenges.", "Cool down with an easy jog and hamstring and calf stretches."],
     ["Wear shin guards and boots suited to the surface; do not play on with a suspected head injury.", "Stop and get help for chest pain, dizziness or a twisted knee that cannot take weight."],
-    ["No slide tackles from behind or with the studs up.", "Respect the referee and opponents; dissent earns a card.", "Drink water at every break."],
+    [
+      "11 players a side (10 outfield and a keeper); a match is two halves of 45 minutes plus stoppage time.",
+      "A goal counts when the whole ball crosses the goal line between the posts and under the bar. Most goals wins.",
+      "Out of play: a throw-in from where the ball left the touchline, or a corner or goal kick when it left the goal line last.",
+      "Offside is called when a player is nearer the opponents' goal line than both the ball and the second-last opponent, in the opponents' half, when the ball is played to them.",
+      "A foul or handball gives a free kick, or a penalty inside the box. A yellow card is a caution; a red card, or two yellows, sends the player off.",
+    ],
   ),
   'football-casual': g(
     ["Pick teams and agree on the pitch size and match length before you start.", "Warm up with a few minutes of passing and easy jogging.", "Play at a pace you can keep up for the whole game."],
     ["Even soft ground can twist an ankle — wear shoes with grip and check the surface for holes or glass.", "Come off if you feel a twinge in the hamstring or groin."],
-    ["Keep challenges gentle — this is a kickabout, not a final.", "Rotate keepers so everyone gets a turn.", "Break every 15–20 minutes for water."],
+    [
+      "Same laws as football on a smaller pitch — 5, 7 or 11 a side depending on the space.",
+      "A goal counts when the whole ball crosses the line; teams change ends at half-time.",
+      "Throw-in when the ball goes out on the side, corner or goal kick when it goes out over the goal line.",
+      "Most kickabouts play without offside; agree that, the match length and the pitch size before kick-off.",
+      "A foul or handball gives a free kick, and a foul in the penalty area is a penalty.",
+    ],
   ),
   basketball: g(
     ["Warm up with easy jogging, defensive slides and lay-up lines.", "On offence, move the ball quickly and cut to open space; on defence, stay low and slide your feet.", "Cool down with a walk and calf and hamstring stretches."],
     ["Tape or brace weak ankles and check the court for wet patches.", "Stop with ankle or knee pain — land with bent knees, not straight legs."],
-    ["No reaching over the back or holding on defence.", "Five fouls and you are out of a full game.", "Drink at every quarter break."],
+    [
+      "Five players a side; four quarters of 10 minutes (FIBA) or 12 minutes (NBA).",
+      "A field goal is 2 points, 3 from beyond the arc, and a free throw is 1. Most points wins.",
+      "A team must get a shot away within 24 seconds and cannot pass back into its own half.",
+      "A player is out after 5 personal fouls (FIBA) or 6 (NBA); the other team shoots free throws once the team foul limit is reached.",
+      "Three seconds in the key, travelling and double dribble are turnovers — the ball goes to the other team.",
+    ],
   ),
   'basketball-shootaround': g(
     ["Start close to the basket with form shooting, then step back to free throws and jump shots.", "Follow every shot and go straight back up for the rebound.", "Finish with 10 free throws and count how many drop."],
     ["Do not shoot on a tired arm for too long; stop with shoulder or wrist pain.", "Check the hoop and backboard are safe before you play."],
-    ["Game shots from game spots — count makes, not attempts.", "Chase your own rebounds.", "Keep the session to 20–40 minutes."],
+    [
+      "A free throw is 1 point, a basket inside the arc 2, and a shot from beyond the arc 3.",
+      "Shoot free throws from behind the line; step over it before the ball touches the rim and the shot does not count.",
+      "Both feet must be behind the arc when you jump for a shot to count 3.",
+      "Game shots from game spots — count makes out of attempts from the same spots each week.",
+    ],
   ),
   cricket: g(
     ["Warm up with light jogging, arm circles and catching drills.", "Bat with a steady stance and call clearly when running between the wickets.", "Fielders walk in with the bowler and back up throws every ball."],
     ["Wear a helmet against fast bowling, pads and gloves when keeping, and never play on with a blow to the head.", "Warm up shoulders before bowling; stop with elbow or shoulder pain."],
-    ["Run only when your partner calls yes, no or wait.", "A no-ball is a free hit — no free swings at the bowler.", "Respect the umpire's decision without argument."],
+    [
+      "Two teams of 11; limited-overs matches are 20 or 50 overs a side, with 10 wickets to lose.",
+      "Runs come from running between the wickets (one per completed length) and boundaries: four along the ground, six over the rope.",
+      "A batter is out bowled, caught, lbw, run out or stumped. A no-ball gives a run and a free hit; a wide also costs a run.",
+      "An over is six legal balls; an innings ends when 10 wickets fall or the overs run out. Most runs wins.",
+    ],
   ),
   'cricket-nets': g(
     ["Warm up the shoulders and jog before you pick up a bat or ball.", "Bat in sets: pick one shot to groove and play each ball on its merits.", "Bowlers bowl in short spells and walk through the action every ball."],
@@ -42,69 +71,147 @@ export const ACTIVITY_GUIDES: Record<string, MoveGuide> = {
   hockey: g(
     ["Warm up with jogging, stick-handling and short passing before the push-back.", "Keep the stick below hip height and play with the flat side of the stick only.", "Cool down with gentle jogging and hamstring stretches."],
     ["Wear a mouth guard and shin guards; never raise the stick above waist height.", "Stop and seek help for a blow to the head, face or knee."],
-    ["No raised sticks and no playing the ball above knee height.", "Only the flat side of the stick may touch the ball.", "Respect umpire decisions and opponents at all times."],
+    [
+      "Two teams of 11 including a goalkeeper; four quarters of 15 minutes.",
+      "A goal counts only from a shot inside the shooting circle (the D). Most goals wins.",
+      "The ball may be played with the flat side of the stick only; the rounded back is a foul.",
+      "No body contact: obstruction, charging or a raised stick gives a free hit, or a penalty corner or stroke inside the D.",
+      "A green card is a 2-minute suspension, a yellow card 5 or 10 minutes, and a red card ends the player's match.",
+    ],
   ),
   rugby: g(
     ["Warm up thoroughly for at least 15 minutes, including tackling technique at walking pace.", "In contact, tackle below the ball carrier's shoulders and wrap the arms.", "Cool down with easy jogging and stretches for the calves and hips."],
     ["Never play contact rugby without a qualified coach and proper mouth guard and boots.", "Any suspected concussion means leaving the pitch for the day and seeing a doctor."],
-    ["Tackle below the shoulders and always wrap the arms.", "No high tackles, tip tackles or shoulder charges.", "Obey the referee; only the captain speaks to them."],
+    [
+      "Two teams of 15 in union, or 7 in sevens; a try is 5 points, a conversion 2, a penalty goal 3 and a drop goal 3.",
+      "The ball must be passed backwards or knocked back. A forward pass or knock-on gives a scrum to the other team.",
+      "A tackler must wrap both arms below the shoulders; a high tackle, tip tackle or shoulder charge is a penalty and usually a card.",
+      "At a ruck or maul, players must stay on their feet, come through the gate and not use their hands in the ruck.",
+      "Offside: players in front of the ball at a ruck, maul or lineout must stay behind their offside line until the ball is played. Only the captain speaks to the referee.",
+    ],
   ),
   baseball: g(
     ["Warm up the shoulders with throwing drills, starting short and moving back.", "Bat with a level swing and run through first base.", "Fielders back up every throw to a base."],
     ["Wear a helmet when batting and never throw a ball at someone's head or back.", "Warm up the arm fully before throwing hard; stop with elbow or shoulder pain."],
-    ["A dropped third strike can be run on only when first base is open.", "Call every ball you go for so fielders do not collide.", "Three outs and the teams change sides."],
+    [
+      "Nine players a side, nine innings each (seven in many softball games), three outs per half-inning and then the teams swap.",
+      "A run scores when a runner crosses home plate. Hits are a single, double, triple or a home run (all four bases).",
+      "Three strikes is an out; four balls is a walk to first base. A foul ball is a strike unless it is the third.",
+      "A runner is out when forced at a base, tagged off a base, caught on the fly or struck out.",
+      "A dropped third strike can be run on only when first base is open.",
+    ],
   ),
   ultimate: g(
     ["Warm up with jogging, cutting and short throws.", "On offence, create space and throw to a teammate; on defence, mark the thrower.", "Sub on and off at every point so everyone stays fresh."],
     ["Non-contact sport: the marker may not touch the thrower.", "Stop with hamstring or ankle pain; warm up the legs well before sprinting."],
-    ["The disc is advanced only by passing — you may not run with it.", "Possession switches when a pass is dropped or intercepted.", "Players call their own fouls; explain briefly and resume."],
+    [
+      "Two teams of seven on the standard field; games are often first to 15 or 17 points, or a time cap.",
+      "The disc is advanced only by passing — you may not run or walk with it.",
+      "Possession switches when a pass is dropped, intercepted or goes out of bounds; the defender takes over the stall count.",
+      "The thrower has 10 seconds to release (the stall count) and the marker must stand a disc's length away to start.",
+      "Non-contact sport: picks and contact are fouls called by the players themselves; after a goal the teams swap ends and the scoring team pulls.",
+    ],
   ),
   volleyball: g(
     ["Warm up with jogging, shoulder circles and easy setting in pairs.", "Call the ball loudly, move your feet, and pass with a platform or set overhead.", "Rotate clockwise after winning back serve."],
     ["Keep the court floor dry and clear; never play with wet hands near the net.", "Stop with finger, shoulder or ankle pain."],
-    ["A team may touch the ball three times but no player twice in a row.", "No touching the net and no crossing the centre line.", "The ball landing on the line is in."],
+    [
+      "Six players a side on court; sets are to 25 points (win by two) and the match is best of five, with the decider to 15.",
+      "A side may touch the ball three times and no player twice in a row; the ball landing on the line is in.",
+      "No touching the net or crossing the centre line; the server may not step on or over the end line when serving.",
+      "A block does not count as one of the three touches, so a team that blocks still has all three hits left.",
+      "Teams rotate clockwise when they win back the serve, and a set continues until a team leads by two.",
+    ],
   ),
   'beach-volleyball': g(
     ["Warm up on the sand with easy jogging and barefoot passing.", "Play two-a-side, calling every ball and moving your feet to get behind it.", "Keep the sets in the sand low and under control."],
     ["Sand hides glass and hard objects — scan the court first and warm up the ankles.", "Wear sunscreen and a hat; drink water often in the heat."],
-    ["Two touches per side unless the first is a block.", "Hand-setting first is a fault in doubles.", "Move around the court to share the sun and the wind."],
+    [
+      "Two players a side on sand; the first two sets are to 21 points (win by two), the decider to 15.",
+      "Two touches per side; if the first touch is a block, the team still has three touches.",
+      "No open-hand setting on the first contact; a hand-set first is a fault.",
+      "The server may stand anywhere behind the end line and may jump-serve; the ball touching the line is in.",
+      "Teams switch ends every 7 points in the first two sets and every 5 in the deciding set.",
+    ],
   ),
 
   // ---------------- racket sports ----------------
   badminton: g(
     ["Warm up with jogging, wrist circles and easy clears across the net.", "Serve diagonally, then move back to the middle of your court after every shot.", "Play to 21 points and switch ends after the first game."],
     ["Drink water between games and check the floor is dry behind you.", "Stop with shoulder, elbow or Achilles pain; ease off on overhead smashes."],
-    ["Serve diagonally underarm and below waist height.", "A shuttle on the line is in.", "Best of three games to 21 points; win by two clear points."],
+    [
+      "Singles is one player a side; a match is best of three games to 21 points, win by two.",
+      "At 20–20 play continues until a side leads by two; at 29–29 the next point wins the game.",
+      "Serve diagonally into the opposite service box, hitting the shuttle below waist height; a serve touching the net and landing in is a let.",
+      "A point and the serve are won on every rally; the server serves from the right court on an even score and the left on an odd score.",
+      "A shuttle landing on the line is in; hit it out or into the net and the point goes to your opponent.",
+    ],
   ),
   'badminton-social': g(
     ["Agree whether you are playing doubles or rotating partners.", "Change sides or partners every few points so everyone plays together.", "Keep games short and friendly — first to 15 or 21."],
     ["Clear the court behind you before stepping back for a lob.", "Keep water nearby and rest between games in warm halls."],
-    ["Serve to the opposite diagonal court.", "Call the score before each serve.", "Rotate players in so nobody sits out for long."],
+    [
+      "Same laws as badminton: games to 21 points, win by two, best of three.",
+      "Serve diagonally into the opposite service box; the server stands on the right on an even score and the left on an odd score.",
+      "In doubles only the server's partner returns the serve, and each team has one serve per turn.",
+      "A shuttle on the line is in; change ends at the end of each game and at 11 points in the deciding game.",
+      "Agree before the first serve whether you are playing doubles, mixed or rotating partners.",
+    ],
   ),
   tennis: g(
     ["Warm up with easy rallies from the service line and shoulder and hip looseners.", "Serve from behind the baseline, starting each point with two serves.", "Recover to the middle between shots and call the score before each point."],
     ["Wear court shoes and keep the court clear of stray balls.", "Stop with elbow or shoulder pain; ease off on serves."],
-    ["Serve diagonally into the service box; two attempts per point.", "The ball landing on the line is in.", "First to six games, win by two; tie-breaks at 6–6."],
+    [
+      "One player a side; points go 15, 30, 40, game. A set is first to six games with a two-game lead; a tie-break (first to 7) settles 6–6.",
+      "Matches are usually best of three sets; you win a point when the opponent cannot return before a second bounce, hits into the net or hits out.",
+      "Serve diagonally into the service box with two attempts per point; a serve clipping the net and landing in is a let and is replayed.",
+      "The ball on the line is in; change ends after every odd game, and the player who received first in a tie-break serves first in the next set.",
+      "The server must stay behind the baseline between the centre mark and the sideline until the serve is struck, or it is a foot fault.",
+    ],
   ),
   'tennis-doubles': g(
     ["Warm up with easy rallies and agree who serves first and from which side.", "One player serves and stays back; the partner poaches at the net when the return is high.", "Change ends after every odd game."],
     ["Call every ball loudly and do not cross your partner's path without a call.", "Keep the court free of balls between points."],
-    ["The serving team decides which partner serves each game.", "Return only from the deuce or advantage side the partner is not covering.", "The ball on the line is in."],
+    [
+      "Two players a side; the serving team decides which partner serves each game.",
+      "Service alternates between the two teams every game, and the partners alternate as server.",
+      "The receiver is the player on the side the serve is directed to; the receiving pair may change who returns between points.",
+      "Serve diagonally into the service box with two attempts per point; the ball on the line is in.",
+      "Sets are first to six games with a two-game lead; at 6–6 a tie-break (first to 7) decides the set.",
+    ],
   ),
   'table-tennis': g(
     ["Warm up with gentle rallies and get your stance low with the knees bent.", "Serve from the palm of the free hand, then return to the ready position.", "Play to 11 points and swap ends after every game."],
     ["Watch the table corners and the floor for stray balls.", "Stand on a dry, clear floor and stop with wrist or shoulder pain."],
-    ["Serve so the ball first bounces on your side, then over the net.", "A ball touching the edge of the table counts as in.", "First to 11, win by two."],
+    [
+      "Games are to 11 points, win by two; a match is best of five or seven games.",
+      "Serve from an open palm so the ball bounces once on your side, over the net and on your opponent's side; the serve changes every two points.",
+      "At 10–10 the serve changes every point and the game goes on until a player leads by two.",
+      "A ball touching the edge of the table counts as in; a serve that clips the net and lands in is a let and is replayed.",
+      "Swap ends after every game and at 5 points in the deciding game.",
+    ],
   ),
   squash: g(
     ["Warm up for 5–10 minutes with easy rallying and cuff the ball short.", "Play your opponent off the back wall, then move straight back to the T.", "Play points to 11 and rest fully between games."],
     ["Wear eye protection and call every shot loudly, especially when you are in front of your opponent.", "Never swing for the ball if your opponent is within reach of your racket."],
-    ["The ball may hit any wall above the tin, then be played before its second bounce.", "A ball that hits the tin or the floor first is out.", "First to 11, win by two."],
+    [
+      "A match is best of five games to 11 points under point-a-rally scoring: the winner of each rally scores.",
+      "At 10–10 the game goes on until a player leads by two.",
+      "The ball may hit any wall above the tin, then must be played before its second bounce; hitting the tin or the floor first is out.",
+      "You also lose the rally if the ball bounces twice or you fail to return a legal shot.",
+      "Obstruction or contact gives a let or a stroke (point) to your opponent; the referee decides, or the players call it in a friendly game.",
+    ],
   ),
   pickleball: g(
     ["Warm up with easy dinks at the kitchen line and shoulder circles.", "Serve underhand diagonally, then move up after your return.", "Play to 11 points, win by two."],
     ["Stay out of the kitchen (non-volley zone) when hitting a volley, and keep the court dry.", "Stop with knee or shoulder pain; warm up the legs first."],
-    ["Serve underhand diagonally into the opposite service box.", "The first two shots of each point (serve and return) must bounce.", "First to 11, win by two."],
+    [
+      "Games are to 11 points, win by two; in traditional scoring only the serving side can score.",
+      "Serve underhand diagonally into the opposite service box from behind the baseline; both partners serve in turn before the serve passes to the other team.",
+      "The first two shots of each point (serve and return) must bounce before anyone may volley.",
+      "The kitchen: you may not volley while touching the non-volley zone line or the zone itself, and you may step in only after the ball has bounced there.",
+      "A serve that touches the net and lands in the correct box is a let and is replayed; one that clips the net and lands out is a fault.",
+    ],
   ),
 
   // ---------------- out and about ----------------
@@ -156,7 +263,13 @@ export const ACTIVITY_GUIDES: Record<string, MoveGuide> = {
   'golf-walk': g(
     ["Warm up with arm circles, side bends and easy practice swings.", "Walk the course at a steady pace, carrying or pushing light, and keep up with the group ahead.", "Stretch your shoulders and back after the round."],
     ["Apply sunscreen and a hat, and drink water every few holes.", "Pause your swing with lightning in the area; stop with back or elbow pain."],
-    ["Let faster groups play through.", "Do not swing a club when anyone is within earshot.", "Repair pitch marks and rake bunkers."],
+    [
+      "Play the ball as it lies; the lowest total of strokes over 9 or 18 holes wins.",
+      "A hole is finished when the ball is holed out; your score for it is the total strokes including penalties.",
+      "Out of bounds or a lost ball costs a stroke and distance: replay from where you last played, adding one penalty stroke.",
+      "A ball in a penalty area (water, red or yellow stakes) costs one penalty stroke: play it as it lies or take relief under the red or yellow rule.",
+      "Let faster groups play through, do not swing when anyone is within earshot, and repair pitch marks and rake bunkers.",
+    ],
   ),
   gardening: g(
     ["Warm up with a short walk and a few toe touches before you bend.", "Lift with your legs, kneel on a pad for ground work and switch sides often.", "Stretch your back and legs afterwards."],

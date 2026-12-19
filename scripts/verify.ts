@@ -687,11 +687,45 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
     ACTIVITIES.length >= 50 && actMissing.length === 0 && actExtra.length === 0 && actThin.length === 0,
     `${ACTIVITIES.length} activities, ${Object.keys(ACTIVITY_GUIDES).length} guides${actMissing.length || actExtra.length || actThin.length ? ` missing ${actMissing} extra ${actExtra} thin ${actThin}` : ""}`,
   );
-  const gameIds = ACTIVITIES.filter((a) => ["field", "racket"].includes(a.kind)).map((a) => a.id);
+  // "Rules" for a game must be the actual laws of that sport: players, scoring,
+  // fouls, cards, how a match is won — not hydration or etiquette tips.
+  const practiceIds = ["cricket-nets", "basketball-shootaround"];
+  const gameIds = ACTIVITIES.filter((a) => (["field", "racket"].includes(a.kind) && !practiceIds.includes(a.id)) || a.id === "golf-walk").map((a) => a.id);
+  const scoring = /\b(goal|goals|point|points|score|scores|scored|runs|try|tries|wins|win|basket|field goal|free throw|hole|strokes)\b/i;
+  const law = /\b(foul|fouls|out of play|out|offside|penalty|card|serve|serves|throw-in|corner|wicket|over|innings|strike|scrum|knock-on|ruck|tackle|block|rotate|rotation|let|fault|kitchen|bounce|tie-break|set|sets|line|disc|stall|arc|dribble|travelling|turnover|penalty area|tee|holed)\b/i;
+  const filler = /\b(drink|hydrate|hydrated|sunscreen|sun|wind|respect|gentle|kickabout|have fun|rotate keepers|break every|nobody sits|everyone gets a turn|stretch)\b/i;
+  const weak = gameIds.filter((id) => {
+    const rules = ACTIVITY_GUIDES[id]?.rules ?? [];
+    return rules.length < 4 || !scoring.test(rules.join(" ")) || !law.test(rules.join(" ")) || rules.some((r) => filler.test(r));
+  });
   check(
-    "Every team and racket game carries its own playing rules",
-    gameIds.length >= 15 && gameIds.every((id) => ACTIVITY_GUIDES[id]?.rules.some((r) => /serve|tackle|foul|out|point|game|out|kitchen|line|no |respect|call|helmet|disc|three|two /i.test(r))),
-    gameIds.join(", "),
+    "Every game's Rules are the real laws of that sport, not tips",
+    gameIds.length >= 18 && weak.length === 0,
+    `${gameIds.length} games${weak.length ? ` weak: ${weak.join(", ")}` : ""}`,
+  );
+  const perGame: [string, RegExp][] = [
+    ["football", /11 players a side.*45 minutes/i],
+    ["football", /offside/i],
+    ["basketball", /24 seconds/i],
+    ["cricket", /six legal balls/i],
+    ["hockey", /shooting circle/i],
+    ["rugby", /scrum/i],
+    ["baseball", /three outs/i],
+    ["ultimate", /10 seconds/i],
+    ["volleyball", /rotate clockwise/i],
+    ["beach-volleyball", /block/i],
+    ["badminton", /29–29/i],
+    ["tennis", /tie-break/i],
+    ["table-tennis", /every two points/i],
+    ["squash", /point-a-rally/i],
+    ["pickleball", /non-volley zone/i],
+    ["golf-walk", /stroke and distance/i],
+  ];
+  const off = perGame.filter(([id, re]) => !re.test((ACTIVITY_GUIDES[id]?.rules ?? []).join(" ")));
+  check(
+    "Each sport's rules carry its own signature laws (offside, 24 seconds, over, scrum, kitchen…)",
+    off.length === 0,
+    off.map(([id]) => id).join(", ") || `${perGame.length} law checks`,
   );
   const actDupes = Object.entries(ACTIVITY_GUIDES).filter(([, g]) => {
     const all = [...g.instructions, ...g.warnings, ...g.rules];
