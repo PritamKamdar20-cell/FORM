@@ -139,6 +139,16 @@ export interface ActivityPreset {
   tip?: string;
 }
 
+/** How to do a move or play a game: the steps, the safety warnings and the rules. */
+export interface MoveGuide {
+  /** How to do it, in order. */
+  instructions: string[];
+  /** Who should scale, skip or stop — shown as "Warning". */
+  warnings: string[];
+  /** What makes a rep or session count. */
+  rules: string[];
+}
+
 /** One logged bout: an outdoor game, a walk, a swim, a class. */
 export interface ActivityEntry {
   id: string;

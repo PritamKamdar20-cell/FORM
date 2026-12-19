@@ -293,7 +293,20 @@ export function activeProvider(keys: AiKeys): AiProvider | null {
   return null;
 }
 
-const MODELS = [MODEL, "gemini-flash-lite-latest", "gemini-2.5-flash-lite"];
+/** Gemini models tried in order: the main one first, then fallbacks if a model is unavailable. */
+export const GEMINI_MODELS = [MODEL, "gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite"];
+
+/**
+ * The Google AI Studio key can be saved under any of the usual names. Returns
+ * the first non-empty one, trimmed, so the Worker and the dev server agree.
+ */
+export function resolveGeminiKey(env: { GEMINI_API_KEY?: string; GOOGLE_API_KEY?: string; GOOGLE_GENERATIVE_AI_API_KEY?: string }): string | undefined {
+  for (const raw of [env.GEMINI_API_KEY, env.GOOGLE_API_KEY, env.GOOGLE_GENERATIVE_AI_API_KEY]) {
+    const key = typeof raw === "string" ? raw.trim() : "";
+    if (key) return key;
+  }
+  return undefined;
+}
 
 /** Groq's OpenAI-compatible endpoint. Free-tier friendly and vision-capable. */
 export const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
@@ -309,7 +322,7 @@ export async function callGemini(apiKey: string | undefined, systemPrompt: strin
   const relaxed = await callOnce(MODEL, apiKey, systemPrompt, turns, question, fetchImpl, false);
   if (relaxed.ok || relaxed.code !== "upstream") return relaxed;
 
-  for (const model of MODELS.slice(1)) {
+  for (const model of GEMINI_MODELS.slice(1)) {
     const retry = await callOnce(model, apiKey, systemPrompt, turns, question, fetchImpl, false);
     if (retry.ok || retry.code !== "upstream") return retry;
   }
@@ -355,7 +368,7 @@ async function callOnce(model: string, apiKey: string | undefined, systemPrompt:
 
     if (!res.ok) {
       const body = await res.text().catch(() => "");
-      if (res.status === 400 && /API_KEY_INVALID|API key not valid/i.test(body)) return { ok: false, code: "invalid_key", status: 401 };
+      if (res.status === 400 && /API_KEY_INVALID|API_KEY_EXPIRED|API key (not valid|expired)/i.test(body)) return { ok: false, code: "invalid_key", status: 401 };
       if (res.status === 401 || res.status === 403) return { ok: false, code: "invalid_key", status: 401 };
       if (res.status === 429) return { ok: false, code: "quota", status: 429 };
       return { ok: false, code: "upstream", status: 502 };

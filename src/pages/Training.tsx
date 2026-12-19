@@ -5,6 +5,7 @@ import {
   Eye,
   Dumbbell,
   Flame,
+  ListChecks,
   Play,
   Plus,
   RotateCcw,
@@ -32,6 +33,8 @@ import { SPLITS, nextPlanDay, planDaysDone } from "../data/plans";
 import { PlanBuilder } from "../components/PlanBuilder";
 import { ActivityLog } from "../components/ActivityLog";
 import { FormDemo } from "../components/FormDemo";
+import { GuidePanel } from "../components/GuidePanel";
+import { exerciseGuide } from "../data/exerciseGuides";
 import { SuccessBurst } from "../components/SuccessBurst";
 import { Chip, EmptyState, Meter, MiniBars, Modal, Ring, SectionHead, Stepper } from "../components/ui";
 import { useConfirm } from "../lib/confirm";
@@ -474,6 +477,18 @@ export function Training({ state, profile, update, notify }: PageAPI) {
                 </p>
               )}
 
+              {currentExercise && (
+                <details className="logger-guide" key={currentExercise.id}>
+                  <summary>
+                    <span>
+                      <ListChecks size={14} aria-hidden="true" /> Instructions, warning &amp; rules
+                    </span>
+                    <em>{exerciseGuide(currentExercise).instructions.length} steps</em>
+                  </summary>
+                  <GuidePanel compact guide={exerciseGuide(currentExercise)} />
+                </details>
+              )}
+
               <div className="logger-inputs">
                 <div className="logger-input">
                   <span>Weight</span>
@@ -808,7 +823,7 @@ export function Training({ state, profile, update, notify }: PageAPI) {
         open={demo !== null}
         onClose={() => setDemo(null)}
         title={demo ? demo.name : "Form"}
-        description={demo ? `${GROUP_LABEL[demo.group]} · ${demo.equipment} · photo form, cues and working muscles` : undefined}
+        description={demo ? `${GROUP_LABEL[demo.group]} · ${demo.equipment} · instructions, warning, rules, photo form and working muscles` : undefined}
         wide
       >
         {demo && <FormDemo exercise={demo} />}

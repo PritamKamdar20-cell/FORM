@@ -25,6 +25,11 @@ import {
 import { DIET_PLANS, FOODS, dietPlans, fitPlan, pickDietPlan } from "../src/data/foods";
 import { dietAllows } from "../src/data/diet";
 import { EXERCISES, EXERCISE_MAP, TEMPLATES, TEMPLATE_MAP, filterExercises, sessionPreview, suggestTemplate } from "../src/data/exercises";
+import { EXERCISE_GUIDES, exerciseGuide } from "../src/data/exerciseGuides";
+import { ACTIVITY_GUIDES, activityGuide } from "../src/data/activityGuides";
+import { ACTIVITY_MAP } from "../src/data/activities";
+import { GuidePanel } from "../src/components/GuidePanel";
+import { FormDemo } from "../src/components/FormDemo";
 import { WINTER_ARC, WINTER_ARC_CHALLENGES, WINTER_ARC_MISSIONS, WINTER_ARC_PHASES, addArcDays, arcDaysBetween, arcShortDate, challengeSearchUrl, challengeUrl, challengesForMonth, winterArcSeason, winterArcSeasonStarting, winterArcStatus } from "../src/data/winterArc";
 import { winterArcProgress } from "../src/lib/winterArc";
 import { WINTER_ARC_PLAN_DAYS, hasWinterArcPlan, winterArcPlan } from "../src/data/plans";
@@ -648,6 +653,108 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
   check("Winter Arc styles are loaded after the step styles", indexCss2.includes('@import "./styles/winter-arc.css";') && indexCss2.indexOf("winter-arc.css") > indexCss2.indexOf("steps.css"));
   check("Winter Arc card is styled for phone widths and reduced motion", arcCss.includes("@media (max-width: 520px)") && arcCss.includes("@media (max-width: 640px)") && arcCss.includes("overflow: hidden") && arcCss.includes("prefers-reduced-motion: reduce"));
   check("Winter Arc adds no new state fields or schema bump", !("winterArc" in base) && !readFileSync("src/types.ts", "utf8").includes("winterArc") && readFileSync("src/lib/store.ts", "utf8").includes("version: 6"));
+}
+
+// Training guides: instructions, warning and rules for every exercise, yoga pose and game
+{
+  const complete = (g: { instructions: string[]; warnings: string[]; rules: string[] } | undefined) =>
+    Boolean(g) && g!.instructions.length >= 2 && g!.warnings.length >= 1 && g!.rules.length >= 2 && [...g!.instructions, ...g!.warnings, ...g!.rules].every((line) => line.trim().length >= 8);
+  const exMissing = EXERCISES.filter((e) => !EXERCISE_GUIDES[e.id]).map((e) => e.id);
+  const exExtra = Object.keys(EXERCISE_GUIDES).filter((id) => !EXERCISE_MAP[id]);
+  const exThin = EXERCISES.filter((e) => !complete(EXERCISE_GUIDES[e.id])).map((e) => e.id);
+  check(
+    "Every exercise and yoga pose has instructions, a warning and rules",
+    EXERCISES.length >= 100 && exMissing.length === 0 && exExtra.length === 0 && exThin.length === 0,
+    `${EXERCISES.length} moves, ${Object.keys(EXERCISE_GUIDES).length} guides${exMissing.length || exExtra.length || exThin.length ? ` missing ${exMissing} extra ${exExtra} thin ${exThin}` : ""}`,
+  );
+  const yogaIds = EXERCISES.filter((e) => e.group === "yoga").map((e) => e.id);
+  check(
+    "Every yoga pose has at least three steps plus a caution and rules",
+    yogaIds.length >= 12 && yogaIds.every((id) => EXERCISE_GUIDES[id]?.instructions.length >= 3 && EXERCISE_GUIDES[id].warnings.length >= 1 && EXERCISE_GUIDES[id].rules.length >= 2),
+    `${yogaIds.length} poses`,
+  );
+  const exDupes = Object.entries(EXERCISE_GUIDES).filter(([, g]) => {
+    const all = [...g.instructions, ...g.warnings, ...g.rules];
+    return new Set(all).size !== all.length;
+  }).map(([id]) => id);
+  check("No exercise guide repeats itself", exDupes.length === 0, exDupes.join(", "));
+
+  const actMissing = ACTIVITIES.filter((a) => !ACTIVITY_GUIDES[a.id]).map((a) => a.id);
+  const actExtra = Object.keys(ACTIVITY_GUIDES).filter((id) => !ACTIVITY_MAP[id]);
+  const actThin = ACTIVITIES.filter((a) => !complete(ACTIVITY_GUIDES[a.id]) || ACTIVITY_GUIDES[a.id].instructions.length < 3).map((a) => a.id);
+  check(
+    "Every game and activity has three instructions, a warning and rules",
+    ACTIVITIES.length >= 50 && actMissing.length === 0 && actExtra.length === 0 && actThin.length === 0,
+    `${ACTIVITIES.length} activities, ${Object.keys(ACTIVITY_GUIDES).length} guides${actMissing.length || actExtra.length || actThin.length ? ` missing ${actMissing} extra ${actExtra} thin ${actThin}` : ""}`,
+  );
+  const gameIds = ACTIVITIES.filter((a) => ["field", "racket"].includes(a.kind)).map((a) => a.id);
+  check(
+    "Every team and racket game carries its own playing rules",
+    gameIds.length >= 15 && gameIds.every((id) => ACTIVITY_GUIDES[id]?.rules.some((r) => /serve|tackle|foul|out|point|game|out|kitchen|line|no |respect|call|helmet|disc|three|two /i.test(r))),
+    gameIds.join(", "),
+  );
+  const actDupes = Object.entries(ACTIVITY_GUIDES).filter(([, g]) => {
+    const all = [...g.instructions, ...g.warnings, ...g.rules];
+    return new Set(all).size !== all.length;
+  }).map(([id]) => id);
+  check("No activity guide repeats itself", actDupes.length === 0, actDupes.join(", "));
+
+  check(
+    "A missing guide falls back to the move's own cue and key point instead of showing nothing",
+    (() => {
+      const g = exerciseGuide({ id: "not-a-real-move", cue: "Brace and move.", keyPoint: "Slow tempo" });
+      return g.instructions[0] === "Brace and move." && g.warnings.length >= 1 && g.rules.includes("Slow tempo") && g.rules.length >= 2;
+    })(),
+  );
+  check(
+    "A missing activity guide falls back to warm-up, play and cool-down with the tip",
+    (() => {
+      const g = activityGuide({ id: "not-a-real-game", name: "Tag", tip: "Keep it light." });
+      return g.instructions.length === 3 && g.instructions[1] === "Keep it light." && g.warnings.length >= 1 && g.rules.length >= 2;
+    })(),
+  );
+
+  const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
+  const treeGuide = exerciseGuide(EXERCISE_MAP["yoga-tree"]);
+  const panelHtml = renderToStaticMarkup(createElement(GuidePanel, { guide: treeGuide }));
+  check(
+    "Guide panel shows Instructions, Warning and Rules with every line",
+    panelHtml.includes("guide__card--how") && panelHtml.includes("guide__card--warn") && panelHtml.includes("guide__card--rules") &&
+      panelHtml.includes("Instructions") && panelHtml.includes("Warning") && panelHtml.includes("Rules") &&
+      treeGuide.instructions.every((l) => panelHtml.includes(esc(l))) && treeGuide.warnings.every((l) => panelHtml.includes(esc(l))) && treeGuide.rules.every((l) => panelHtml.includes(esc(l))) &&
+      /<ol><li>/.test(panelHtml),
+  );
+  const treeDemo = renderToStaticMarkup(createElement(FormDemo, { exercise: EXERCISE_MAP["yoga-tree"] }));
+  const squatDemo = renderToStaticMarkup(createElement(FormDemo, { exercise: EXERCISE_MAP["squat"] }));
+  check(
+    "The form demo for a yoga pose and an exercise both include the guide",
+    treeDemo.includes("form-demo__guide") && treeDemo.includes("guide__card--warn") && treeDemo.includes(esc(treeGuide.instructions[0])) &&
+      squatDemo.includes("guide__card--warn") && squatDemo.includes(esc(EXERCISE_GUIDES["squat"].warnings[0])) &&
+      squatDemo.includes("Instructions") && squatDemo.includes("Warning") && squatDemo.includes("Rules"),
+  );
+  const footballGuide = activityGuide(ACTIVITY_MAP["football"]);
+  const gameHtml = renderToStaticMarkup(createElement(GuidePanel, { guide: footballGuide, compact: true }));
+  check(
+    "A game guide renders compactly with its own instructions, warning and rules",
+    gameHtml.includes("guide--compact") && footballGuide.instructions.every((l) => gameHtml.includes(esc(l))) && gameHtml.includes(esc(footballGuide.rules[0])) && gameHtml.includes("Warning"),
+  );
+
+  const indexCss3 = readFileSync("src/index.css", "utf8");
+  const guideCss = readFileSync("src/styles/guide.css", "utf8");
+  check(
+    "Guide styles are loaded and stack on phones",
+    indexCss3.includes('@import "./styles/guide.css";') && guideCss.includes(".guide__card--warn") && guideCss.includes(".guide__card--rules") && guideCss.includes(".logger-guide") && guideCss.includes("@media (max-width: 700px)"),
+  );
+  const trainingSrc = readFileSync("src/pages/Training.tsx", "utf8");
+  const activitySrc = readFileSync("src/components/ActivityLog.tsx", "utf8");
+  check(
+    "Training puts the guide in the live set logger and the form modal",
+    trainingSrc.includes('className="logger-guide"') && trainingSrc.includes("guide={exerciseGuide(currentExercise)}") && trainingSrc.includes("Instructions, warning &amp; rules") && trainingSrc.includes("instructions, warning, rules, photo form and working muscles"),
+  );
+  check(
+    "Every game and activity shows its guide in the log modal before the Log button",
+    activitySrc.includes("guide={activityGuide(picked)}") && activitySrc.includes('className="activity-form__guide"') && activitySrc.indexOf("activityGuide(picked)") < activitySrc.indexOf("Log {minutes} minutes"),
+  );
 }
 
 // Report

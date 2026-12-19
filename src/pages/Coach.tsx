@@ -53,6 +53,7 @@ export function Coach({ state, profile, update, notify, go }: PageAPI) {
   const [notice, setNotice] = useState<string | null>(null);
   const [noticeCode, setNoticeCode] = useState<string | undefined>(undefined);
   const [serverReason, setServerReason] = useState<string | null>(null);
+  const [provider, setProvider] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<ChatThread | null>(null);
   const [renameTarget, setRenameTarget] = useState<ChatThread | null>(null);
@@ -102,6 +103,7 @@ export function Coach({ state, profile, update, notify, go }: PageAPI) {
         if (!alive) return;
         setAiReady(health.ai);
         setServerReason(health.reason);
+        setProvider(health.provider ?? null);
         if (!health.ai && health.reason === "starting") timer = setTimeout(check, 2500);
       });
     };
@@ -319,7 +321,7 @@ export function Coach({ state, profile, update, notify, go }: PageAPI) {
             <div className="chat-panel__tags">
               {thread?.pinned && <span className="chat-panel__tag is-pinned"><Pin size={11} /> Pinned</span>}
               <span className={`chat-panel__tag ${aiReady === false && serverReason !== "starting" ? "is-offline" : ""}`}>
-                {aiReady === false && serverReason !== "starting" ? "Offline" : "AI"}
+                {aiReady === false && serverReason !== "starting" ? "Offline" : provider === "preview" ? "Preview model" : "AI"}
               </span>
             </div>
           </div>
@@ -529,7 +531,15 @@ export function Coach({ state, profile, update, notify, go }: PageAPI) {
             </div>
             <ul>
               <li>The AI writes each reply from your full profile — age from date of birth, height, weight, activity, goal, diet, units, targets, steps, saved training plan, recent sessions, today's log and the food library.</li>
-              <li>The AI key stays on the server; it is never in this page or your browser storage.</li>
+              <li>
+                {provider === "preview"
+                  ? "This workspace preview runs a small local model because previews never receive Project Secrets. The published site runs the coach on Google Gemini (GEMINI_API_KEY saved in Project Secrets)."
+                  : provider === "gemini"
+                    ? "Running on Google Gemini. The Gemini API key stays on the server; it is never in this page or your browser storage."
+                    : provider === "groq"
+                      ? "Running on Groq as the backup provider. The key stays on the server; it is never in this page or your browser storage."
+                      : "The AI key stays on the server; it is never in this page or your browser storage."}
+              </li>
               <li>That profile snapshot is sent with each question, with or without an account. Your email, phone number and password are never sent.</li>
               <li>If the AI is unreachable, the local rule guide answers instead and says so.</li>
             </ul>

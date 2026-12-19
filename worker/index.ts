@@ -1,4 +1,4 @@
-import { COACH_MODE_PROMPT, buildSystemPrompt, callAi, sanitizeRequest, type AiKeys } from "../shared/coach";
+import { COACH_MODE_PROMPT, buildSystemPrompt, callAi, resolveGeminiKey, sanitizeRequest, type AiKeys } from "../shared/coach";
 import { callAiVision, sanitizeImage } from "../shared/meal";
 import { routeAccount } from "../shared/account";
 import { deliveryConfigured, makeSender, type DeliveryEnv } from "../shared/deliver";
@@ -7,6 +7,9 @@ import { d1Store, type D1Like } from "./store";
 interface Env extends DeliveryEnv {
   ASSETS: { fetch: (request: Request) => Promise<Response> };
   GEMINI_API_KEY?: string;
+  /** Accepted aliases for the same Google AI Studio key. */
+  GOOGLE_API_KEY?: string;
+  GOOGLE_GENERATIVE_AI_API_KEY?: string;
   GROQ_API_KEY?: string;
   DB?: D1Like;
 }
@@ -21,7 +24,7 @@ let lastAiError: string | null = null;
 let lastAiProvider: string | null = null;
 
 function aiKeys(env: Env): AiKeys {
-  return { gemini: env.GEMINI_API_KEY, groq: env.GROQ_API_KEY };
+  return { gemini: resolveGeminiKey(env), groq: env.GROQ_API_KEY?.trim() || undefined };
 }
 
 export default {

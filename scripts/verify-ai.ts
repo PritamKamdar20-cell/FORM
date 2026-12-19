@@ -1,4 +1,4 @@
-import { MODEL, GROQ_URL, GROQ_MODELS, buildSystemPrompt, callGemini, callGroq, callAi, callPreviewModel, buildPreviewPrompt, previewMessages, tidyCoachText, foodsForDiet, sanitizeRequest } from "../shared/coach";
+import { MODEL, GROQ_URL, GROQ_MODELS, buildSystemPrompt, callGemini, callGroq, callAi, callPreviewModel, buildPreviewPrompt, previewMessages, tidyCoachText, foodsForDiet, sanitizeRequest, resolveGeminiKey, GEMINI_MODELS } from "../shared/coach";
 import { callGroqVision, callAiVision } from "../shared/meal";
 import { buildContext } from "../src/lib/ai";
 import type { AppState, Profile } from "../src/types";
@@ -184,7 +184,7 @@ let okCalls: Call[] = [];
 {
   const { impl, calls } = fakeFetch(() => Response.json({ error: { message: "model not found" } }, { status: 404 }));
   const result = await callGemini("k", "S", [], "Q", impl);
-  check("Falls back across model names", calls.length === 4, `${calls.length} attempts`);
+  check("Falls back across every model name in order", calls.length === GEMINI_MODELS.length + 1 && GEMINI_MODELS.every((m, i) => calls[i === 0 ? 0 : i + 1]?.url.includes(`/models/${m}:`)), `${calls.length} attempts: ${calls.map((c) => c.url.split("/models/")[1]?.split(":")[0]).join(", ")}`);
   check("Falls back before giving up", result.code === "upstream");
 }
 
@@ -381,6 +381,42 @@ const mealJson = JSON.stringify({
   check("Preview call with nothing left after tidying is an upstream error", (await callPreviewModel("S", [], "Q", empty.impl)).code === "upstream");
   const noHint = await callAi({ preview: true }, "PLAIN BRIEF", [], "Q", impl);
   check("callAi preview without context still works", noHint.ok && noHint.provider === "preview");
+}
+
+// Google Gemini: the coach's primary provider
+{
+  const env = (e: Record<string, string | undefined>) => resolveGeminiKey(e as never);
+  check("Gemini key is read from GEMINI_API_KEY, GOOGLE_API_KEY or GOOGLE_GENERATIVE_AI_API_KEY", env({ GEMINI_API_KEY: "k1" }) === "k1" && env({ GOOGLE_API_KEY: "k2" }) === "k2" && env({ GOOGLE_GENERATIVE_AI_API_KEY: "k3" }) === "k3");
+  check("Gemini key lookup trims whitespace, skips blanks and prefers GEMINI_API_KEY", env({ GEMINI_API_KEY: "  k1  ", GOOGLE_API_KEY: "k2" }) === "k1" && env({ GEMINI_API_KEY: "   ", GOOGLE_API_KEY: " k2 " }) === "k2" && env({ GEMINI_API_KEY: "", GOOGLE_API_KEY: "" }) === undefined);
+  check("Gemini model chain starts with the main model and lists fallbacks", GEMINI_MODELS[0] === MODEL && GEMINI_MODELS.includes("gemini-flash-lite-latest") && GEMINI_MODELS.includes("gemini-2.5-flash-lite") && new Set(GEMINI_MODELS).size === GEMINI_MODELS.length, GEMINI_MODELS.join(", "));
+
+  const seen: string[] = [];
+  const impl = fakeFetch((call) => {
+    seen.push(String(call.url));
+    return Response.json({ candidates: [{ content: { parts: [{ text: "Ready." }] }, finishReason: "STOP" }] });
+  });
+  const ok = await callAi({ gemini: "gk" }, "SYS", [], "Hi", impl.impl);
+  check("A Gemini key alone runs the coach on Google's Generative Language API", ok.ok && ok.provider === "gemini" && ok.text === "Ready." && seen.length === 1 && seen[0] === `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, seen[0] ?? "");
+  const geminiHeaders = (impl.calls[0]?.init?.headers ?? {}) as Record<string, string>;
+  check("The Gemini request sends the key in the x-goog-api-key header, never in the URL", geminiHeaders["x-goog-api-key"] === "gk" && !seen[0].includes("gk") && !seen[0].includes("key="), "key kept out of URL");
+
+  const both = fakeFetch(() => Response.json({ candidates: [{ content: { parts: [{ text: "From Gemini." }] }, finishReason: "STOP" }] }));
+  const pref = await callAi({ gemini: "gk", groq: "gq" }, "SYS", [], "Hi", both.impl);
+  check("With both keys present Gemini is used first, not Groq", pref.ok && pref.provider === "gemini" && String(both.calls?.[0]?.url ?? "").includes("generativelanguage.googleapis.com"), pref.provider ?? "");
+
+  const calls: string[] = [];
+  const good = await callGemini("gk", "SYS", [], "Hi", async (url) => {
+    calls.push(String(url));
+    return Response.json({ candidates: [{ content: { parts: [{ text: "Answered." }] }, finishReason: "STOP" }] });
+  });
+  check("The first Gemini attempt targets the main model", good.ok && good.model === MODEL && calls[0] === `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, calls[0] ?? "");
+
+  let tries = 0;
+  const expired = await callGemini("expired", "SYS", [], "Hi", async () => {
+    tries += 1;
+    return Response.json({ error: { code: 400, message: "API key expired. Please renew the API key.", status: "INVALID_ARGUMENT", details: [{ reason: "API_KEY_EXPIRED" }] } }, { status: 400 });
+  });
+  check("An expired Google key is reported as invalid_key without pointless retries", expired.code === "invalid_key" && tries === 1, `${expired.code} after ${tries} call(s)`);
 }
 
 const failed = results.filter((r) => !r.pass);

@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
-import { COACH_MODE_PROMPT, buildSystemPrompt, callAi, sanitizeRequest, type AiKeys } from "./shared/coach.ts";
+import { COACH_MODE_PROMPT, buildSystemPrompt, callAi, resolveGeminiKey, sanitizeRequest, type AiKeys } from "./shared/coach.ts";
 import { callAiVision, sanitizeImage } from "./shared/meal.ts";
 import { routeAccount } from "./shared/account.ts";
 import { deliveryConfigured, makeSender, type DeliveryEnv } from "./shared/deliver.ts";
@@ -47,10 +47,14 @@ const LLM_BOOTSTRAP = fileURLToPath(new URL("./scripts/preview-llm/bootstrap.sh"
  */
 const LOCAL_KEY_FILE = process.env.FREECODE_GEMINI_KEY_FILE ?? path.join(os.homedir(), ".cache", "freecode-deps", "preview-ai", "gemini.key");
 function geminiKey(): string | undefined {
-  const fromEnv = process.env.GEMINI_API_KEY?.trim();
+  // GEMINI_API_KEY (or the GOOGLE_API_KEY / GOOGLE_GENERATIVE_AI_API_KEY aliases)
+  // in the server environment, else the single-line key file kept outside the
+  // project for local runs. Preview never receives Project Secrets.
+  const fromEnv = resolveGeminiKey(process.env);
   if (fromEnv) return fromEnv;
   try {
-    return readFileSync(LOCAL_KEY_FILE, "utf8").trim() || undefined;
+    const fromFile = readFileSync(LOCAL_KEY_FILE, "utf8").trim();
+    return fromFile || undefined;
   } catch {
     return undefined;
   }

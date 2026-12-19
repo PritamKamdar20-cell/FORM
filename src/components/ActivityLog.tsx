@@ -3,6 +3,8 @@ import { Flame, Plus, Search, Timer, Trash2 } from "lucide-react";
 import type { ActivityKind, ActivityPreset, IntensityKey } from "../types";
 import type { PageAPI } from "../lib/pageTypes";
 import { ACTIVITIES, ACTIVITY_KINDS, INTENSITY, KIND_LABEL, activityKcal, effectiveMet } from "../data/activities";
+import { activityGuide } from "../data/activityGuides";
+import { GuidePanel } from "./GuidePanel";
 import { dayKey, lastNDays, uid } from "../lib/calc";
 import { SectionHead, Stepper, Chip, EmptyState, Modal } from "./ui";
 import { useConfirm } from "../lib/confirm";
@@ -168,7 +170,7 @@ export function ActivityLog({ state, profile, update, notify }: Pick<PageAPI, "s
         open={Boolean(picked)}
         onClose={() => setPicked(null)}
         title={picked?.name ?? "Log activity"}
-        description="Rough duration and effort is enough — this is an estimate, not a lab test."
+        description="How to play, what to watch out for, the rules — then log it. Rough duration and effort is enough."
       >
         {picked && (
           <div className="activity-form">
@@ -195,6 +197,7 @@ export function ActivityLog({ state, profile, update, notify }: Pick<PageAPI, "s
               </span>
             </div>
             {picked.tip && <p className="activity-form__tip">{picked.tip}</p>}
+            <GuidePanel compact className="activity-form__guide" guide={activityGuide(picked)} />
             <button className="btn btn--primary btn--block" onClick={log}>
               <Plus size={16} /> Log {minutes} minutes
             </button>
