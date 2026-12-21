@@ -398,7 +398,7 @@ export function Onboarding({ onDone }: { onDone: (profile: Profile) => void }) {
                   </button>
                 ))}
               </div>
-              <p className="field-note">{DIETS[diet].note} Meal plans and the coach follow this.</p>
+              <p className="field-note">{DIETS[diet].note} Meal plans and food suggestions follow this.</p>
             </fieldset>
 
             <fieldset className="field-group">

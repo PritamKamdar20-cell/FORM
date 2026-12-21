@@ -3,7 +3,7 @@ export type Goal = "lose" | "maintain" | "gain";
 export type Units = "metric" | "imperial";
 export type ActivityKey = "sedentary" | "light" | "moderate" | "high" | "athlete";
 export type MealKey = "breakfast" | "lunch" | "dinner" | "snack";
-export type Tab = "today" | "nutrition" | "water" | "training" | "coach" | "profile" | "about";
+export type Tab = "today" | "nutrition" | "water" | "training" | "profile" | "about";
 export type DietType = "nonveg" | "veg" | "vegan";
 
 export interface Profile {
@@ -16,7 +16,7 @@ export interface Profile {
   activity: ActivityKey;
   goal: Goal;
   units: Units;
-  /** How the person eats. Drives meal suggestions and the coach's advice. */
+  /** How the person eats. Drives meal plans and food suggestions. */
   diet: DietType;
   /** Length of one step in cm. Distance covered is divided by this to get steps. */
   stepLengthCm: number;
@@ -108,23 +108,6 @@ export interface SplitTemplate {
   days: { label: string; templateId: string }[];
 }
 
-export interface ChatMessage {
-  id: string;
-  role: "user" | "coach";
-  text: string;
-  at: number;
-  source?: "ai" | "local";
-}
-
-export interface ChatThread {
-  id: string;
-  title: string;
-  createdAt: number;
-  updatedAt: number;
-  pinned: boolean;
-  messages: ChatMessage[];
-}
-
 export type ActivityKind = "field" | "racket" | "outdoor" | "water" | "wheels" | "winter" | "fitness";
 
 /** Effort level for a logged bout of movement. */
@@ -137,16 +120,6 @@ export interface ActivityPreset {
   /** Metabolic equivalent from the Compendium of Physical Activities. */
   met: number;
   tip?: string;
-}
-
-/** How to do a move or play a game: the steps, the safety warnings and the rules. */
-export interface MoveGuide {
-  /** How to do it, in order. */
-  instructions: string[];
-  /** Who should scale, skip or stop — shown as "Warning". */
-  warnings: string[];
-  /** What makes a rep or session count. */
-  rules: string[];
 }
 
 /** One logged bout: an outdoor game, a walk, a swim, a class. */
@@ -180,10 +153,6 @@ export interface AppState {
   water: Record<string, number>;
   workouts: WorkoutSession[];
   active: ActiveSession | null;
-  /** Every conversation, newest first is computed on read. */
-  threads: ChatThread[];
-  /** Which conversation the coach tab is showing. */
-  activeThread: string | null;
   /** Saved training plans, newest first. */
   plans: TrainingPlan[];
   /** Outdoor games, walks, swims — anything that is not a gym session. */

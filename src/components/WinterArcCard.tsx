@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowRight, Beef, Check, Droplets, Dumbbell, Footprints, Plus, Snowflake, Sparkles } from "lucide-react";
+import { ArrowRight, Beef, Check, Droplets, Dumbbell, Footprints, Plus, Snowflake } from "lucide-react";
 import type { PageAPI } from "../lib/pageTypes";
 import { BrandGlyph } from "./BrandGlyph";
 import {
@@ -303,9 +303,6 @@ export function WinterArcCard({ state, profile, update, notify, go, now }: Props
                     <Plus size={15} /> Add the Winter Arc plan
                   </>
                 )}
-              </button>
-              <button type="button" className="btn btn--ghost-light" onClick={() => go("coach")}>
-                <Sparkles size={15} /> Ask the coach
               </button>
             </div>
           </footer>

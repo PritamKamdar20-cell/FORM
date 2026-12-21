@@ -25,20 +25,12 @@ import {
 import { DIET_PLANS, FOODS, dietPlans, fitPlan, pickDietPlan } from "../src/data/foods";
 import { dietAllows } from "../src/data/diet";
 import { EXERCISES, EXERCISE_MAP, TEMPLATES, TEMPLATE_MAP, filterExercises, sessionPreview, suggestTemplate } from "../src/data/exercises";
-import { EXERCISE_GUIDES, exerciseGuide } from "../src/data/exerciseGuides";
-import { ACTIVITY_GUIDES, activityGuide } from "../src/data/activityGuides";
-import { ACTIVITY_MAP } from "../src/data/activities";
-import { GuidePanel } from "../src/components/GuidePanel";
-import { FormDemo } from "../src/components/FormDemo";
 import { WINTER_ARC, WINTER_ARC_CHALLENGES, WINTER_ARC_MISSIONS, WINTER_ARC_PHASES, addArcDays, arcDaysBetween, arcShortDate, challengeSearchUrl, challengeUrl, challengesForMonth, winterArcSeason, winterArcSeasonStarting, winterArcStatus } from "../src/data/winterArc";
 import { winterArcProgress } from "../src/lib/winterArc";
 import { WINTER_ARC_PLAN_DAYS, hasWinterArcPlan, winterArcPlan } from "../src/data/plans";
 import { WinterArcCard } from "../src/components/WinterArcCard";
 import { normalizeState } from "../src/lib/store";
 import { BACK_KEYS, BACK_REGIONS, FIGURE_VIEWS, FRONT_KEYS, FRONT_REGIONS, regionsFor } from "../src/data/figure";
-import { coachAnswer } from "../src/lib/coach";
-import { COACH_CHIPS } from "../src/data/foods";
-import { aiFailureReason, isPreviewHost } from "../src/lib/ai";
 import { ACTIVITIES, ACTIVITY_KINDS, activityKcal, effectiveMet } from "../src/data/activities";
 import { DEFAULT_STEP_LENGTH_CM, STEP_GOAL, addDistance, clampStepLength, defaultStepLengthCm, stepBand, stepsForDay, stepsFromDistance, weekSteps } from "../src/lib/steps";
 import { MOTION, MUSCLE_SPOTS } from "../src/data/motion";
@@ -205,44 +197,6 @@ check("streakOf ignores an unlogged today", streakOf(new Set([yesterday])) === 1
 check("pct clamps to 100", pct(150, 100) === 100 && pct(-5, 100) === 0);
 check("lastNDays returns 7 ordered days", (() => { const d = lastNDays(7); return d.length === 7 && d[6] === dk; })());
 
-// Coach
-const state: AppState = {
-  version: 2,
-  profile,
-  onboarded: true,
-  food: [
-    { id: "f1", name: "Chicken", kcal: 500, protein: 50, carbs: 20, fat: 10, qty: 1, serving: "1", meal: "lunch", date: dk },
-  ],
-  water: { [dk]: waterTarget(profile) },
-  workouts: [sample],
-  active: null,
-  threads: [],
-  activeThread: null,
-  plans: [],
-  activities: [],
-};
-const chipAnswers = COACH_CHIPS.map((q) => ({ q, a: coachAnswer(q, state, profile) }));
-check("Every coach prompt returns text", chipAnswers.every((c) => c.a.length > 40), chipAnswers.map((c) => `${c.q}:${c.a.length}`).join(" | "));
-const placeholder = /undefined|\[object|\bNaN\b/;
-check("Coach answers contain no placeholders", chipAnswers.every((c) => !placeholder.test(c.a)), chipAnswers.filter((c) => placeholder.test(c.a)).map((c) => c.q).join(", "));
-check("Coach mentions the calorie target", chipAnswers.some((c) => c.a.includes(String(calorieTarget(profile)))));
-check("BMI question answers with BMI value", coachAnswer("what is my bmi", state, profile).includes(bmi(80, 180).toFixed(1)));
-check("Meal-plan answer includes all four meals", ["Breakfast", "Lunch", "Dinner", "Snack"].every((m) => coachAnswer("build me a meal plan", state, profile).includes(m)));
-const overState: AppState = { ...state, food: [{ ...state.food[0], kcal: 5000 }] };
-check("Over-budget answer says over", /over/i.test(coachAnswer("how am i doing today", overState, profile)));
-check("Fallback answer is helpful", coachAnswer("tell me about quantum physics", state, profile).includes("calorie target"));
-
-// AI failure copy: each code must give a distinct, actionable reason
-const reasons = ["missing_key", "invalid_key", "quota", "blocked", "timeout", "offline", undefined].map((c) => aiFailureReason(c));
-check("Every AI failure code has its own title", new Set(reasons.map((r) => r.title)).size === reasons.length, reasons.map((r) => r.title).join(" | "));
-check("Failure copy never leaks a key shape", reasons.every((r) => !/AIza|AQ\.|x-form-key/.test(r.body + r.title)));
-check("Missing key is reported as a setup problem", /server/i.test(aiFailureReason("missing_key").body));
-check("Rejected key is reported as rejected", /refused|rejected/i.test(aiFailureReason("invalid_key").title + aiFailureReason("invalid_key").body));
-check("Transient failures are retryable", aiFailureReason("timeout").fixable && aiFailureReason("upstream").fixable);
-check("Setup failures are not shown as retryable", !aiFailureReason("missing_key").fixable && !aiFailureReason("invalid_key").fixable);
-check("Missing key points at publishing, not at the preview", /publish/i.test(aiFailureReason("missing_key").body));
-check("Preview detection is off outside a browser", isPreviewHost() === false);
-
 // Activities: MET maths and catalogue sanity
 check("A 70 kg hour of football burns roughly a meal", Math.abs(activityKcal(10, 70, 60) - 735) <= 5, `${activityKcal(10, 70, 60)} kcal`);
 check("Heavier bodies burn more for the same game", activityKcal(10, 95, 60) > activityKcal(10, 60, 60));
@@ -293,8 +247,6 @@ check("Activity totals add up", sumActivity([{ minutes: 30, kcal: 200 }, { minut
   check("Exercise search narrows within a group chip", filterExercises(EXERCISES, "core", "plank").every((e) => e.group === "core" && /plank/i.test(e.name)));
   check("Exercise search is case-insensitive and finds nothing for gibberish", filterExercises(EXERCISES, "all", "PUSH-UP").length > 0 && filterExercises(EXERCISES, "all", "zzqx").length === 0);
 
-  const coach = readFileSync("src/pages/Coach.tsx", "utf8");
-  check("Chat history search is offered whenever there is a saved chat", coach.includes("saved.length > 0 &&") && coach.includes('aria-label="Search chat history"'));
 }
 
 // Muscle figure: anatomy plates (front and back) with red/yellow muscle tints
@@ -385,69 +337,9 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
   check("About page lets visitors copy the email address", about.includes("navigator.clipboard.writeText(EMAIL_CONTACT.handle)") && html.includes("Copy address") && html.includes("Write to me"));
   check("About page describes FORM using the real library numbers", html.includes(`${EXERCISES.length} exercises`) && html.includes(`${FOODS.length} everyday foods`) && html.includes(`${TEMPLATES.length} ready-made sessions`));
   check("About page draws its own Instagram and YouTube glyphs", glyphs.includes('kind === "instagram"') && glyphs.includes('kind === "youtube"') && glyphs.includes("<rect") && glyphs.includes("<path"));
-  check("About is a routed tab in both navigations", /export type Tab = [^;]*"about"/.test(types) && app.includes('{ id: "about", label: "About", short: "About", icon: Info }') && app.includes('"profile", "about"] as Tab[]') && app.includes('{tab === "about" && <About {...api} />}') && /\.mobile-nav \{[^}]*grid-template-columns: repeat\(6, 1fr\)/.test(responsive));
+  check("About is a routed tab in both navigations", /export type Tab = [^;]*"about"/.test(types) && app.includes('{ id: "about", label: "About", short: "About", icon: Info }') && app.includes('["today", "nutrition", "water", "training", "profile", "about"]') && app.includes('{tab === "about" && <About {...api} />}') && /\.mobile-nav \{[^}]*grid-template-columns: repeat\(5, 1fr\)/.test(responsive) && responsive.includes(".topnav {\n    display: none;"));
   check("About page styles are loaded and respect reduced motion", indexCss.includes('@import "./styles/about.css";') && aboutCss.includes(".about-maker") && /@media \(prefers-reduced-motion: reduce\)/.test(aboutCss) && aboutCss.includes(".about-mail__address"));
   check("Onboarding carries the maker's contact links before sign-up", onboarding.includes('className="onboard__maker"') && onboarding.includes("SOCIAL_CONTACTS.map") && onboarding.includes("EMAIL_CONTACT.href") && onboarding.includes("<BrandGlyph"));
-}
-
-// Session survives cookie-dropping webviews: bearer token + cookie upgrade
-{
-  const server = readFileSync("shared/account.ts", "utf8");
-  const client = readFileSync("src/lib/account.tsx", "utf8");
-  const panel = readFileSync("src/components/AccountPanel.tsx", "utf8");
-  const worker = readFileSync("worker/index.ts", "utf8");
-  const vite = readFileSync("vite.config.ts", "utf8");
-
-  check("Server accepts a bearer token as the session", server.includes("export function parseBearer") && server.includes("const sessionToken = bearer ?? readCookie(cookie)") && server.includes("authorization?: string | null"));
-  check("Server hands the session out as both cookie and token", /return \{ status: 200, body: \{ user: publicUser\(user\), token \}, cookie: sessionCookie\(token, secure\) \}/.test(server));
-  check("Server upgrades a cookie-only session on /api/auth/me", /if \(!bearer\) return startSession\(user\)/.test(server));
-  check("Worker passes the Authorization header to the account router", worker.includes('authorization: request.headers.get("authorization")'));
-  check("Worker health reports delivery and database", worker.includes("deliveryConfigured") && /delivery: deliveryConfigured\(env\)/.test(worker) && /database: Boolean\(env\.DB\)/.test(worker));
-
-  check("Client stores the session token separately from the cookie", client.includes('const SESSION = "form.session.v1"') && client.includes("localStorage.setItem(SESSION, token)") && client.includes("localStorage.removeItem(SESSION)"));
-  check("Client sends the token as an Authorization bearer header", client.includes("headers.Authorization = `Bearer ${token}`") && client.includes("if (token) headers.Authorization"));
-  check("Client saves the token when verifying, signing in or upgrading", (client.match(/writeToken\(res\.data\.token \?\? null\)/g) ?? []).length >= 2 && client.includes("if (res.data.token) writeToken(res.data.token)"));
-  check("Client drops the token on sign-out, delete and when the session ends", (client.match(/writeToken\(null\)/g) ?? []).length >= 4);
-  check("Client treats a 401 from state sync as a lost session", /if \(res\.status === 401\) \{\s*sessionLost\(\);\s*return false;/.test(client) && /if \(res\.status === 401\) \{\s*sessionLost\(\);\s*return;/.test(client));
-  check("Lost session signs out locally and tells the user", client.includes('setSync("signed-out")') && client.includes("Your session ended. Sign in again to keep syncing.") && /const sessionLost = useCallback/.test(client));
-  check("Sync now only confirms a sync that actually succeeded", /const ok = await push\(false, true\);\s*if \(ok\) notify\(`Account synced/.test(client) && client.includes("if (!force && body === lastPushed.current) return true;"));
-  check("Client no longer announces success after a failed verify", client.includes("if (userRef.current) notify(`Verified."));
-  check("Account panel cools down before sending another code", panel.includes("const [cooldown, setCooldown] = useState(0)") && panel.includes("setCooldown(30)") && panel.includes("disabled={busy || cooldown > 0}") && /Send a new code in \$\{cooldown\}s/.test(panel));
-
-  check("Preview sends real codes when providers are configured", vite.includes("function deliveryEnv(): DeliveryEnv") && vite.includes("const sender = makeSender(deliveryEnv());") && vite.includes("sendCode: sender,"));
-  check("Preview never shows or returns a verification code", vite.includes("allowDevCode: false,") && !vite.includes("allowDevCode: !sender") && !vite.includes("devCode") && !vite.includes("verification code for"));
-  check("Account panel has no on-screen code block", !panel.includes("devCode") && !panel.includes("account-devcode") && !panel.includes("code is shown here"));
-  check("Client drops any code field before a receipt reaches the UI", client.includes("function receiptOf(v: VerificationReceipt): VerificationReceipt") && /return \{ channel: v\.channel, target: v\.target, expiresIn: v\.expiresIn \}/.test(client) && !/^\s*devCode\?: string;/m.test(client) && (client.match(/receiptOf\(/g) ?? []).length >= 4);
-  check("No on-screen code styles remain", !readFileSync("src/styles/profile.css", "utf8").includes("account-devcode"));
-  check("Worker never turns on the test-only code path", !worker.includes("allowDevCode") && worker.includes("sendCode: makeSender(env)"));
-  check("Preview passes the Authorization header too", vite.includes("authorization: req.headers.authorization ?? null"));
-  check("Preview health reports delivery and database", /delivery: deliveryConfigured\(deliveryEnv\(\)\)/.test(vite) && /database: true/.test(vite));
-
-  const wrangler = readFileSync("wrangler.jsonc", "utf8").replace(/^\s*\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
-  const config = JSON.parse(wrangler);
-  const names = ["PLUNK_API_KEY", "PLUNK_API_URL", "RESEND_API_KEY", "FORM_MAIL_FROM", "SMS_GATEWAY_USERNAME", "SMS_GATEWAY_PASSWORD", "SMS_GATEWAY_URL", "SMS_GATEWAY_DEVICE_ID", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM"];
-  check("Preview passes the phone-gateway env through to delivery", ["SMS_GATEWAY_USERNAME", "SMS_GATEWAY_PASSWORD", "SMS_GATEWAY_URL", "SMS_GATEWAY_DEVICE_ID"].every((n) => vite.includes(`process.env.${n}`)));
-  check("Preview passes the plunk email env through to delivery", ["PLUNK_API_KEY", "PLUNK_API_URL", "RESEND_API_KEY", "FORM_MAIL_FROM"].every((n) => vite.includes(`process.env.${n}`)));
-  check("Email delivery prefers open-source Plunk and keeps Resend as fallback", readFileSync("shared/deliver.ts", "utf8").includes("if (plunkReady(env)) return sendViaPlunk(env, target, code, fetchImpl);") && readFileSync("shared/deliver.ts", "utf8").includes("const email = plunkReady(env) || resendReady(env);") && readFileSync("shared/deliver.ts", "utf8").includes('PLUNK_DEFAULT_URL = "https://next-api.useplunk.com/v1/send"'));
-  check("Blocked Create account names Plunk for mail", panel.includes("mail (Plunk)") && !panel.includes("mail (Resend)"));
-  check("Blocked Create account names the phone gateway as the SMS option", panel.includes("SMS (SMS Gateway for Android)") && !panel.includes("SMS (Twilio)"));
-  check("Wrangler requires only the AI key so publishing is never blocked on mail/SMS setup", config.secrets.required.join(",") === "GEMINI_API_KEY" && config.env.development.secrets.required.join(",") === "GEMINI_API_KEY" && config.env.production.secrets.required.join(",") === "GEMINI_API_KEY");
-  check("Wrangler documents every delivery secret next to the required list", names.every((n) => readFileSync("wrangler.jsonc", "utf8").includes(n)) && readFileSync("wrangler.jsonc", "utf8").includes("sent ONLY by email or SMS"));
-  check("Blocked Create account explains where codes are switched on", panel.includes("isPreviewHost()") && panel.includes("cannot send email or SMS") && panel.includes("Sign-up opens on your published site") && panel.includes("Project Secrets") && panel.includes("blockedTitle"));
-  // --- preview AI health is honest and the local model can be re-fetched
-  const coach = readFileSync("src/pages/Coach.tsx", "utf8");
-  const bootstrap = readFileSync("scripts/preview-llm/bootstrap.sh", "utf8");
-  check("Preview health reports AI online only when the local model really answers", /if \(keys\.preview\) \{\s*if \(await llmHealthy\(\)\)/.test(vite) && vite.includes('reason = llmState === "failed" ? "upstream" : "starting"'));
-  check("Preview health still trusts a configured server AI key", vite.includes("let ai = true;") && vite.includes("} else if (!keys.gemini && !keys.groq) {"));
-  check("Preview model tracks starting, ready and failed", vite.includes('let llmState: "idle" | "starting" | "ready" | "failed" = "idle"') && (vite.match(/llmState = "ready"/g) ?? []).length >= 2 && vite.includes('llmState = "failed";') && vite.includes('llmState = "starting";'));
-  check("Preview health does not wait on a model download", vite.includes("void ensurePreviewLlm();\n        ai = false;"));
-  check("Preview model start never spawns a second copy over a loading one", vite.includes("if (llmChild && llmChild.exitCode === null) return;"));
-  check("Missing accounts database error tells the owner what to add", worker.includes("d1_databases in wrangler.jsonc") && worker.includes("no_database"));
-  check("Coach waits while the local model is starting instead of showing offline", coach.includes('serverReason === "starting"') && coach.includes("Starting the local AI…") && coach.includes('if (!health.ai && health.reason === "starting") timer = setTimeout(check, 2500)') && coach.includes("clearTimeout(timer)"));
-  check("Local preview model bootstrap falls back to a mirror and checks the file size", bootstrap.includes("www.modelscope.cn/models/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/master/") && bootstrap.includes("huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/") && bootstrap.includes('MODEL_BYTES="491400032"') && bootstrap.includes('[ "$(stat -c %s "${MODEL_FILE}.part")" = "$MODEL_BYTES" ]'));
-
-  const source = ["src/lib/account.tsx", "shared/deliver.ts", "shared/account.ts", "worker/index.ts", "vite.config.ts"].map((f) => readFileSync(f, "utf8")).join("\n");
-  check("No provider credential is hardcoded in source", !/re_[A-Za-z0-9]{20,}/.test(source) && !/\bAC[0-9a-f]{32}\b/.test(source) && !/\bMG[0-9a-f]{32}\b/.test(source) && !/AIza[0-9A-Za-z_-]{20,}/.test(source) && !/\bsk_[A-Za-z0-9]{20,}/.test(source));
 }
 
 // Winter Arc: the December–February season
@@ -482,7 +374,7 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
   // Progress from logs (no new check-ins): a fixed profile and a three-week log.
   const profile: Profile = { name: "Asha Rao", sex: "female", birthDate: "1996-05-02", heightCm: 164, weightKg: 62, activity: "moderate", goal: "lose", units: "metric", diet: "veg", stepLengthCm: 70 };
   const proteinDays = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-08", "2026-12-09", "2026-12-15", "2026-12-16", "2026-12-17"];
-  const base: AppState = { version: 6, profile, onboarded: true, food: [], water: {}, workouts: [], active: null, threads: [], activeThread: null, plans: [], activities: [], steps: {} };
+  const base: AppState = { version: 6, profile, onboarded: true, food: [], water: {}, workouts: [], active: null, plans: [], activities: [], steps: {} };
   const arcState: AppState = {
     ...base,
     workouts: ["2026-12-01", "2026-12-03", "2026-12-05", "2026-12-09", "2026-12-16"].map((date, i) => ({ id: `aw${i}`, date, title: "Arc", exercises: [] })),
@@ -533,7 +425,7 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
   check("Card timeline shows December, January and February with the current month marked", decHtml.includes(">December</strong>") && decHtml.includes(">January</strong>") && decHtml.includes(">February</strong>") && decHtml.includes('class="is-now"') && decHtml.includes('aria-current="step"') && decHtml.includes('class="is-next"') && decHtml.includes("Lay the track") && decHtml.includes("Add weight") && decHtml.includes("Finish strong"));
   check("Card shows this week's four missions with counts", decHtml.includes("missions-head") && /This week(?:&#x27;|')s missions<\/h3>/.test(decHtml) && decHtml.includes("0 of 4 done · week 3 of 13") && ["Train", "Hit protein", "Hit water", "Walk the goal"].every((t) => decHtml.includes(t)) && decHtml.includes('aria-label="1 of 3 sessions this week"') && decHtml.includes('aria-label="3 of 5 days this week"'));
   check("Card shows the season tally and kept rate", decHtml.includes(">Sessions</dt><dd>5</dd>") && decHtml.includes(">Protein days</dt><dd>10</dd>") && decHtml.includes(">Water days</dt><dd>7</dd>") && decHtml.includes(">Step-goal days</dt><dd>4</dd>") && decHtml.includes("<strong>51%</strong>") && decHtml.includes("since 1 Dec"));
-  check("Card offers the Winter Arc plan and the coach", decHtml.includes("Add the Winter Arc plan") && decHtml.includes("Ask the coach") && !decHtml.includes("Open your Winter Arc plan"));
+  check("Card offers the Winter Arc plan with no coach button", decHtml.includes("Add the Winter Arc plan") && !decHtml.includes("Ask the coach") && !decHtml.includes("Open your Winter Arc plan"));
   const savedHtml = renderArc(new Date(2026, 11, 17), { ...arcState, plans: [plan] });
   check("Card switches to opening the plan once it is saved", savedHtml.includes("Open your Winter Arc plan") && !savedHtml.includes("Add the Winter Arc plan"));
   const janHtml = renderArc(new Date(2027, 0, 15));
@@ -655,140 +547,40 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
   check("Winter Arc adds no new state fields or schema bump", !("winterArc" in base) && !readFileSync("src/types.ts", "utf8").includes("winterArc") && readFileSync("src/lib/store.ts", "utf8").includes("version: 6"));
 }
 
-// Training guides: instructions, warning and rules for every exercise, yoga pose and game
+// Simple site: no AI, chat, accounts, guides or backend
 {
-  const complete = (g: { instructions: string[]; warnings: string[]; rules: string[] } | undefined) =>
-    Boolean(g) && g!.instructions.length >= 2 && g!.warnings.length >= 1 && g!.rules.length >= 2 && [...g!.instructions, ...g!.warnings, ...g!.rules].every((line) => line.trim().length >= 8);
-  const exMissing = EXERCISES.filter((e) => !EXERCISE_GUIDES[e.id]).map((e) => e.id);
-  const exExtra = Object.keys(EXERCISE_GUIDES).filter((id) => !EXERCISE_MAP[id]);
-  const exThin = EXERCISES.filter((e) => !complete(EXERCISE_GUIDES[e.id])).map((e) => e.id);
-  check(
-    "Every exercise and yoga pose has instructions, a warning and rules",
-    EXERCISES.length >= 100 && exMissing.length === 0 && exExtra.length === 0 && exThin.length === 0,
-    `${EXERCISES.length} moves, ${Object.keys(EXERCISE_GUIDES).length} guides${exMissing.length || exExtra.length || exThin.length ? ` missing ${exMissing} extra ${exExtra} thin ${exThin}` : ""}`,
-  );
-  const yogaIds = EXERCISES.filter((e) => e.group === "yoga").map((e) => e.id);
-  check(
-    "Every yoga pose has at least three steps plus a caution and rules",
-    yogaIds.length >= 12 && yogaIds.every((id) => EXERCISE_GUIDES[id]?.instructions.length >= 3 && EXERCISE_GUIDES[id].warnings.length >= 1 && EXERCISE_GUIDES[id].rules.length >= 2),
-    `${yogaIds.length} poses`,
-  );
-  const exDupes = Object.entries(EXERCISE_GUIDES).filter(([, g]) => {
-    const all = [...g.instructions, ...g.warnings, ...g.rules];
-    return new Set(all).size !== all.length;
-  }).map(([id]) => id);
-  check("No exercise guide repeats itself", exDupes.length === 0, exDupes.join(", "));
+  const app = readFileSync("src/App.tsx", "utf8");
+  const types = readFileSync("src/types.ts", "utf8");
+  const store = readFileSync("src/lib/store.ts", "utf8");
+  const vite = readFileSync("vite.config.ts", "utf8");
+  const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { scripts: Record<string, string>; dependencies: Record<string, string>; devDependencies: Record<string, string> };
+  const nutrition = readFileSync("src/pages/Nutrition.tsx", "utf8");
+  const training = readFileSync("src/pages/Training.tsx", "utf8");
+  const formDemo = readFileSync("src/components/FormDemo.tsx", "utf8");
+  const activityLog = readFileSync("src/components/ActivityLog.tsx", "utf8");
+  const profilePage = readFileSync("src/pages/Profile.tsx", "utf8");
+  const about = readFileSync("src/pages/About.tsx", "utf8");
+  const today = readFileSync("src/pages/Today.tsx", "utf8");
+  const winterArc = readFileSync("src/components/WinterArcCard.tsx", "utf8");
 
-  const actMissing = ACTIVITIES.filter((a) => !ACTIVITY_GUIDES[a.id]).map((a) => a.id);
-  const actExtra = Object.keys(ACTIVITY_GUIDES).filter((id) => !ACTIVITY_MAP[id]);
-  const actThin = ACTIVITIES.filter((a) => !complete(ACTIVITY_GUIDES[a.id]) || ACTIVITY_GUIDES[a.id].instructions.length < 3).map((a) => a.id);
-  check(
-    "Every game and activity has three instructions, a warning and rules",
-    ACTIVITIES.length >= 50 && actMissing.length === 0 && actExtra.length === 0 && actThin.length === 0,
-    `${ACTIVITIES.length} activities, ${Object.keys(ACTIVITY_GUIDES).length} guides${actMissing.length || actExtra.length || actThin.length ? ` missing ${actMissing} extra ${actExtra} thin ${actThin}` : ""}`,
-  );
-  // "Rules" for a game must be the actual laws of that sport: players, scoring,
-  // fouls, cards, how a match is won — not hydration or etiquette tips.
-  const practiceIds = ["cricket-nets", "basketball-shootaround"];
-  const gameIds = ACTIVITIES.filter((a) => (["field", "racket"].includes(a.kind) && !practiceIds.includes(a.id)) || a.id === "golf-walk").map((a) => a.id);
-  const scoring = /\b(goal|goals|point|points|score|scores|scored|runs|try|tries|wins|win|basket|field goal|free throw|hole|strokes)\b/i;
-  const law = /\b(foul|fouls|out of play|out|offside|penalty|card|serve|serves|throw-in|corner|wicket|over|innings|strike|scrum|knock-on|ruck|tackle|block|rotate|rotation|let|fault|kitchen|bounce|tie-break|set|sets|line|disc|stall|arc|dribble|travelling|turnover|penalty area|tee|holed)\b/i;
-  const filler = /\b(drink|hydrate|hydrated|sunscreen|sun|wind|respect|gentle|kickabout|have fun|rotate keepers|break every|nobody sits|everyone gets a turn|stretch)\b/i;
-  const weak = gameIds.filter((id) => {
-    const rules = ACTIVITY_GUIDES[id]?.rules ?? [];
-    return rules.length < 4 || !scoring.test(rules.join(" ")) || !law.test(rules.join(" ")) || rules.some((r) => filler.test(r));
-  });
-  check(
-    "Every game's Rules are the real laws of that sport, not tips",
-    gameIds.length >= 18 && weak.length === 0,
-    `${gameIds.length} games${weak.length ? ` weak: ${weak.join(", ")}` : ""}`,
-  );
-  const perGame: [string, RegExp][] = [
-    ["football", /11 players a side.*45 minutes/i],
-    ["football", /offside/i],
-    ["basketball", /24 seconds/i],
-    ["cricket", /six legal balls/i],
-    ["hockey", /shooting circle/i],
-    ["rugby", /scrum/i],
-    ["baseball", /three outs/i],
-    ["ultimate", /10 seconds/i],
-    ["volleyball", /rotate clockwise/i],
-    ["beach-volleyball", /block/i],
-    ["badminton", /29–29/i],
-    ["tennis", /tie-break/i],
-    ["table-tennis", /every two points/i],
-    ["squash", /point-a-rally/i],
-    ["pickleball", /non-volley zone/i],
-    ["golf-walk", /stroke and distance/i],
-  ];
-  const off = perGame.filter(([id, re]) => !re.test((ACTIVITY_GUIDES[id]?.rules ?? []).join(" ")));
-  check(
-    "Each sport's rules carry its own signature laws (offside, 24 seconds, over, scrum, kitchen…)",
-    off.length === 0,
-    off.map(([id]) => id).join(", ") || `${perGame.length} law checks`,
-  );
-  const actDupes = Object.entries(ACTIVITY_GUIDES).filter(([, g]) => {
-    const all = [...g.instructions, ...g.warnings, ...g.rules];
-    return new Set(all).size !== all.length;
-  }).map(([id]) => id);
-  check("No activity guide repeats itself", actDupes.length === 0, actDupes.join(", "));
-
-  check(
-    "A missing guide falls back to the move's own cue and key point instead of showing nothing",
-    (() => {
-      const g = exerciseGuide({ id: "not-a-real-move", cue: "Brace and move.", keyPoint: "Slow tempo" });
-      return g.instructions[0] === "Brace and move." && g.warnings.length >= 1 && g.rules.includes("Slow tempo") && g.rules.length >= 2;
-    })(),
-  );
-  check(
-    "A missing activity guide falls back to warm-up, play and cool-down with the tip",
-    (() => {
-      const g = activityGuide({ id: "not-a-real-game", name: "Tag", tip: "Keep it light." });
-      return g.instructions.length === 3 && g.instructions[1] === "Keep it light." && g.warnings.length >= 1 && g.rules.length >= 2;
-    })(),
-  );
-
-  const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
-  const treeGuide = exerciseGuide(EXERCISE_MAP["yoga-tree"]);
-  const panelHtml = renderToStaticMarkup(createElement(GuidePanel, { guide: treeGuide }));
-  check(
-    "Guide panel shows Instructions, Warning and Rules with every line",
-    panelHtml.includes("guide__card--how") && panelHtml.includes("guide__card--warn") && panelHtml.includes("guide__card--rules") &&
-      panelHtml.includes("Instructions") && panelHtml.includes("Warning") && panelHtml.includes("Rules") &&
-      treeGuide.instructions.every((l) => panelHtml.includes(esc(l))) && treeGuide.warnings.every((l) => panelHtml.includes(esc(l))) && treeGuide.rules.every((l) => panelHtml.includes(esc(l))) &&
-      /<ol><li>/.test(panelHtml),
-  );
-  const treeDemo = renderToStaticMarkup(createElement(FormDemo, { exercise: EXERCISE_MAP["yoga-tree"] }));
-  const squatDemo = renderToStaticMarkup(createElement(FormDemo, { exercise: EXERCISE_MAP["squat"] }));
-  check(
-    "The form demo for a yoga pose and an exercise both include the guide",
-    treeDemo.includes("form-demo__guide") && treeDemo.includes("guide__card--warn") && treeDemo.includes(esc(treeGuide.instructions[0])) &&
-      squatDemo.includes("guide__card--warn") && squatDemo.includes(esc(EXERCISE_GUIDES["squat"].warnings[0])) &&
-      squatDemo.includes("Instructions") && squatDemo.includes("Warning") && squatDemo.includes("Rules"),
-  );
-  const footballGuide = activityGuide(ACTIVITY_MAP["football"]);
-  const gameHtml = renderToStaticMarkup(createElement(GuidePanel, { guide: footballGuide, compact: true }));
-  check(
-    "A game guide renders compactly with its own instructions, warning and rules",
-    gameHtml.includes("guide--compact") && footballGuide.instructions.every((l) => gameHtml.includes(esc(l))) && gameHtml.includes(esc(footballGuide.rules[0])) && gameHtml.includes("Warning"),
-  );
-
-  const indexCss3 = readFileSync("src/index.css", "utf8");
-  const guideCss = readFileSync("src/styles/guide.css", "utf8");
-  check(
-    "Guide styles are loaded and stack on phones",
-    indexCss3.includes('@import "./styles/guide.css";') && guideCss.includes(".guide__card--warn") && guideCss.includes(".guide__card--rules") && guideCss.includes(".logger-guide") && guideCss.includes("@media (max-width: 700px)"),
-  );
-  const trainingSrc = readFileSync("src/pages/Training.tsx", "utf8");
-  const activitySrc = readFileSync("src/components/ActivityLog.tsx", "utf8");
-  check(
-    "Training puts the guide in the live set logger and the form modal",
-    trainingSrc.includes('className="logger-guide"') && trainingSrc.includes("guide={exerciseGuide(currentExercise)}") && trainingSrc.includes("Instructions, warning &amp; rules") && trainingSrc.includes("instructions, warning, rules, photo form and working muscles"),
-  );
-  check(
-    "Every game and activity shows its guide in the log modal before the Log button",
-    activitySrc.includes("guide={activityGuide(picked)}") && activitySrc.includes('className="activity-form__guide"') && activitySrc.indexOf("activityGuide(picked)") < activitySrc.indexOf("Log {minutes} minutes"),
-  );
+  check("Coach, AI, chat, photo-meal, account, guide and backend modules are gone", ["src/pages/Coach.tsx", "src/lib/coach.ts", "src/lib/ai.ts", "src/lib/chat.ts", "src/lib/mealPhoto.ts", "src/lib/account.tsx", "src/components/AccountPanel.tsx", "src/components/GuidePanel.tsx", "src/data/exerciseGuides.ts", "src/data/activityGuides.ts", "src/styles/coach.css", "src/styles/guide.css", "shared", "worker", "server", "wrangler.jsonc", "tsconfig.worker.json", "scripts/preview-llm"].every((p) => !existsSync(join(process.cwd(), p))));
+  check("Tabs are Today, Nutrition, Water, Training, Profile and About only", /export type Tab = "today" \| "nutrition" \| "water" \| "training" \| "profile" \| "about";/.test(types) && ["today", "nutrition", "water", "training", "about"].every((t) => app.includes(`id: "${t}"`)) && !/id: "coach"/.test(app));
+  check("Top bar navigation replaced the dark side rail", app.includes('className="topbar"') && app.includes('className="topnav"') && app.includes("topbar__profile") && !app.includes('className="rail"') && !app.includes("rail__nav") && !app.includes("mobile-bar"));
+  check("App has five bottom tabs on phones", app.includes("{TABS.map(({ id, short, icon: Icon }) => (") && !app.includes("mobile-avatar"));
+  check("State no longer carries chat threads", !types.includes("ChatThread") && !types.includes("activeThread") && !store.includes("threads: []") && store.includes("LegacyState"));
+  const verifySrc = readFileSync("scripts/verify.ts", "utf8");
+  check("AI failure copy and coach answers are gone from the verify suite", !verifySrc.includes("coach" + "Answer(") && !verifySrc.includes("aiFailure" + "Reason(") && !verifySrc.includes("COACH_" + "CHIPS"));
+  check("Nutrition offers library and custom entries only", !nutrition.includes("mealPhoto") && !nutrition.includes('mode === "photo"') && !nutrition.includes("photo-scan") && !nutrition.includes("Ask the coach") && !nutrition.includes("plan-note") && nutrition.includes('type AddMode = "library" | "custom";'));
+  check("No instructions, warning or rules panels in training, form demos or activities", !training.includes("GuidePanel") && !training.includes("exerciseGuide") && !training.includes("logger-guide") && !formDemo.includes("GuidePanel") && !formDemo.includes("form-demo__guide") && !activityLog.includes("GuidePanel") && !activityLog.includes("activityGuide"));
+  check("Training form modal describes only the photo form and muscles", training.includes("photo form and working muscles") && !training.includes("instructions, warning, rules"));
+  check("Today has no coach nudge or week strip", !today.includes("coach-nudge") && !today.includes("week-strip") && !today.includes("Ask the coach") && !today.includes("go(\"coach\")"));
+  check("Winter Arc card has no coach button", !winterArc.includes("Ask the coach") && !winterArc.includes("Sparkles"));
+  check("Profile and About no longer mention accounts or syncing", !profilePage.includes("AccountPanel") && !profilePage.includes("chat history") && !profilePage.includes("signed in") && !about.includes("Signing in") && !about.includes("term: \"Coach\"") && about.includes("No account needed"));
+  check("No AI or backend leftovers in copy", ![nutrition, training, formDemo, activityLog, profilePage, about, today, winterArc, app].some((src) => /AI coach|Ask the coach|Coach's (plate|nudge)|chat history|signed in/i.test(src)));
+  check("Vite config is a plain static React app with no API middleware", vite.includes("plugins: [react()]") && !vite.includes("/api/") && !vite.includes("GEMINI") && !vite.includes("PLUNK") && !vite.includes("coachApi"));
+  check("Package has no worker or preview-LLM scripts and no wrangler", Object.keys(pkg.scripts).join(",") === "dev,build,lint,preview,verify" && !("wrangler" in pkg.devDependencies) && pkg.scripts.verify === "bun scripts/verify.ts");
+  check("Bundle sources contain no AI key shapes", ["src/App.tsx", "src/lib/store.ts", "vite.config.ts", "scripts/verify.ts"].every((f) => !/AIza[0-9A-Za-z_-]{20,}|sk_[A-Za-z0-9]{20,}|re_[A-Za-z0-9]{20,}/.test(readFileSync(f, "utf8").replace(/AIza\[0-9A-Za-z_-\]\{20,\}/g, ""))));
+  check("About still describes FORM with real library numbers and the maker's channels", about.includes("${EXERCISES.length} exercises") && about.includes("${FOODS.length} everyday foods") && about.includes("${TEMPLATES.length} ready-made sessions") && about.includes("LockKeyhole"));
 }
 
 // Report

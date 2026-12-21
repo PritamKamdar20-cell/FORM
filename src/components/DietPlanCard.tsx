@@ -1,4 +1,4 @@
-import { RefreshCw, Sparkles } from "lucide-react";
+import { RefreshCw, Utensils } from "lucide-react";
 import type { DietPlan } from "../types";
 import { fitPlan } from "../data/foods";
 
@@ -20,7 +20,7 @@ export function DietPlanCard({
     <div className="diet-card">
       <div className="diet-card__top">
         <span className="diet-card__badge">
-          <Sparkles size={14} /> Coach's plate{dietLabel ? ` · ${dietLabel}` : ""}
+          <Utensils size={14} /> Meal plan{dietLabel ? ` · ${dietLabel}` : ""}
         </span>
         {onCycle && (
           <button className="text-btn" onClick={onCycle}>

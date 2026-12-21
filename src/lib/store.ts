@@ -1,6 +1,5 @@
 import type { AppState, Profile, StepEntry } from "../types";
 import { useState, useEffect } from "react";
-import { migrateLegacyChat } from "./chat";
 import { birthDateFromAge } from "./age";
 import { defaultStepLengthCm } from "./steps";
 
@@ -14,16 +13,14 @@ export const emptyState: AppState = {
   water: {},
   workouts: [],
   active: null,
-  threads: [],
-  activeThread: null,
   plans: [],
   activities: [],
   steps: {},
   arcChallenges: {},
 };
 
-type LegacyMessage = { id: string; role: "user" | "coach"; text: string; at: number; source?: "ai" | "local" };
-type StoredState = Omit<Partial<AppState>, "version"> & { version?: number; chat?: LegacyMessage[] };
+type LegacyState = { chat?: unknown; threads?: unknown; activeThread?: unknown };
+type StoredState = Omit<Partial<AppState>, "version"> & { version?: number } & LegacyState;
 
 /** Older profiles predate the diet and date-of-birth fields. */
 function upgradeProfile(profile: Profile | null | undefined): Profile | null {
@@ -38,13 +35,12 @@ function upgradeProfile(profile: Profile | null | undefined): Profile | null {
 }
 
 function normalize(parsed: StoredState): AppState {
-  // `steps` was a short-lived field in v4; drop it if an old save still carries it.
-  const { steps: _legacySteps, ...rest } = parsed as typeof parsed & { steps?: unknown };
+  // Older saves may still carry chat history and a v4 step counter; drop both.
+  const { chat: _chat, threads: _threads, activeThread: _activeThread, ...rest } = parsed;
   const base = { ...emptyState, ...rest, version: 6 as const };
   return {
     ...base,
     profile: upgradeProfile(base.profile),
-    threads: Array.isArray(parsed.threads) ? parsed.threads : [],
     plans: Array.isArray(parsed.plans) ? parsed.plans : [],
     activities: Array.isArray(parsed.activities) ? parsed.activities.filter((a) => a && typeof a.kcal === "number") : [],
     steps: Object.fromEntries(
@@ -91,8 +87,8 @@ function load(): AppState {
     if (!parsed) return emptyState;
 
     if (parsed.version === 1) {
-      const { chat, version: _v, ...rest } = parsed;
-      return normalize({ ...rest, ...migrateLegacyChat(chat ?? []) });
+      const { chat: _chat, version: _v, ...rest } = parsed;
+      return normalize(rest);
     }
 
     if (![2, 3, 4, 5, 6].includes(parsed.version ?? 0)) return emptyState;

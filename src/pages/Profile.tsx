@@ -23,7 +23,6 @@ import {
 import { Modal } from "../components/ui";
 import { DIETS, DIET_KEYS } from "../data/diet";
 import { ageHint, ageOf, todayISO } from "../lib/age";
-import { AccountPanel } from "../components/AccountPanel";
 import { MAX_STEP_LENGTH_CM, MIN_STEP_LENGTH_CM, defaultStepLengthCm } from "../lib/steps";
 
 const ACTIVITY_KEYS: ActivityKey[] = ["sedentary", "light", "moderate", "high", "athlete"];
@@ -104,7 +103,7 @@ export function ProfilePage({ profile, update, notify }: PageAPI) {
   };
 
   const resetAll = () => {
-    update(() => ({ ...emptyState, food: [], water: {}, workouts: [], threads: [], activeThread: null, plans: [] }));
+    update(() => ({ ...emptyState }));
     setResetOpen(false);
     notify("All local data cleared.", "warn");
   };
@@ -302,7 +301,7 @@ export function ProfilePage({ profile, update, notify }: PageAPI) {
                 </button>
               ))}
             </div>
-            <p className="inline-help">{DIETS[form.diet].note} Meal plans and the coach follow this.</p>
+            <p className="inline-help">{DIETS[form.diet].note} Meal plans follow this.</p>
           </fieldset>
 
           <fieldset className="profile-section">
@@ -369,8 +368,6 @@ export function ProfilePage({ profile, update, notify }: PageAPI) {
             <p className="formula-card__note">Estimates, not lab measurements. Track the two-week trend and adjust by 100–150 kcal if the scale stalls.</p>
           </section>
 
-          <AccountPanel profileName={profile.name} />
-
           <section className="panel danger-card">
             <div className="section-head">
               <div>
@@ -380,8 +377,8 @@ export function ProfilePage({ profile, update, notify }: PageAPI) {
               <ShieldAlert size={18} />
             </div>
             <p>
-              Clears your profile, food, water, workouts, plans and chat history. Signed in, it also clears the copy
-              saved to your account. This cannot be undone.
+              Clears your profile, food, water, workouts, plans and step log from this browser. This cannot be
+              undone.
             </p>
             <button className="btn btn--danger btn--block" onClick={() => setResetOpen(true)}>
               <Trash2 size={16} /> Reset all data
@@ -399,7 +396,7 @@ export function ProfilePage({ profile, update, notify }: PageAPI) {
         open={resetOpen}
         onClose={() => setResetOpen(false)}
         title="Reset everything?"
-        description="Your profile, every log and every saved plan will be removed. If you are signed in, the copy in your account is cleared too."
+        description="Your profile, every log and every saved plan will be removed from this browser."
       >
         <div className="confirm-actions">
           <button className="btn btn--ghost" onClick={() => setResetOpen(false)}>Cancel</button>

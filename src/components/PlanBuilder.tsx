@@ -282,7 +282,7 @@ export function PlanBuilder({
 
           <div className="plan-modal__foot">
             <p className="form-actions__hint">
-              {problem ?? <><Dumbbell size={14} /> {filledDays.length} day{filledDays.length === 1 ? "" : "s"} · saves to this device and your account.</>}
+              {problem ?? <><Dumbbell size={14} /> {filledDays.length} day{filledDays.length === 1 ? "" : "s"} · saves to this device.</>}
             </p>
             <button className="btn btn--primary" onClick={saveCustom} disabled={Boolean(problem)}>
               <Check size={16} /> Save plan <ArrowRight size={15} />

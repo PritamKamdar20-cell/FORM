@@ -8,9 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "verify": "bun scripts/verify.ts && bun scripts/verify-ai.ts && bun scripts/verify-account.ts && bun scripts/verify-delivery.ts && bun scripts/verify-chat.ts",
-    "worker": "wrangler dev",
-    "ai:check": "bun scripts/check-google.ts"
+    "verify": "bun scripts/verify.ts"
   },
   "dependencies": {
     "lucide-react": "^1.91.0",
@@ -24,7 +22,6 @@
     "@vitejs/plugin-react": "^6.3.0",
     "oxlint": "^1.94.0",
     "typescript": "~7.0.2",
-    "vite": "^8.4.0",
-    "wrangler": "^4.173.1"
+    "vite": "^8.4.0"
   }
 }

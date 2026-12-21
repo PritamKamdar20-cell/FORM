@@ -1,4 +1,4 @@
-import { ArrowRight, Check, Droplets, Dumbbell, Flame, Plus, Sparkles, Timer, TrendingUp } from "lucide-react";
+import { ArrowRight, Check, Droplets, Dumbbell, Flame, Plus, Timer, TrendingUp } from "lucide-react";
 import type { PageAPI } from "../lib/pageTypes";
 import {
   ACTIVITY,
@@ -20,7 +20,7 @@ import {
   streakOf,
 } from "../lib/calc";
 import { suggestTemplate, EXERCISE_MAP } from "../data/exercises";
-import { MacroRow, Meter, MiniBars } from "../components/ui";
+import { MacroRow, MiniBars } from "../components/ui";
 import { StepsCard } from "../components/StepsCard";
 import { WinterArcCard } from "../components/WinterArcCard";
 
@@ -38,7 +38,6 @@ export function Today({ state, profile, update, notify, go }: PageAPI) {
   const remaining = target - totals.kcal;
   const suggestion = suggestTemplate(profile, today);
   const active = state.active;
-  const todaySessions = state.workouts.filter((w) => w.date === today);
   const week = lastNDays(7);
   const todayActivity = sumActivity(state.activities.filter((a) => a.date === today));
   const weekActivity = sumActivity(state.activities.filter((a) => week.includes(a.date)));
@@ -99,15 +98,6 @@ export function Today({ state, profile, update, notify, go }: PageAPI) {
         name: EXERCISE_MAP[e.exerciseId]?.name ?? e.exerciseId,
         detail: `${e.sets} sets × ${e.reps}`,
       }));
-
-  const nudge =
-    totals.protein < macro.protein * 0.5
-      ? `You still need ${macro.protein - Math.round(totals.protein)} g of protein. Make the next plate a protein-first one.`
-      : water < waterGoal * 0.5
-        ? `You are ${waterGoal - water} ml short on water. Fill a bottle now and sip through the afternoon.`
-        : todaySessions.length === 0
-          ? `${suggestion.title} is queued and takes ${suggestion.minutes} minutes. Something beats nothing.`
-          : "Budget on track, session logged. Eat, walk, sleep — that is the whole game.";
 
   return (
     <div className="page">
@@ -335,14 +325,6 @@ export function Today({ state, profile, update, notify, go }: PageAPI) {
             <p>{weekData.filter((d) => d.value > 0).length === 0 ? "No days logged yet. The chart fills itself as you log." : "Aim for the weekly average, not a perfect Tuesday."}</p>
           </div>
 
-          <button className="coach-nudge" onClick={() => go("coach")}>
-            <span className="coach-nudge__icon"><Sparkles size={17} /></span>
-            <span>
-              <strong>Coach's nudge</strong>
-              <em>{nudge}</em>
-            </span>
-            <ArrowRight size={16} className="coach-nudge__arrow" />
-          </button>
         </section>
       </div>
 
@@ -380,41 +362,6 @@ export function Today({ state, profile, update, notify, go }: PageAPI) {
         </button>
       </section>
 
-      <section className="week-strip">
-        <div className="week-strip__copy">
-          <p className="kicker">Actions, not vibes</p>
-          <h2>Small things, stacked.</h2>
-          <p>
-            Three habits carry most of the result: hit protein, log honestly, and train two to four times a
-            week. Everything else is decoration.
-          </p>
-          <div className="week-strip__buttons">
-            <button className="btn btn--ghost" onClick={() => go("water")}>
-              <Droplets size={16} /> Water log
-            </button>
-            <button className="btn btn--ghost" onClick={() => go("coach")}>
-              <Sparkles size={16} /> Ask the coach
-            </button>
-          </div>
-        </div>
-        <div className="week-strip__stats">
-          <div>
-            <span>Water today</span>
-            <strong>{Math.round((water / waterGoal) * 100)}%</strong>
-            <Meter value={water} max={waterGoal} tone="water" />
-          </div>
-          <div>
-            <span>Protein today</span>
-            <strong>{Math.round((totals.protein / macro.protein) * 100)}%</strong>
-            <Meter value={totals.protein} max={macro.protein} tone="lime" />
-          </div>
-          <div>
-            <span>Week's training</span>
-            <strong>{weekSessions.length}<small>/4</small></strong>
-            <Meter value={weekSessions.length} max={4} tone="orange" />
-          </div>
-        </div>
-      </section>
     </div>
   );
 }

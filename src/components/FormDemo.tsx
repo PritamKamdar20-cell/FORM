@@ -4,8 +4,6 @@ import type { Exercise } from "../types";
 import { MOTION } from "../data/motion";
 import { mediaFor } from "../data/formMedia";
 import { MuscleFigure } from "./MuscleFigure";
-import { GuidePanel } from "./GuidePanel";
-import { exerciseGuide } from "../data/exerciseGuides";
 
 function prefersReducedMotion() {
   return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -105,7 +103,6 @@ export function FormDemo({ exercise, className = "" }: { exercise: Exercise; cla
         )}
       </div>
 
-      <GuidePanel className="form-demo__guide" guide={exerciseGuide(exercise)} />
     </div>
   );
 }

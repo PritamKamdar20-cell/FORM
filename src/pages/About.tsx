@@ -10,7 +10,6 @@ import {
   ListChecks,
   LockKeyhole,
   Mail,
-  Sparkles,
 } from "lucide-react";
 import type { PageAPI } from "../lib/pageTypes";
 import { EMAIL_CONTACT, MAKER, SOCIAL_CONTACTS } from "../data/about";
@@ -39,11 +38,6 @@ const DESK_ROWS = [
     term: "Plans",
     icon: ListChecks,
     text: `${TEMPLATES.length} ready-made sessions, plus custom plans where you set the split.`,
-  },
-  {
-    term: "Coach",
-    icon: Sparkles,
-    text: "An AI coach that reads your profile, plan and today's log before it answers.",
   },
   {
     term: "Steps",
@@ -212,8 +206,8 @@ export function About({ notify }: PageAPI) {
       <p className="about-privacy">
         <LockKeyhole size={15} aria-hidden="true" />
         <span>
-          <strong>No account needed.</strong> Your log is saved in this browser. Signing in with an email or phone
-          number is optional and keeps your history with your account.
+          <strong>No account needed.</strong> Everything you log is saved in this browser on this device, and
+          nothing is sent to a server.
         </span>
       </p>
     </div>

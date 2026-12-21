@@ -1,44 +1,31 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  ArrowUpRight,
-  Droplets,
-  Dumbbell,
-  Flame,
-  Info,
-  LayoutDashboard,
-  Settings2,
-  Sparkles,
-  Utensils,
-} from "lucide-react";
+import { Droplets, Dumbbell, Flame, Info, LayoutDashboard, Utensils } from "lucide-react";
 import type { AppState, Profile, Tab } from "./types";
 import { useAppStore } from "./lib/store";
-import { calorieTarget, dayKey, formatWeight, GOALS, macros, sumFood, waterTarget } from "./lib/calc";
+import { GOALS, formatWeight } from "./lib/calc";
 import { Onboarding } from "./components/Onboarding";
-import { Meter, Toast } from "./components/ui";
+import { Toast } from "./components/ui";
 import { ConfirmProvider } from "./lib/confirm";
-import { AccountProvider } from "./lib/account";
 import { Today } from "./pages/Today";
 import { Nutrition } from "./pages/Nutrition";
 import { Water } from "./pages/Water";
 import { Training } from "./pages/Training";
-import { Coach } from "./pages/Coach";
 import { ProfilePage } from "./pages/Profile";
 import { About } from "./pages/About";
 
-const TABS: { id: Tab; label: string; icon: typeof Flame; short: string }[] = [
+const TABS: { id: Tab; label: string; short: string; icon: typeof Flame }[] = [
   { id: "today", label: "Today", short: "Today", icon: LayoutDashboard },
-  { id: "nutrition", label: "Nutrition", short: "Fuel", icon: Utensils },
+  { id: "nutrition", label: "Nutrition", short: "Food", icon: Utensils },
   { id: "water", label: "Water", short: "Water", icon: Droplets },
   { id: "training", label: "Training", short: "Train", icon: Dumbbell },
-  { id: "coach", label: "Coach", short: "Coach", icon: Sparkles },
   { id: "about", label: "About", short: "About", icon: Info },
 ];
 
+const VALID_TABS: Tab[] = ["today", "nutrition", "water", "training", "profile", "about"];
+
 function readTab(): Tab {
   const hash = window.location.hash.replace("#", "");
-  return (["today", "nutrition", "water", "training", "coach", "profile", "about"] as Tab[]).includes(hash as Tab)
-    ? (hash as Tab)
-    : "today";
+  return VALID_TABS.includes(hash as Tab) ? (hash as Tab) : "today";
 }
 
 export default function App() {
@@ -87,13 +74,6 @@ export default function App() {
   }
 
   const profile = state.profile;
-  const today = dayKey();
-  const target = calorieTarget(profile);
-  const macro = macros(profile);
-  const totals = sumFood(state.food.filter((f) => f.date === today));
-  const remaining = Math.round(target - totals.kcal);
-  const water = state.water[today] ?? 0;
-  const waterGoal = waterTarget(profile);
   const initials = profile.name
     .split(/\s+/)
     .map((p) => p[0])
@@ -106,124 +86,77 @@ export default function App() {
 
   return (
     <ConfirmProvider>
-    <AccountProvider state={state} setState={setState} notify={notify}>
-    <div className="shell">
-      <a href="#main" className="skip-link">Skip to content</a>
+      <div className="shell">
+        <a href="#main" className="skip-link">Skip to content</a>
 
-      <aside className="rail">
-        <button className="brand" onClick={() => go("today")} aria-label="FORM home">
-          <span className="brand__mark" aria-hidden="true"><i /></span>
-          <span className="brand__word">FORM</span>
-          <small className="brand__tag">train · fuel · repeat</small>
-        </button>
+        <header className="topbar">
+          <div className="topbar__inner">
+            <button className="brand" onClick={() => go("today")} aria-label="FORM home">
+              <span className="brand__mark" aria-hidden="true"><i /></span>
+              <span className="brand__word">FORM</span>
+            </button>
 
-        <div className="rail__budget">
-          <div className="rail__budget-top">
-            <span>Today's budget</span>
-            <em className={`tag tag--${profile.goal === "lose" ? "watch" : profile.goal === "gain" ? "good" : "neutral"}`}>
-              {GOALS[profile.goal].phase}
-            </em>
+            <nav className="topnav" aria-label="Main">
+              {TABS.map(({ id, label, icon: Icon }) => {
+                const isActive = tab === id;
+                return (
+                  <button
+                    key={id}
+                    className={`topnav__link ${isActive ? "is-active" : ""}`}
+                    onClick={() => go(id)}
+                    aria-current={isActive ? "page" : undefined}
+                  >
+                    <Icon size={16} aria-hidden="true" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            <button
+              className={`topbar__profile ${tab === "profile" ? "is-active" : ""}`}
+              onClick={() => go("profile")}
+              aria-label="Profile and settings"
+              aria-current={tab === "profile" ? "page" : undefined}
+            >
+              <span className="topbar__profile-copy">
+                <strong>{profile.name}</strong>
+                <small>{GOALS[profile.goal].label} · {formatWeight(profile.weightKg, profile.units)}</small>
+              </span>
+              <span className="avatar" aria-hidden="true">{initials}</span>
+            </button>
           </div>
-          <strong>
-            {Math.abs(remaining).toLocaleString()} <small>kcal {remaining >= 0 ? "left" : "over"}</small>
-          </strong>
-          <Meter value={totals.kcal} max={target} tone="orange" height={5} />
-          <span className="rail__budget-sub">{Math.round(totals.kcal).toLocaleString()} / {target.toLocaleString()} kcal</span>
-        </div>
+        </header>
 
-        <nav className="rail__nav" aria-label="Main">
-          {TABS.map(({ id, label, icon: Icon }) => {
-            const isActive = tab === id;
-            const badge =
-              id === "nutrition" && totals.protein >= macro.protein
-                ? "Protein hit"
-                : id === "water" && water >= waterGoal
-                  ? "Goal hit"
-                  : null;
-            return (
-              <button
-                key={id}
-                className={`rail__link ${isActive ? "is-active" : ""}`}
-                onClick={() => go(id)}
-                aria-current={isActive ? "page" : undefined}
-              >
-                <Icon size={18} />
-                <span>{label}</span>
-                {badge ? <em className="rail__link-badge">{badge}</em> : <i className="rail__link-arrow">↗</i>}
-              </button>
-            );
-          })}
+        <main className="main" id="main">
+          {tab === "today" && <Today {...api} />}
+          {tab === "nutrition" && <Nutrition {...api} />}
+          {tab === "water" && <Water {...api} />}
+          {tab === "training" && <Training {...api} />}
+          {tab === "profile" && <ProfilePage {...api} />}
+          {tab === "about" && <About {...api} />}
+          <footer className="site-foot">
+            <span>FORM — train, fuel, repeat. Everything is saved in this browser.</span>
+            <span>Estimates only · not medical advice</span>
+          </footer>
+        </main>
+
+        <nav className="mobile-nav" aria-label="Main">
+          {TABS.map(({ id, short, icon: Icon }) => (
+            <button
+              key={id}
+              className={tab === id ? "is-active" : ""}
+              onClick={() => go(id)}
+              aria-current={tab === id ? "page" : undefined}
+            >
+              <Icon size={19} aria-hidden="true" />
+              <span>{short}</span>
+            </button>
+          ))}
         </nav>
 
-        <div className="rail__foot">
-          {state.active && (
-            <button className="rail__active" onClick={() => go("training")}>
-              <span className="live-dot" />
-              <span>
-                <strong>Session live</strong>
-                <small>{state.active.title}</small>
-              </span>
-              <ArrowUpRight size={15} />
-            </button>
-          )}
-          <button className="rail__profile" onClick={() => go("profile")}>
-            <span className="avatar">{initials}</span>
-            <span className="rail__profile-copy">
-              <strong>{profile.name}</strong>
-              <small>{formatWeight(profile.weightKg, profile.units)} · {GOALS[profile.goal].label}</small>
-            </span>
-            <Settings2 size={16} />
-          </button>
-          <p className="rail__stamp">Data stays in this browser. No account needed.</p>
-        </div>
-      </aside>
-
-      <div className="mobile-bar">
-        <button className="brand brand--mobile" onClick={() => go("today")} aria-label="FORM home">
-          <span className="brand__mark" aria-hidden="true"><i /></span>
-          <span className="brand__word">FORM</span>
-        </button>
-        <button className="mobile-avatar" onClick={() => go("profile")} aria-label="Profile">
-          {initials}
-        </button>
+        {toast && <Toast message={toast.message} tone={toast.tone} />}
       </div>
-
-      <main className="main" id="main">
-        {tab === "today" && <Today {...api} />}
-        {tab === "nutrition" && <Nutrition {...api} />}
-        {tab === "water" && <Water {...api} />}
-        {tab === "training" && <Training {...api} />}
-        {tab === "coach" && <Coach {...api} />}
-        {tab === "profile" && <ProfilePage {...api} />}
-        {tab === "about" && <About {...api} />}
-        <footer className="site-foot">
-          <span>
-            FORM — a personal training desk.
-            {tab !== "about" && (
-              <>
-                {" "}
-                <button type="button" className="site-foot__link" onClick={() => go("about")}>
-                  About &amp; contact
-                </button>
-              </>
-            )}
-          </span>
-          <span>Estimates only · not medical advice · saved in your browser.</span>
-        </footer>
-      </main>
-
-      <nav className="mobile-nav" aria-label="Main">
-        {TABS.map(({ id, short, icon: Icon }) => (
-          <button key={id} className={tab === id ? "is-active" : ""} onClick={() => go(id)} aria-current={tab === id ? "page" : undefined}>
-            <Icon size={19} />
-            <span>{short}</span>
-          </button>
-        ))}
-      </nav>
-
-      {toast && <Toast message={toast.message} tone={toast.tone} />}
-    </div>
-    </AccountProvider>
     </ConfirmProvider>
   );
 }
