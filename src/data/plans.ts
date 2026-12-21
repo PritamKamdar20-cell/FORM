@@ -28,12 +28,12 @@ export const SPLITS: SplitTemplate[] = [
   },
   {
     key: "fullbody",
-    name: "Full body A / B",
-    blurb: "Two different full-body days. Best when you can only train two or three times a week.",
+    name: "Full body + intervals",
+    blurb: "One full-body strength day and one interval day. Best when you can only train two or three times a week.",
     cadence: "2–3 sessions a week",
     days: [
-      { label: "Full body A", templateId: "cut-a" },
-      { label: "Full body B", templateId: "cut-b" },
+      { label: "Full body", templateId: "cut-b" },
+      { label: "Intervals", templateId: "cut-cardio" },
     ],
   },
 ];
@@ -85,7 +85,7 @@ export const WINTER_ARC_PLAN_DAYS: { label: string; templateId: string }[] = [
   { label: "Lower strength", templateId: "lower-strength" },
   { label: "Upper strength", templateId: "upper-strength" },
   { label: "Engine", templateId: "cut-cardio" },
-  { label: "Full body", templateId: "cut-a" },
+  { label: "Full body", templateId: "cut-b" },
 ];
 
 /** Plan name carries the season, e.g. "Winter Arc · 2026–27". */

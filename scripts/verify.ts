@@ -27,7 +27,7 @@ import { dietAllows } from "../src/data/diet";
 import { EXERCISES, EXERCISE_MAP, TEMPLATES, TEMPLATE_MAP, filterExercises, sessionPreview, suggestTemplate } from "../src/data/exercises";
 import { WINTER_ARC, WINTER_ARC_CHALLENGES, WINTER_ARC_MISSIONS, WINTER_ARC_PHASES, addArcDays, arcDaysBetween, arcShortDate, challengeSearchUrl, challengeUrl, challengesForMonth, winterArcSeason, winterArcSeasonStarting, winterArcStatus } from "../src/data/winterArc";
 import { winterArcProgress } from "../src/lib/winterArc";
-import { WINTER_ARC_PLAN_DAYS, hasWinterArcPlan, winterArcPlan } from "../src/data/plans";
+import { SPLITS, WINTER_ARC_PLAN_DAYS, hasWinterArcPlan, winterArcPlan } from "../src/data/plans";
 import { WinterArcCard } from "../src/components/WinterArcCard";
 import { normalizeState } from "../src/lib/store";
 import { BACK_KEYS, BACK_REGIONS, FIGURE_VIEWS, FRONT_KEYS, FRONT_REGIONS, regionsFor } from "../src/data/figure";
@@ -170,6 +170,11 @@ check("Vegetarian profile gets an allowed plan", dietAllows("veg", onPlan.diet),
 
 // Training data
 check("All templates reference known exercises", TEMPLATES.every((t) => t.exercises.every((e) => EXERCISE_MAP[e.exerciseId])));
+check("Full-body circuit template is removed", !TEMPLATE_MAP["cut-a"] && !TEMPLATES.some((t) => /full-body circuit/i.test(t.title)) && !TEMPLATES.some((t) => t.id === "cut-a"), `${TEMPLATES.length} templates`);
+check("Every split day and Winter Arc day points at a template that exists", SPLITS.every((sp) => sp.days.length > 0 && sp.days.every((d) => Boolean(TEMPLATE_MAP[d.templateId]))) && WINTER_ARC_PLAN_DAYS.every((d) => Boolean(TEMPLATE_MAP[d.templateId])) && SPLITS.every((sp) => sp.days.every((d) => d.templateId !== "cut-a")));
+check("The lose-goal week offers no removed template", [0, 1, 2, 3, 4, 5, 6].every((dow) => { const d = new Date(2026, 0, 4 + dow); const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; const t = suggestTemplate({ ...profile, goal: "lose" }, key); return Boolean(t) && t.id !== "cut-a" && Boolean(TEMPLATE_MAP[t.id]); }));
+check("The full-body split and Winter Arc full-body day use the remaining full-body session", SPLITS.find((sp) => sp.key === "fullbody")?.days.every((d) => d.templateId !== "cut-a") && WINTER_ARC_PLAN_DAYS.find((d) => d.label === "Full body")?.templateId === "cut-b" && SPLITS.find((sp) => sp.key === "fullbody")?.days[0].templateId === "cut-b");
+check("No source file references the removed cut-a template", !readFileSync("src/data/exercises.ts", "utf8").includes('"cut-a"') && !readFileSync("src/data/plans.ts", "utf8").includes("cut-a") && !readFileSync("src/components/WinterArcCard.tsx", "utf8").includes("cut-a"));
 for (let day = 0; day < 7; day++) {
   const d = new Date(2026, 0, 4 + day);
   const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;

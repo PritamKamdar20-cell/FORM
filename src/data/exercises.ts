@@ -161,22 +161,6 @@ export const GROUP_LABEL: Record<string, string> = {
 
 export const TEMPLATES: SessionTemplate[] = [
   {
-    id: "cut-a",
-    title: "Full-body circuit",
-    focus: "Strength + pace",
-    intensity: "Moderate",
-    minutes: 40,
-    rest: 60,
-    exercises: [
-      { exerciseId: "goblet", sets: 3, reps: "12" },
-      { exerciseId: "pushup", sets: 3, reps: "10–12" },
-      { exerciseId: "db-row", sets: 3, reps: "12 / side" },
-      { exerciseId: "rdl", sets: 3, reps: "10" },
-      { exerciseId: "plank", sets: 3, reps: "40 s" },
-      { exerciseId: "jump-rope", sets: 3, reps: "60 s" },
-    ],
-  },
-  {
     id: "cut-b",
     title: "Full-body, second pass",
     focus: "Strength + pace",
@@ -342,7 +326,7 @@ export const TEMPLATES: SessionTemplate[] = [
 export const TEMPLATE_MAP: Record<string, SessionTemplate> = Object.fromEntries(TEMPLATES.map((t) => [t.id, t]));
 
 const WEEK_PLAN: Record<Goal, Record<number, string>> = {
-  lose: { 0: "yoga-flow", 1: "cut-a", 2: "cut-cardio", 3: "cut-b", 4: "mobility-flow", 5: "cut-a", 6: "cut-cardio" },
+  lose: { 0: "yoga-flow", 1: "cut-b", 2: "cut-cardio", 3: "cut-b", 4: "mobility-flow", 5: "cut-b", 6: "cut-cardio" },
   maintain: { 0: "yoga-flow", 1: "push-a", 2: "pull-a", 3: "legs-a", 4: "mobility-flow", 5: "push-a", 6: "legs-a" },
   gain: { 0: "yoga-flow", 1: "upper-strength", 2: "lower-strength", 3: "mobility-flow", 4: "upper-strength", 5: "lower-strength", 6: "mobility-flow" },
 };

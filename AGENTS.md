@@ -292,3 +292,13 @@ freecode reads this file before every change. Add anything it should always reme
 - `.data/accounts.json` (gitignored, user's local dev account store) was left on disk untouched; nothing reads it any more. `uploads/` and `artifacts/` stay gitignored.
 - Checks after the change: `npx tsc -b` clean; `bun run lint` 9 warnings, 0 errors; `bun run verify` **224/224**; `bun run build` clean (~428 kB JS / 109 kB CSS). Headless Chromium at 1440, 1100, 981, 980, 768, 390, 320: all six tabs render with zero horizontal overflow and zero console errors; topnav visible ≥981px, mobile-nav (5 equal tabs) visible ≤980px; Nutrition add-food modal lists only "Food library" and "Custom entry"; Training "Form" modal for Barbell back squat shows photo form, front/back anatomy plate and "photo form and working muscles" with no Instructions/Warning/Rules; Football activity modal has no guide; old `#coach` hash lands on Today; fresh onboarding renders with no "coach" text. Screenshots: `artifacts/simple-*.png`.
 - README rewritten for the static app (pages list, scripts, "deploy `dist/` to any static host").
+
+### Removed the "Full-body circuit" session template
+
+- User asked: "Remove Full-body circuit". It was session template `cut-a` in `src/data/exercises.ts` (`TEMPLATES`), referenced in four places, all repointed to the remaining full-body template `cut-b` ("Full-body, second pass"):
+  - `WEEK_PLAN.lose` in `src/data/exercises.ts`: Monday and Saturday `cut-a` → `cut-b` (so Today's suggestion on those days is "Full-body, second pass").
+  - `SPLITS` "fullbody" in `src/data/plans.ts`: renamed **"Full body + intervals"** with days `Full body` → `cut-b` and `Intervals` → `cut-cardio` (the split key stays `fullbody` so saved plans/`SplitKey` are unchanged; "Full body A / B" no longer fits because only one full-body template remains).
+  - `WINTER_ARC_PLAN_DAYS` "Full body" → `cut-b`.
+- Saved plans store copied exercises, not template ids, so existing saved plans and in-progress sessions are unaffected. `TEMPLATES.length` (used in the About page copy) drops from 11 to 10 automatically.
+- `scripts/verify.ts` **224 → 229**: `cut-a` / "Full-body circuit" absent from templates and all source data, every split and Winter Arc day points at a template that exists, lose-goal week has no removed template, split and Winter Arc full-body day use `cut-b`.
+- Checks: `tsc -b` clean, lint 9 warnings / 0 errors, `bun run build` clean, 229/229 verify; headless at 1440/390/320: no "Full-body circuit" text on Today or Training, plan builder lists "Push / Pull / Legs", "Upper / Lower", "Full body + intervals" with zero overflow and no console errors; Today suggests "Full-body, second pass".
