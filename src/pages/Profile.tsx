@@ -301,7 +301,7 @@ export function ProfilePage({ profile, update, notify }: PageAPI) {
                 </button>
               ))}
             </div>
-            <p className="inline-help">{DIETS[form.diet].note} Meal plans follow this.</p>
+            <p className="inline-help">{DIETS[form.diet].note}</p>
           </fieldset>
 
           <fieldset className="profile-section">

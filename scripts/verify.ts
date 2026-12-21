@@ -16,15 +16,13 @@ import {
   pct,
   streakOf,
   sumActivity,
-  sumFood,
   tdee,
   totalSets,
   volumeOf,
   waterTarget,
 } from "../src/lib/calc";
-import { DIET_PLANS, FOODS, dietPlans, fitPlan, pickDietPlan } from "../src/data/foods";
-import { dietAllows } from "../src/data/diet";
-import { EXERCISES, EXERCISE_MAP, TEMPLATES, TEMPLATE_MAP, filterExercises, sessionPreview, suggestTemplate } from "../src/data/exercises";
+import { FOODS } from "../src/data/foods";
+import { EXERCISES, EXERCISE_MAP, TEMPLATES, TEMPLATE_MAP, filterExercises } from "../src/data/exercises";
 import { WINTER_ARC, WINTER_ARC_CHALLENGES, WINTER_ARC_MISSIONS, WINTER_ARC_PHASES, addArcDays, arcDaysBetween, arcShortDate, challengeSearchUrl, challengeUrl, challengesForMonth, winterArcSeason, winterArcSeasonStarting, winterArcStatus } from "../src/data/winterArc";
 import { winterArcProgress } from "../src/lib/winterArc";
 import { SPLITS, WINTER_ARC_PLAN_DAYS, hasWinterArcPlan, winterArcPlan } from "../src/data/plans";
@@ -111,77 +109,25 @@ const duplicateIds = FOODS.length - new Set(FOODS.map((f) => f.id)).size;
 check("Food ids unique", duplicateIds === 0, `${duplicateIds} duplicates`);
 check("Food library has at least 35 items", FOODS.length >= 35, `${FOODS.length}`);
 
-// Diet plans
-for (const plan of DIET_PLANS) {
-  const sum = plan.meals.flatMap((m) => m.items).reduce(
-    (acc, i) => ({
-      kcal: acc.kcal + i.kcal,
-      protein: acc.protein + i.protein,
-      carbs: acc.carbs + i.carbs,
-      fat: acc.fat + i.fat,
-    }),
-    { kcal: 0, protein: 0, carbs: 0, fat: 0 },
-  );
-  check(`Plan "${plan.id}" totals recompute`, Math.abs(sum.kcal - plan.totals.kcal) < 1, `${sum.kcal} vs ${plan.totals.kcal}`);
-  check(`Plan "${plan.id}" has 4 meals`, plan.meals.length === 4);
-}
-const chosen = pickDietPlan(calorieTarget(profile), profile.goal, profile.diet);
-check("Picked plan is allowed for a non-veg eater", dietAllows(profile.diet, chosen.diet), `${chosen.id} (${chosen.diet})`);
-const poolGap = dietPlans(profile.diet).every(
-  (p) => Math.abs(p.totals.kcal - calorieTarget(profile)) >= Math.abs(chosen.totals.kcal - calorieTarget(profile)),
-);
-check("Picked plan is closest among allowed plans", poolGap, `${chosen.id} at ${chosen.totals.kcal} vs target ${calorieTarget(profile)}`);
-
-// Diet gating: every eater gets plans they can eat, and vegans only get vegan days.
-for (const diet of ["nonveg", "veg", "vegan"] as const) {
-  const options = dietPlans(diet);
-  check(`${diet} has meal plans`, options.length > 0, `${options.length} plans`);
-  check(`${diet} only sees allowed plans`, options.every((p) => dietAllows(diet, p.diet)));
-  const pick = pickDietPlan(calorieTarget(profile), profile.goal, diet);
-  check(`${diet} suggestion is allowed`, dietAllows(diet, pick.diet), `${pick.id} (${pick.diet})`);
-}
-check("vegan suggestion never uses dairy or meat", pickDietPlan(2400, "maintain", "vegan").diet === "vegan");
-const veganFit = fitPlan(DIET_PLANS.find((p) => p.id === "vegan")!, 2600);
-const banned = ["paneer", "curd", "milk", "egg", "whey", "chicken"];
-check(
-  "vegan top-ups stay plant-based",
-  veganFit.kind !== "add" || veganFit.addOns.every((a) => !banned.some((b) => a.item.name.toLowerCase().includes(b))),
-  veganFit.kind === "add" ? veganFit.addOns.map((a) => a.item.name).join(", ") : veganFit.kind,
-);
-// Plan fitting across the realistic target range
-const targets = [1200, 1500, 1800, 2100, 2400, 2760, 3000, 3400, 3800];
-let worstFit = 0;
-for (const plan of DIET_PLANS) {
-  for (const t of targets) {
-    const fit = fitPlan(plan, t);
-    worstFit = Math.max(worstFit, Math.abs(fit.finalKcal - t));
-    if (Math.abs(fit.finalKcal - t) > 130) {
-      check(`Plan ${plan.id} fits ${t} kcal`, false, `${fit.finalKcal} kcal (${fit.kind})`);
-    }
-  }
-}
-check("Every plan reaches every realistic target within 130 kcal", worstFit <= 130, `worst gap ${worstFit} kcal`);
-const addFit = fitPlan(DIET_PLANS.find((p) => p.id === "home")!, 3200);
-check("Above-target plan adds concrete foods", addFit.kind === "add" && addFit.addOns.length > 0, `${addFit.addOns.length} add-ons, ${addFit.finalKcal} kcal`);
-const trimFit = fitPlan(DIET_PLANS.find((p) => p.id === "bulk")!, 1600);
-check("Below-target plan trims portions", trimFit.kind === "trim" && trimFit.trimFactor < 1, `×${trimFit.trimFactor} = ${trimFit.finalKcal}`);
-const onPlan = pickDietPlan(calorieTarget(profile), profile.goal, "veg");
-check("Vegetarian profile gets an allowed plan", dietAllows("veg", onPlan.diet), `${onPlan.id} (${onPlan.diet})`);
+// Diet suggestions: the meal-plan templates and their picker are gone.
+check("Food data exports only the library and its filters", (() => {
+  const src = readFileSync("src/data/foods.ts", "utf8");
+  const exports = [...src.matchAll(/export (?:const|function|interface|type) (\w+)/g)].map((m) => m[1]);
+  return exports.join(",") === "FOODS,FOOD_FILTERS" && !/DIET_PLANS|pickDietPlan|dietPlans|fitPlan|dietAllows/.test(src);
+})(), (() => { const src = readFileSync("src/data/foods.ts", "utf8"); return [...src.matchAll(/export (?:const|function|interface|type) (\w+)/g)].map((m) => m[1]).join(","); })());
+check("Diet types and dietAllows helper are removed", !readFileSync("src/types.ts", "utf8").includes("DietPlan") && !readFileSync("src/types.ts", "utf8").includes("DietItem") && !readFileSync("src/types.ts", "utf8").includes("DietMeal") && !readFileSync("src/data/diet.ts", "utf8").includes("dietAllows"));
+check("Meal-plan suggestion card component is deleted", !existsSync("src/components/DietPlanCard.tsx") && !readFileSync("src/pages/Nutrition.tsx", "utf8").includes("DietPlanCard"));
 
 // Training data
 check("All templates reference known exercises", TEMPLATES.every((t) => t.exercises.every((e) => EXERCISE_MAP[e.exerciseId])));
 check("Full-body circuit template is removed", !TEMPLATE_MAP["cut-a"] && !TEMPLATES.some((t) => /full-body circuit/i.test(t.title)) && !TEMPLATES.some((t) => t.id === "cut-a"), `${TEMPLATES.length} templates`);
 check("Every split day and Winter Arc day points at a template that exists", SPLITS.every((sp) => sp.days.length > 0 && sp.days.every((d) => Boolean(TEMPLATE_MAP[d.templateId]))) && WINTER_ARC_PLAN_DAYS.every((d) => Boolean(TEMPLATE_MAP[d.templateId])) && SPLITS.every((sp) => sp.days.every((d) => d.templateId !== "cut-a")));
-check("The lose-goal week offers no removed template", [0, 1, 2, 3, 4, 5, 6].every((dow) => { const d = new Date(2026, 0, 4 + dow); const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; const t = suggestTemplate({ ...profile, goal: "lose" }, key); return Boolean(t) && t.id !== "cut-a" && Boolean(TEMPLATE_MAP[t.id]); }));
 check("The full-body split and Winter Arc full-body day use the remaining full-body session", SPLITS.find((sp) => sp.key === "fullbody")?.days.every((d) => d.templateId !== "cut-a") && WINTER_ARC_PLAN_DAYS.find((d) => d.label === "Full body")?.templateId === "cut-b" && SPLITS.find((sp) => sp.key === "fullbody")?.days[0].templateId === "cut-b");
 check("No source file references the removed cut-a template", !readFileSync("src/data/exercises.ts", "utf8").includes('"cut-a"') && !readFileSync("src/data/plans.ts", "utf8").includes("cut-a") && !readFileSync("src/components/WinterArcCard.tsx", "utf8").includes("cut-a"));
-for (let day = 0; day < 7; day++) {
-  const d = new Date(2026, 0, 4 + day);
-  const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  const t = suggestTemplate(profile, key);
-  const preview = sessionPreview(t);
-  check(`Suggested session valid for day ${day}`, preview.length > 0 && preview.every((e) => e.name && e.sets > 0 && e.reps), `${key}: ${t.title}`);
-}
+check("Ready-made session suggestions are gone from the exercise data", (() => {
+  const src = readFileSync("src/data/exercises.ts", "utf8");
+  return !/suggestTemplate|sessionPreview|WEEK_PLAN/.test(src) && !/suggestTemplate|sessionPreview|WEEK_PLAN/.test(readFileSync("src/pages/Training.tsx", "utf8")) && !/suggestTemplate|EXERCISE_MAP|startSession|session-tease/.test(readFileSync("src/pages/Today.tsx", "utf8"));
+})());
 const sample = {
   id: "s",
   date: dayKey(),
@@ -340,7 +286,7 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
   check("About page links every channel to the right place", html.includes(`href="${INSTAGRAM.href}"`) && html.includes(`href="${YOUTUBE.href}"`) && html.includes(`href="${EMAIL_CONTACT.href}"`) && (html.match(new RegExp(`href="${EMAIL_CONTACT.href.replace(/[.]/g, "\\.")}"`, "g")) ?? []).length >= 3);
   check("Social links open in a new tab without handing over the opener", [INSTAGRAM, YOUTUBE].every((c) => new RegExp(`<a[^>]*class="about-link about-link--${c.id}"[^>]*target="_blank"[^>]*rel="noopener noreferrer"`).test(html)));
   check("About page lets visitors copy the email address", about.includes("navigator.clipboard.writeText(EMAIL_CONTACT.handle)") && html.includes("Copy address") && html.includes("Write to me"));
-  check("About page describes FORM using the real library numbers", html.includes(`${EXERCISES.length} exercises`) && html.includes(`${FOODS.length} everyday foods`) && html.includes(`${TEMPLATES.length} ready-made sessions`));
+  check("About page describes FORM using the real library numbers", html.includes(`${EXERCISES.length} exercises`) && html.includes(`${FOODS.length} everyday foods`) && html.includes("Plan templates for push / pull / legs, upper / lower or full body") && !html.includes("ready-made sessions"));
   check("About page draws its own Instagram and YouTube glyphs", glyphs.includes('kind === "instagram"') && glyphs.includes('kind === "youtube"') && glyphs.includes("<rect") && glyphs.includes("<path"));
   check("About is a routed tab in both navigations", /export type Tab = [^;]*"about"/.test(types) && app.includes('{ id: "about", label: "About", short: "About", icon: Info }') && app.includes('["today", "nutrition", "water", "training", "profile", "about"]') && app.includes('{tab === "about" && <About {...api} />}') && /\.mobile-nav \{[^}]*grid-template-columns: repeat\(5, 1fr\)/.test(responsive) && responsive.includes(".topnav {\n    display: none;"));
   check("About page styles are loaded and respect reduced motion", indexCss.includes('@import "./styles/about.css";') && aboutCss.includes(".about-maker") && /@media \(prefers-reduced-motion: reduce\)/.test(aboutCss) && aboutCss.includes(".about-mail__address"));
@@ -428,16 +374,16 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
   const decHtml = renderArc(new Date(2026, 11, 17), arcState);
   check("Card shows the season label, December theme and day counter", decHtml.includes("Winter Arc · December – February") && decHtml.includes("Lay the track.") && decHtml.includes("17<em>/90</em>") && decHtml.includes("73 days left"));
   check("Card timeline shows December, January and February with the current month marked", decHtml.includes(">December</strong>") && decHtml.includes(">January</strong>") && decHtml.includes(">February</strong>") && decHtml.includes('class="is-now"') && decHtml.includes('aria-current="step"') && decHtml.includes('class="is-next"') && decHtml.includes("Lay the track") && decHtml.includes("Add weight") && decHtml.includes("Finish strong"));
-  check("Card shows this week's four missions with counts", decHtml.includes("missions-head") && /This week(?:&#x27;|')s missions<\/h3>/.test(decHtml) && decHtml.includes("0 of 4 done · week 3 of 13") && ["Train", "Hit protein", "Hit water", "Walk the goal"].every((t) => decHtml.includes(t)) && decHtml.includes('aria-label="1 of 3 sessions this week"') && decHtml.includes('aria-label="3 of 5 days this week"'));
+  check("Card shows no weekly missions or mission rows", !decHtml.includes("missions-head") && !decHtml.includes("arc__missions") && !/This week(?:&#x27;|')s missions/.test(decHtml) && !decHtml.includes("0 of 4 done") && ["Train", "Hit protein", "Hit water", "Walk the goal"].every((t) => !decHtml.includes(`<strong>${t}</strong>`)) && decHtml.includes("arc__tally"));
   check("Card shows the season tally and kept rate", decHtml.includes(">Sessions</dt><dd>5</dd>") && decHtml.includes(">Protein days</dt><dd>10</dd>") && decHtml.includes(">Water days</dt><dd>7</dd>") && decHtml.includes(">Step-goal days</dt><dd>4</dd>") && decHtml.includes("<strong>51%</strong>") && decHtml.includes("since 1 Dec"));
   check("Card offers the Winter Arc plan with no coach button", decHtml.includes("Add the Winter Arc plan") && !decHtml.includes("Ask the coach") && !decHtml.includes("Open your Winter Arc plan"));
   const savedHtml = renderArc(new Date(2026, 11, 17), { ...arcState, plans: [plan] });
   check("Card switches to opening the plan once it is saved", savedHtml.includes("Open your Winter Arc plan") && !savedHtml.includes("Add the Winter Arc plan"));
   const janHtml = renderArc(new Date(2027, 0, 15));
-  check("January render shows the Add weight phase at day 46 and week 7", janHtml.includes("Add weight.") && janHtml.includes("46<em>/90</em>") && janHtml.includes("week 7 of 13") && janHtml.includes('class="is-done"'));
-  check("A completed week marks the mission rows as met", (() => {
+  check("January render shows the Add weight phase at day 46", janHtml.includes("Add weight.") && janHtml.includes("46<em>/90</em>") && janHtml.includes('class="is-done"') && !janHtml.includes("week 7 of 13") && !janHtml.includes("arc__missions"));
+  check("A completed week keeps its 100% rate with no mission rows", (() => {
     const metHtml = renderArc(new Date(2026, 11, 7), arcState);
-    return metHtml.includes("is-met") && metHtml.includes("4 of 4 done") && metHtml.includes('aria-label="3 of 3 sessions this week"');
+    return metHtml.includes("<strong>100%</strong>") && !metHtml.includes("is-met") && !metHtml.includes("arc__missions") && !metHtml.includes("4 of 4 done");
   })());
   const offHtml = renderArc(new Date(2026, 6, 15));
   check("Off-season card counts down to 1 December and hides live missions", offHtml.includes("Winter Arc opens 1 December.") && offHtml.includes("139 days until the next arc opens") && offHtml.includes("arc--offseason") && !offHtml.includes("This week's missions") && !offHtml.includes("arc__missions") && offHtml.includes("Add the Winter Arc plan"));
@@ -585,7 +531,16 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
   check("Vite config is a plain static React app with no API middleware", vite.includes("plugins: [react()]") && !vite.includes("/api/") && !vite.includes("GEMINI") && !vite.includes("PLUNK") && !vite.includes("coachApi"));
   check("Package has no worker or preview-LLM scripts and no wrangler", Object.keys(pkg.scripts).join(",") === "dev,build,lint,preview,verify" && !("wrangler" in pkg.devDependencies) && pkg.scripts.verify === "bun scripts/verify.ts");
   check("Bundle sources contain no AI key shapes", ["src/App.tsx", "src/lib/store.ts", "vite.config.ts", "scripts/verify.ts"].every((f) => !/AIza[0-9A-Za-z_-]{20,}|sk_[A-Za-z0-9]{20,}|re_[A-Za-z0-9]{20,}/.test(readFileSync(f, "utf8").replace(/AIza\[0-9A-Za-z_-\]\{20,\}/g, ""))));
-  check("About still describes FORM with real library numbers and the maker's channels", about.includes("${EXERCISES.length} exercises") && about.includes("${FOODS.length} everyday foods") && about.includes("${TEMPLATES.length} ready-made sessions") && about.includes("LockKeyhole"));
+  check("About still describes FORM with real library numbers and the maker's channels", about.includes("${EXERCISES.length} exercises") && about.includes("${FOODS.length} everyday foods") && about.includes("Plan templates for push / pull / legs, upper / lower or full body") && !about.includes("ready-made sessions") && about.includes("LockKeyhole"));
+  const water = readFileSync("src/pages/Water.tsx", "utf8");
+  const css = (f: string) => readFileSync(`src/styles/${f}.css`, "utf8");
+  check("Today and Training no longer suggest a ready-made session", !today.includes("session-tease") && !today.includes("Today's training") && !today.includes("Start today's session") && !today.includes("startSession") && !today.includes("Start session") && !training.includes("train-banner") && !training.includes("Start session") && !training.includes("startTemplate") && !training.includes("Today's suggestion") && !training.includes("today's suggestion"));
+  check("Training history empty state points at custom sessions and plans", training.includes("Build a custom session or start a day from your plan."));
+  check("Winter Arc card has no weekly missions UI or mission icons", !winterArc.includes("arc__missions") && !winterArc.includes("This week's missions") && !winterArc.includes("MISSION_ICONS") && !winterArc.includes("WINTER_ARC_MISSIONS") && !winterArc.includes("metThisWeek") && winterArc.includes("progress.rate"));
+  check("Nutrition has no meal-plan suggestion card", !nutrition.includes("DietPlanCard") && !nutrition.includes("dietPlans") && !nutrition.includes("pickDietPlan") && !nutrition.includes("Meal plan") && !nutrition.includes("Keep a bottle nearby"));
+  check("Water page has no sipping timetable, target formula or drink instructions", !water.includes("A day of sipping") && !water.includes("water-rhythm") && !water.includes("rhythm-list") && !water.includes("water-hero__target-note") && !water.includes("500 ml on waking") && !water.includes("glasses.") && !water.includes("35 ml per kg") && !water.includes("TimerReset"));
+  check("Onboarding and Profile no longer promise diet-based meal plans", !readFileSync("src/components/Onboarding.tsx", "utf8").includes("Meal plans") && !readFileSync("src/components/Onboarding.tsx", "utf8").includes("suggestions") && !profilePage.includes("Meal plans follow"));
+  check("Styles for the removed blocks are deleted", [["dashboard", ["today-grid", "session-tease", "session-meta", "exercise-mini-list"]], ["training", ["train-banner", "preview-row"]], ["nutrition", ["diet-card", "diet-meal", "diet-addons"]], ["water", ["water-grid", "water-rhythm", "rhythm-list", "rhythm-time", "water-fact", "water-hero__target-note"]], ["winter-arc", ["arc__missions", "arc__mission-"]], ["responsive", ["today-grid", "session-tease", "train-banner", "diet-card", "water-grid", "water-rhythm", "arc__missions"]]].every(([f, names]) => (names as string[]).every((n) => !css(f as string).includes(n))));
 }
 
 // Report

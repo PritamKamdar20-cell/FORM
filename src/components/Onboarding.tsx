@@ -121,8 +121,8 @@ export function Onboarding({ onDone }: { onDone: (profile: Profile) => void }) {
           <li>
             <span className="feature-icon"><Dumbbell size={16} /></span>
             <div>
-              <strong>Sets, reps &amp; suggestions</strong>
-              <p>Know what to do when you walk in.</p>
+              <strong>Sets, reps &amp; history</strong>
+              <p>Log each set and watch the numbers add up.</p>
             </div>
           </li>
         </ul>
@@ -398,7 +398,7 @@ export function Onboarding({ onDone }: { onDone: (profile: Profile) => void }) {
                   </button>
                 ))}
               </div>
-              <p className="field-note">{DIETS[diet].note} Meal plans and food suggestions follow this.</p>
+              <p className="field-note">{DIETS[diet].note}</p>
             </fieldset>
 
             <fieldset className="field-group">

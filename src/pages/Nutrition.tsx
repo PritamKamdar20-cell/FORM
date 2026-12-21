@@ -15,11 +15,9 @@ import {
   waterTarget,
   weekdayShort,
 } from "../lib/calc";
-import { FOODS, FOOD_FILTERS, dietPlans, pickDietPlan } from "../data/foods";
-import { DIETS } from "../data/diet";
+import { FOODS, FOOD_FILTERS } from "../data/foods";
 import { Chip, MacroRow, MiniBars, Modal, Ring, Stepper } from "../components/ui";
 import { useConfirm } from "../lib/confirm";
-import { DietPlanCard } from "../components/DietPlanCard";
 
 const emptyCustom = { name: "", serving: "1 serving", kcal: "", protein: "", carbs: "", fat: "" };
 type AddMode = "library" | "custom";
@@ -42,10 +40,6 @@ export function Nutrition({ state, profile, update, notify, go }: PageAPI) {
   const [filter, setFilter] = useState("All");
   const [qty, setQty] = useState(1);
   const [custom, setCustom] = useState(emptyCustom);
-
-  const allowedPlans = dietPlans(profile.diet);
-  const startingPlan = pickDietPlan(target, profile.goal, profile.diet);
-  const [planIdx, setPlanIdx] = useState(() => Math.max(0, allowedPlans.findIndex((p) => p.id === startingPlan.id)));
 
   const filteredFoods = useMemo(
     () =>
@@ -131,8 +125,6 @@ export function Nutrition({ state, profile, update, notify, go }: PageAPI) {
     setOpen(true);
     setMode("library");
   };
-
-  const cyclePlan = () => setPlanIdx((i) => (i + 1) % allowedPlans.length);
 
   return (
     <div className="page">
@@ -257,8 +249,6 @@ export function Nutrition({ state, profile, update, notify, go }: PageAPI) {
         </div>
 
         <aside className="nutrition-side">
-          <DietPlanCard plan={allowedPlans[planIdx] ?? allowedPlans[0]} target={target} onCycle={cyclePlan} dietLabel={DIETS[profile.diet].short} />
-
           <section className="panel water-mini">
             <div className="section-head">
               <div>
@@ -279,7 +269,7 @@ export function Nutrition({ state, profile, update, notify, go }: PageAPI) {
               ))}
             </div>
             <p className="water-mini__hint">
-              {water >= waterGoal ? "Goal reached. Keep a bottle nearby for training." : `${waterGoal - water} ml to go — about ${Math.ceil((waterGoal - water) / 250)} glasses.`}
+              {water >= waterGoal ? "Daily goal reached." : `${waterGoal - water} ml to go.`}
             </p>
           </section>
 

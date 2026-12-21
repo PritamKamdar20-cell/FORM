@@ -16,7 +16,7 @@ export interface Profile {
   activity: ActivityKey;
   goal: Goal;
   units: Units;
-  /** How the person eats. Drives meal plans and food suggestions. */
+  /** How the person eats. Saved with the profile; does not filter the food library. */
   diet: DietType;
   /** Length of one step in cm. Distance covered is divided by this to get steps. */
   stepLengthCm: number;
@@ -220,29 +220,4 @@ export interface SessionTemplate {
   minutes: number;
   rest: number;
   exercises: { exerciseId: string; sets: number; reps: string }[];
-}
-
-export interface DietItem {
-  name: string;
-  amount: string;
-  kcal: number;
-  protein: number;
-  carbs: number;
-  fat: number;
-}
-
-export interface DietMeal {
-  key: MealKey;
-  label: string;
-  items: DietItem[];
-}
-
-export interface DietPlan {
-  id: string;
-  title: string;
-  blurb: string;
-  /** The least restrictive diet that can eat this day as written. */
-  diet: DietType;
-  meals: DietMeal[];
-  totals: { kcal: number; protein: number; carbs: number; fat: number };
 }

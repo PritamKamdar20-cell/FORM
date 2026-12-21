@@ -14,7 +14,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import type { Exercise, ExerciseGroup, SessionTemplate, TrainingPlan } from "../types";
+import type { Exercise, ExerciseGroup, TrainingPlan } from "../types";
 import type { PageAPI } from "../lib/pageTypes";
 import {
   dayKey,
@@ -27,7 +27,7 @@ import {
   volumeOf,
   weekdayShort,
 } from "../lib/calc";
-import { EXERCISES, EXERCISE_MAP, GROUP_LABEL, filterExercises, sessionPreview, suggestTemplate } from "../data/exercises";
+import { EXERCISES, EXERCISE_MAP, GROUP_LABEL, filterExercises } from "../data/exercises";
 import { SPLITS, nextPlanDay, planDaysDone } from "../data/plans";
 import { PlanBuilder } from "../components/PlanBuilder";
 import { ActivityLog } from "../components/ActivityLog";
@@ -65,7 +65,6 @@ export function Training({ state, profile, update, notify }: PageAPI) {
   const askConfirm = useConfirm();
   const today = dayKey();
   const active = state.active;
-  const suggestion = suggestTemplate(profile, today);
 
   const [filter, setFilter] = useState<"all" | ExerciseGroup>("all");
   const [libQuery, setLibQuery] = useState("");
@@ -140,21 +139,6 @@ export function Training({ state, profile, update, notify }: PageAPI) {
     setRestTotal(seconds);
     setRestLeft(seconds);
     setRestEnd(Date.now() + seconds * 1000);
-  };
-
-  const startTemplate = (template: SessionTemplate) => {
-    update((s) => ({
-      ...s,
-      active: {
-        title: template.title,
-        startedAt: Date.now(),
-        rest: template.rest,
-        exercises: template.exercises.map((e) => ({ exerciseId: e.exerciseId, sets: [] })),
-      },
-    }));
-    setSelected(template.exercises[0]?.exerciseId ?? "");
-    setRestEnd(null);
-    notify(`“${template.title}” started. Log the first set.`);
   };
 
   const startPlan = (plan: TrainingPlan) => {
@@ -393,7 +377,7 @@ export function Training({ state, profile, update, notify }: PageAPI) {
         </div>
       </header>
 
-      {active ? (
+      {active && (
         <section className="panel active-session">
           <div className="active-session__head">
             <div>
@@ -521,45 +505,6 @@ export function Training({ state, profile, update, notify }: PageAPI) {
                 </button>
               </div>
             </div>
-          </div>
-        </section>
-      ) : (
-        <section className="train-banner">
-          <div className="train-banner__copy">
-            <p className="kicker">{state.plans.length ? "Or train something else" : "Today's suggestion"}</p>
-            <h2>{suggestion.title}</h2>
-            <p className="train-banner__focus">{suggestion.focus} · {suggestion.minutes} min · {suggestion.rest}s rest</p>
-            <div className="train-banner__meta">
-              <span><Dumbbell size={15} /> {suggestion.exercises.length} exercises</span>
-              <span><Timer size={15} /> ~{suggestion.minutes} min</span>
-              <span><Flame size={15} /> {suggestion.intensity}</span>
-            </div>
-            <div className="train-banner__actions">
-              <button className="btn btn--primary" onClick={() => startTemplate(suggestion)}>
-                <Play size={16} /> Start session
-              </button>
-              <button className="btn btn--ghost-light" onClick={startEmpty}>
-                Build my own
-              </button>
-            </div>
-            <p className="train-banner__note">A {profile.goal === "lose" ? "cut-friendly" : profile.goal === "gain" ? "hypertrophy" : "balanced"} session, picked from your goal and the weekday. Change it any time.</p>
-          </div>
-
-          <div className="train-banner__list">
-            <div className="train-banner__list-head">
-              <span>The work</span>
-              <span>Sets × reps</span>
-            </div>
-            {sessionPreview(suggestion).map((e, i) => (
-              <div className="preview-row" key={`${e.id}-${i}`}>
-                <span className="preview-row__index">{String(i + 1).padStart(2, "0")}</span>
-                <div>
-                  <strong>{e.name}</strong>
-                  <small>{e.equipment} · {GROUP_LABEL[e.group]}</small>
-                </div>
-                <em>{e.sets} × {e.reps}</em>
-              </div>
-            ))}
           </div>
         </section>
       )}
@@ -735,7 +680,7 @@ export function Training({ state, profile, update, notify }: PageAPI) {
             {history.length === 0 ? (
               <EmptyState
                 title="No sessions yet"
-                body="Start today's suggestion or build a custom session. Logged sets appear here."
+                body="Build a custom session or start a day from your plan. Logged sets appear here."
               />
             ) : (
               <ul className="history-list">

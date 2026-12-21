@@ -206,138 +206,6 @@
   color: var(--cream);
 }
 
-/* Weekly missions */
-.arc__missions-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  margin-top: 24px;
-  padding-top: 20px;
-  border-top: 1px solid rgba(242, 240, 231, 0.13);
-}
-
-.arc__missions-head h3 {
-  margin: 0;
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: 15px;
-  color: var(--paper);
-}
-
-.arc__missions-head span {
-  font-size: 11.5px;
-  color: rgba(242, 240, 231, 0.76);
-  font-variant-numeric: tabular-nums;
-}
-
-.arc__missions {
-  list-style: none;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 12px;
-  margin: 12px 0 0;
-  padding: 0;
-}
-
-.arc__missions li {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 14px;
-  border: 1px solid rgba(242, 240, 231, 0.1);
-  background: rgba(242, 240, 231, 0.055);
-}
-
-.arc__mission-icon {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  border-radius: 999px;
-  display: grid;
-  place-items: center;
-  background: rgba(242, 240, 231, 0.1);
-  color: var(--cream);
-}
-
-.arc__mission-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-
-.arc__mission-copy strong {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.25;
-  color: var(--paper);
-}
-
-.arc__mission-copy small {
-  font-size: 11px;
-  line-height: 1.3;
-  color: rgba(242, 240, 231, 0.76);
-}
-
-.arc__mission-meter {
-  display: block;
-  width: 56px;
-  height: 5px;
-  border-radius: 999px;
-  background: rgba(242, 240, 231, 0.15);
-  overflow: hidden;
-}
-
-.arc__mission-meter i {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: #7cc2e0;
-  transition: width 0.4s ease;
-}
-
-.arc__mission-count {
-  font-family: var(--font-display);
-  font-weight: 800;
-  font-size: 15px;
-  color: var(--paper);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.arc__mission-count em {
-  font-style: normal;
-  font-weight: 600;
-  font-size: 11px;
-  color: rgba(242, 240, 231, 0.7);
-}
-
-.arc__missions li.is-met {
-  background: rgba(207, 233, 143, 0.11);
-  border-color: rgba(207, 233, 143, 0.34);
-}
-
-.arc__missions li.is-met .arc__mission-icon {
-  background: var(--lime);
-  color: var(--ink);
-}
-
-.arc__missions li.is-met .arc__mission-meter i {
-  background: var(--lime);
-}
-
-.arc__missions li.is-met .arc__mission-count {
-  color: var(--lime);
-}
-
-.arc__missions li.is-met .arc__mission-count em {
-  color: rgba(207, 233, 143, 0.82);
-}
-
 /* Winter Arc challenges: real YouTube videos for each arc month */
 .arc__challenges {
   margin-top: 20px;
@@ -629,9 +497,6 @@
 }
 
 @media (max-width: 760px) {
-  .arc__missions {
-    grid-template-columns: 1fr;
-  }
 
   .arc__tally {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -711,15 +576,6 @@
     gap: 6px;
   }
 
-  .arc__mission-meter {
-    display: none;
-  }
-
-  .arc__missions li {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    padding: 10px 11px;
-  }
-
   .arc__tally div {
     padding: 8px 10px;
   }
@@ -745,8 +601,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .arc__month-bar i,
-  .arc__mission-meter i {
+  .arc__month-bar i {
     transition: none;
   }
 }

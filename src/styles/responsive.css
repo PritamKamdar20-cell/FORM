@@ -7,36 +7,6 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .nutrition-side {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    align-items: start;
-  }
-
-  .nutrition-side .diet-card {
-    grid-column: span 2;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    column-gap: 30px;
-  }
-
-  .nutrition-side .diet-card__top,
-  .nutrition-side .diet-card h3,
-  .nutrition-side .diet-card__blurb,
-  .nutrition-side .diet-card__nums,
-  .nutrition-side .diet-card__fit {
-    grid-column: 1 / -1;
-  }
-
-  .nutrition-side .diet-card__meals {
-    grid-column: 2;
-    grid-row: 2 / span 5;
-  }
-
-  .nutrition-side .diet-card__top {
-    margin-bottom: 8px;
-  }
-
   .profile-grid {
     grid-template-columns: 1fr;
   }
@@ -249,22 +219,8 @@
     border-top: 1px solid var(--line);
   }
 
-  .today-grid {
-    grid-template-columns: 1fr;
-  }
-
   .nutrition-side {
     grid-template-columns: 1fr;
-  }
-
-  .nutrition-side .diet-card {
-    grid-column: auto;
-    display: block;
-  }
-
-  .nutrition-side .diet-card__meals {
-    grid-column: auto;
-    grid-row: auto;
   }
 
   .nutrition-summary {
@@ -301,22 +257,6 @@
   .bottle__cap {
     width: 46px;
     height: 13px;
-  }
-
-  .water-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .water-hero__target-note {
-    max-width: none;
-  }
-
-  .train-banner {
-    grid-template-columns: 1fr;
-  }
-
-  .train-banner__note {
-    padding-top: 13px;
   }
 
   .active-session__grid {
@@ -446,15 +386,6 @@
     white-space: normal;
   }
 
-  .session-tease__foot {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .session-tease__foot .btn {
-    width: 100%;
-  }
-
   .nutrition-summary {
     grid-template-columns: 1fr;
     justify-items: center;
@@ -523,23 +454,13 @@
     height: 17px;
   }
 
-  .water-week,
-  .water-rhythm {
+  .water-week {
     padding: 19px;
   }
 
   .water-week__foot {
     grid-template-columns: 1fr;
     gap: 6px;
-  }
-
-  .train-banner {
-    padding: 21px;
-    border-radius: 22px;
-  }
-
-  .train-banner__list {
-    padding: 12px;
   }
 
   .active-session {

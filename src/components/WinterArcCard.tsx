@@ -1,17 +1,15 @@
 import { useState } from "react";
-import { ArrowRight, Beef, Check, Droplets, Dumbbell, Footprints, Plus, Snowflake } from "lucide-react";
+import { ArrowRight, Check, Plus, Snowflake } from "lucide-react";
 import type { PageAPI } from "../lib/pageTypes";
 import { BrandGlyph } from "./BrandGlyph";
 import {
   WINTER_ARC,
   WINTER_ARC_CHALLENGES,
-  WINTER_ARC_MISSIONS,
   WINTER_ARC_PHASES,
   arcDaysBetween,
   arcShortDate,
   challengeSearchUrl,
   challengeUrl,
-  type WinterArcMissionId,
   type WinterArcPhase,
 } from "../data/winterArc";
 import { winterArcProgress } from "../lib/winterArc";
@@ -19,13 +17,6 @@ import { hasWinterArcPlan, winterArcPlan } from "../data/plans";
 
 /** How many challenges a month shows before "Show N more". */
 const CHALLENGE_PREVIEW = 3;
-
-const MISSION_ICONS: Record<WinterArcMissionId, typeof Dumbbell> = {
-  train: Dumbbell,
-  protein: Beef,
-  water: Droplets,
-  steps: Footprints,
-};
 
 type Props = Pick<PageAPI, "state" | "profile" | "update" | "notify" | "go"> & {
   /** Fixed date for tests and previews. Defaults to today. */
@@ -237,38 +228,6 @@ export function WinterArcCard({ state, profile, update, notify, go, now }: Props
 
       {inSeason && (
         <>
-          <div className="arc__missions-head">
-            <h3>This week's missions</h3>
-            <span>
-              {progress.metThisWeek} of {WINTER_ARC_MISSIONS.length} done · week {status.week} of {status.totalWeeks}
-            </span>
-          </div>
-          <ul className="arc__missions">
-            {progress.missions.map((mission) => {
-              const Icon = MISSION_ICONS[mission.id];
-              return (
-                <li key={mission.id} className={mission.met ? "is-met" : ""}>
-                  <span className="arc__mission-icon" aria-hidden="true">
-                    {mission.met ? <Check size={15} /> : <Icon size={15} />}
-                  </span>
-                  <span className="arc__mission-copy">
-                    <strong>{mission.label}</strong>
-                    <small>{mission.hint}</small>
-                  </span>
-                  <span className="arc__mission-meter" aria-hidden="true">
-                    <i style={{ width: `${Math.max(mission.pct, mission.done > 0 ? 8 : 0)}%` }} />
-                  </span>
-                  <b
-                    className="arc__mission-count"
-                    aria-label={`${mission.done} of ${mission.target} ${mission.unit} this week`}
-                  >
-                    {mission.done}
-                    <em>/{mission.target}</em>
-                  </b>
-                </li>
-              );
-            })}
-          </ul>
           <dl className="arc__tally">
             <div>
               <dt>Sessions</dt>

@@ -11,10 +11,10 @@ Built with React 19, TypeScript and Vite.
 
 ## Pages
 
-- **Today** — energy budget, macros, water, today's training, seven-day intake, Winter Arc card and steps.
-- **Nutrition** — calorie and macro summary, meals, seven-day chart, a meal plan that follows your diet choice (non-veg, veg or vegan), and a food library / custom-entry log.
+- **Today** — energy budget, macros, water, seven-day intake, Winter Arc card, steps and activities.
+- **Nutrition** — calorie and macro summary, meals, seven-day chart, water today, and a food library / custom-entry log.
 - **Water** — daily hydration goal, logged a glass at a time.
-- **Training** — ready-made sessions, live session logger, exercise library with a reference photo and an anatomy plate showing the worked muscles (red = primary, yellow = supporting), custom plan builder, activities and history.
+- **Training** — live session logger (custom sessions and plan days), exercise library with a reference photo and an anatomy plate showing the worked muscles (red = primary, yellow = supporting), custom plan builder, activities and history.
 - **Profile** — name, date of birth, body numbers, goal, units, diet, step length and a reset button.
 - **About** — who builds FORM and how to get in touch.
 

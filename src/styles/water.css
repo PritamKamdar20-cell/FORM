@@ -110,14 +110,6 @@
   font-size: 12px;
 }
 
-.water-hero__target-note {
-  max-width: 50ch;
-  margin-top: 17px;
-  font-size: 10px;
-  line-height: 1.5;
-  color: rgba(242, 240, 231, 0.38);
-}
-
 .water-hero__visual {
   position: relative;
   z-index: 1;
@@ -238,15 +230,6 @@
   letter-spacing: 0.02em;
 }
 
-/* Water grid */
-
-.water-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.8fr);
-  gap: 20px;
-  align-items: stretch;
-}
-
 .water-week {
   padding: 24px;
 }
@@ -285,86 +268,4 @@
 .water-week__foot span {
   font-size: 10px;
   color: var(--muted);
-}
-
-.water-rhythm {
-  padding: 24px;
-  display: flex;
-  flex-direction: column;
-}
-
-.water-rhythm .section-head > svg {
-  color: var(--water);
-}
-
-.rhythm-list {
-  display: flex;
-  flex-direction: column;
-}
-
-.rhythm-list li {
-  display: grid;
-  grid-template-columns: 46px minmax(0, 1fr) 16px;
-  align-items: start;
-  gap: 10px;
-  padding: 10px 0;
-  border-top: 1px solid var(--line);
-}
-
-.rhythm-list li:first-child {
-  border-top: 0;
-  padding-top: 0;
-}
-
-.rhythm-time {
-  font-family: var(--font-display);
-  font-variation-settings: "wdth" 88;
-  font-size: 11.5px;
-  font-weight: 650;
-  color: var(--water-2);
-  font-variant-numeric: tabular-nums;
-  padding-top: 2px;
-}
-
-.rhythm-list strong {
-  display: block;
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.rhythm-list p {
-  font-size: 10px;
-  color: var(--muted-2);
-  margin-top: 1px;
-}
-
-.rhythm-list svg {
-  color: var(--line-strong);
-  margin-top: 3px;
-}
-
-.rhythm-list svg.is-done {
-  color: var(--lime-2);
-}
-
-.water-fact {
-  display: flex;
-  gap: 9px;
-  align-items: flex-start;
-  margin-top: auto;
-  padding: 11px 12px;
-  border-radius: 11px;
-  background: var(--water-soft);
-}
-
-.water-fact svg {
-  color: var(--water-2);
-  flex-shrink: 0;
-  margin-top: 1px;
-}
-
-.water-fact p {
-  font-size: 9.5px;
-  line-height: 1.5;
-  color: #375a68;
 }

@@ -1,5 +1,4 @@
-import type { Exercise, ExerciseGroup, Goal, Profile, SessionTemplate } from "../types";
-import { dateFromKey } from "../lib/calc";
+import type { Exercise, ExerciseGroup, SessionTemplate } from "../types";
 import { MUSCLE_LABEL } from "./motion";
 
 type Row = [
@@ -324,24 +323,6 @@ export const TEMPLATES: SessionTemplate[] = [
 ];
 
 export const TEMPLATE_MAP: Record<string, SessionTemplate> = Object.fromEntries(TEMPLATES.map((t) => [t.id, t]));
-
-const WEEK_PLAN: Record<Goal, Record<number, string>> = {
-  lose: { 0: "yoga-flow", 1: "cut-b", 2: "cut-cardio", 3: "cut-b", 4: "mobility-flow", 5: "cut-b", 6: "cut-cardio" },
-  maintain: { 0: "yoga-flow", 1: "push-a", 2: "pull-a", 3: "legs-a", 4: "mobility-flow", 5: "push-a", 6: "legs-a" },
-  gain: { 0: "yoga-flow", 1: "upper-strength", 2: "lower-strength", 3: "mobility-flow", 4: "upper-strength", 5: "lower-strength", 6: "mobility-flow" },
-};
-
-export function suggestTemplate(profile: Profile, dateKey: string): SessionTemplate {
-  const dow = dateFromKey(dateKey).getDay();
-  return TEMPLATE_MAP[WEEK_PLAN[profile.goal][dow]] ?? TEMPLATES[0];
-}
-
-export function sessionPreview(template: SessionTemplate) {
-  return template.exercises.map((item) => {
-    const ex = EXERCISE_MAP[item.exerciseId];
-    return { ...ex, sets: item.sets, reps: item.reps };
-  });
-}
 
 /**
  * Exercise library search: group chip plus free-text query. Every word in the

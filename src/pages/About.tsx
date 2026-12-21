@@ -14,7 +14,7 @@ import {
 import type { PageAPI } from "../lib/pageTypes";
 import { EMAIL_CONTACT, MAKER, SOCIAL_CONTACTS } from "../data/about";
 import { BrandGlyph } from "../components/BrandGlyph";
-import { EXERCISES, TEMPLATES } from "../data/exercises";
+import { EXERCISES } from "../data/exercises";
 import { FOODS } from "../data/foods";
 
 /** What FORM does, in the order a day uses it. Numbers come from the real data. */
@@ -37,7 +37,7 @@ const DESK_ROWS = [
   {
     term: "Plans",
     icon: ListChecks,
-    text: `${TEMPLATES.length} ready-made sessions, plus custom plans where you set the split.`,
+    text: "Plan templates for push / pull / legs, upper / lower or full body, plus custom plans where you set the split and days.",
   },
   {
     term: "Steps",

@@ -346,114 +346,6 @@ button.stat-cell:hover {
   box-shadow: 0 0 0 2px var(--paper);
 }
 
-/* Today grid */
-
-.today-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.18fr) minmax(0, 0.82fr);
-  gap: 20px;
-  align-items: stretch;
-}
-
-.session-tease {
-  display: flex;
-  flex-direction: column;
-}
-
-.session-tease__title {
-  font-size: clamp(25px, 2.2vw, 31px);
-  font-variation-settings: "wdth" 84;
-  font-weight: 800;
-  margin-bottom: 4px;
-}
-
-.session-tease__focus {
-  font-size: 12px;
-  color: var(--muted);
-  margin-bottom: 14px;
-}
-
-.session-meta {
-  display: flex;
-  gap: 15px;
-  flex-wrap: wrap;
-  padding: 11px 0;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-  margin-bottom: 4px;
-}
-
-.session-meta span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 10.5px;
-  color: var(--muted);
-}
-
-.session-meta svg {
-  color: var(--ink-3);
-  opacity: 0.6;
-}
-
-.exercise-mini-list {
-  display: flex;
-  flex-direction: column;
-  margin-bottom: 16px;
-}
-
-.exercise-mini-list li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 0;
-  border-bottom: 1px solid rgba(16, 35, 26, 0.07);
-}
-
-.exercise-mini-list li:last-child {
-  border-bottom: 0;
-}
-
-.exercise-mini-list__tick {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--orange-soft);
-  color: var(--orange-2);
-  flex-shrink: 0;
-}
-
-.exercise-mini-list strong {
-  display: block;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.3;
-}
-
-.exercise-mini-list small {
-  font-size: 10px;
-  color: var(--muted-2);
-}
-
-.session-tease__foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-  margin-top: auto;
-}
-
-.session-tease__hint {
-  font-size: 10px;
-  color: var(--muted-2);
-  max-width: 32ch;
-  line-height: 1.4;
-}
-
 .intake-panel {
   display: flex;
   flex-direction: column;
@@ -511,7 +403,6 @@ button.stat-cell:hover {
 }
 
 /* Every Today block should fill the shared content width, never overflow it. */
-.today-grid > *,
 .stat-strip {
   min-width: 0;
 }

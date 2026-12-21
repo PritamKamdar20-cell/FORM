@@ -1,4 +1,4 @@
-import { Check, Droplets, Minus, Plus, TimerReset } from "lucide-react";
+import { Droplets, Minus, Plus } from "lucide-react";
 import type { PageAPI } from "../lib/pageTypes";
 import {
   dayKey,
@@ -94,10 +94,6 @@ export function Water({ state, profile, update, notify }: PageAPI) {
               <Minus size={15} /> Undo
             </button>
           </div>
-
-          <p className="water-hero__target-note">
-            Target = 35 ml per kg of bodyweight{profile.activity === "moderate" || profile.activity === "high" || profile.activity === "athlete" ? ", plus an activity allowance." : "."} On hot or very sweaty days, add another 500 ml.
-          </p>
         </div>
 
         <div className="water-hero__visual" aria-hidden="true">
@@ -125,85 +121,32 @@ export function Water({ state, profile, update, notify }: PageAPI) {
         </div>
       </section>
 
-      <div className="water-grid">
-        <section className="panel water-week">
-          <div className="section-head">
-            <div>
-              <p className="kicker">The week</p>
-              <h2>Daily intake</h2>
-            </div>
-            <span className="chart-average">
-              avg <strong>{(avg / 1000).toFixed(1)} L</strong>
-            </span>
+      <section className="panel water-week">
+        <div className="section-head">
+          <div>
+            <p className="kicker">The week</p>
+            <h2>Daily intake</h2>
           </div>
-          <MiniBars data={weekData} target={goal} tone="water" unit=" ml" height={170} highlight={weekdayShort(today)} />
-          <div className="water-week__foot">
-            <div>
-              <strong>{hitDays}<small>/7</small></strong>
-              <span>days on target</span>
-            </div>
-            <div>
-              <strong>{glasses}</strong>
-              <span>glasses a day</span>
-            </div>
-            <div>
-              <strong>{Math.ceil(left / 250)}</strong>
-              <span>left today</span>
-            </div>
+          <span className="chart-average">
+            avg <strong>{(avg / 1000).toFixed(1)} L</strong>
+          </span>
+        </div>
+        <MiniBars data={weekData} target={goal} tone="water" unit=" ml" height={170} highlight={weekdayShort(today)} />
+        <div className="water-week__foot">
+          <div>
+            <strong>{hitDays}<small>/7</small></strong>
+            <span>days on target</span>
           </div>
-        </section>
-
-        <section className="panel water-rhythm">
-          <div className="section-head">
-            <div>
-              <p className="kicker">Simple system</p>
-              <h2>A day of sipping</h2>
-            </div>
-            <TimerReset size={18} />
+          <div>
+            <strong>{glasses}</strong>
+            <span>glasses a day</span>
           </div>
-          <ul className="rhythm-list">
-            <li>
-              <span className="rhythm-time">7:00</span>
-              <div>
-                <strong>500 ml on waking</strong>
-                <p>Before coffee, before your phone.</p>
-              </div>
-              <Check size={15} className={current >= 500 ? "is-done" : ""} />
-            </li>
-            <li>
-              <span className="rhythm-time">12:30</span>
-              <div>
-                <strong>One glass with lunch</strong>
-                <p>Water first, then the plate.</p>
-              </div>
-              <Check size={15} className={current >= goal * 0.4 ? "is-done" : ""} />
-            </li>
-            <li>
-              <span className="rhythm-time">17:30</span>
-              <div>
-                <strong>500 ml around training</strong>
-                <p>Sip before and after, not only mid-set.</p>
-              </div>
-              <Check size={15} className={current >= goal * 0.7 ? "is-done" : ""} />
-            </li>
-            <li>
-              <span className="rhythm-time">21:00</span>
-              <div>
-                <strong>Top up to target</strong>
-                <p>Slow down an hour before bed.</p>
-              </div>
-              <Check size={15} className={current >= goal ? "is-done" : ""} />
-            </li>
-          </ul>
-          <div className="water-fact">
-            <Droplets size={16} />
-            <p>
-              A 2% drop in body water can show up as fatigue and weaker gym numbers. Pale-straw urine is a better
-              gauge than thirst.
-            </p>
+          <div>
+            <strong>{Math.ceil(left / 250)}</strong>
+            <span>left today</span>
           </div>
-        </section>
-      </div>
+        </div>
+      </section>
     </div>
   );
 }

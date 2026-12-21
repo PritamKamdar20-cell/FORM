@@ -1,4 +1,4 @@
-import { ArrowRight, Check, Droplets, Dumbbell, Flame, Plus, Timer, TrendingUp } from "lucide-react";
+import { ArrowRight, Droplets, Flame, Plus, Timer, TrendingUp } from "lucide-react";
 import type { PageAPI } from "../lib/pageTypes";
 import {
   ACTIVITY,
@@ -19,7 +19,6 @@ import {
   weekdayShort,
   streakOf,
 } from "../lib/calc";
-import { suggestTemplate, EXERCISE_MAP } from "../data/exercises";
 import { MacroRow, MiniBars } from "../components/ui";
 import { StepsCard } from "../components/StepsCard";
 import { WinterArcCard } from "../components/WinterArcCard";
@@ -36,8 +35,6 @@ export function Today({ state, profile, update, notify, go }: PageAPI) {
   const water = state.water[today] ?? 0;
   const waterGoal = waterTarget(profile);
   const remaining = target - totals.kcal;
-  const suggestion = suggestTemplate(profile, today);
-  const active = state.active;
   const week = lastNDays(7);
   const todayActivity = sumActivity(state.activities.filter((a) => a.date === today));
   const weekActivity = sumActivity(state.activities.filter((a) => week.includes(a.date)));
@@ -69,35 +66,6 @@ export function Today({ state, profile, update, notify, go }: PageAPI) {
     update((s) => ({ ...s, water: { ...s.water, [today]: (s.water[today] ?? 0) + ml } }));
     notify(`+${ml} ml water logged.`);
   };
-
-  const startSession = () => {
-    if (active) {
-      go("training");
-      return;
-    }
-    update((s) => ({
-      ...s,
-      active: {
-        title: suggestion.title,
-        startedAt: Date.now(),
-        exercises: suggestion.exercises.map((e) => ({ exerciseId: e.exerciseId, sets: [] })),
-      },
-    }));
-    go("training");
-    notify(`“${suggestion.title}” started. Log your first set.`);
-  };
-
-  const sessionItems = active
-    ? active.exercises.slice(0, 4).map((e) => ({
-        id: e.exerciseId,
-        name: EXERCISE_MAP[e.exerciseId]?.name ?? e.exerciseId,
-        detail: `${e.sets.length} set${e.sets.length === 1 ? "" : "s"} logged`,
-      }))
-    : suggestion.exercises.slice(0, 4).map((e) => ({
-        id: e.exerciseId,
-        name: EXERCISE_MAP[e.exerciseId]?.name ?? e.exerciseId,
-        detail: `${e.sets} sets × ${e.reps}`,
-      }));
 
   return (
     <div className="page">
@@ -183,9 +151,6 @@ export function Today({ state, profile, update, notify, go }: PageAPI) {
             <button className="btn btn--primary" onClick={() => go("nutrition")}>
               Log a meal <ArrowRight size={16} />
             </button>
-            <button className="btn btn--ghost-light" onClick={startSession}>
-              <Dumbbell size={16} /> {active ? "Resume session" : "Start today's session"}
-            </button>
           </div>
         </div>
 
@@ -263,70 +228,25 @@ export function Today({ state, profile, update, notify, go }: PageAPI) {
         </div>
       </section>
 
-      <div className="today-grid">
-        <section className="panel session-tease">
-          <div className="section-head">
-            <div>
-              <p className="kicker">On the plan</p>
-              <h2>{active ? "Session in progress" : "Today's training"}</h2>
-            </div>
-            <span className={`tag tag--${suggestion.intensity === "Hard" ? "high" : suggestion.intensity === "Easy" ? "good" : "watch"}`}>
-              {active ? "Active" : suggestion.intensity}
-            </span>
+      <section className="panel intake-panel">
+        <div className="section-head">
+          <div>
+            <p className="kicker">The last seven days</p>
+            <h2>Intake rhythm</h2>
           </div>
-
-          <h3 className="session-tease__title">{active ? active.title : suggestion.title}</h3>
-          <p className="session-tease__focus">{active ? `${active.exercises.reduce((s, e) => s + e.sets.length, 0)} sets logged so far` : suggestion.focus}</p>
-
-          <div className="session-meta">
-            <span><Timer size={15} /> {suggestion.minutes} min</span>
-            <span><Dumbbell size={15} /> {suggestion.exercises.length} moves</span>
-            <span><Flame size={15} /> {suggestion.rest}s rest</span>
+          <span className="chart-average">
+            <TrendingUp size={14} /> avg {Math.round(weekData.reduce((s, d) => s + d.value, 0) / 7)}
+          </span>
+        </div>
+        <MiniBars data={weekData} target={target} unit=" kcal" height={148} highlight={weekdayShort(today)} />
+        <div className="intake-foot">
+          <div>
+            <strong>{weekData.filter((d) => d.value > 0 && Math.abs(d.value - target) <= target * 0.1).length}/7</strong>
+            <span>days near target</span>
           </div>
-
-          <ul className="exercise-mini-list">
-            {sessionItems.map((item) => (
-              <li key={item.id}>
-                <span className="exercise-mini-list__tick"><Check size={12} /></span>
-                <div>
-                  <strong>{item.name}</strong>
-                  <small>{item.detail}</small>
-                </div>
-              </li>
-            ))}
-          </ul>
-
-          <div className="session-tease__foot">
-            <span className="session-tease__hint">
-              {active ? "Your sets are saved in this browser." : "Warm up two minutes. Leave a rep in reserve."}
-            </span>
-            <button className="btn btn--primary" onClick={startSession}>
-              {active ? "Resume" : "Start session"} <ArrowRight size={16} />
-            </button>
-          </div>
-        </section>
-
-        <section className="panel intake-panel">
-          <div className="section-head">
-            <div>
-              <p className="kicker">The last seven days</p>
-              <h2>Intake rhythm</h2>
-            </div>
-            <span className="chart-average">
-              <TrendingUp size={14} /> avg {Math.round(weekData.reduce((s, d) => s + d.value, 0) / 7)}
-            </span>
-          </div>
-          <MiniBars data={weekData} target={target} unit=" kcal" height={148} highlight={weekdayShort(today)} />
-          <div className="intake-foot">
-            <div>
-              <strong>{weekData.filter((d) => d.value > 0 && Math.abs(d.value - target) <= target * 0.1).length}/7</strong>
-              <span>days near target</span>
-            </div>
-            <p>{weekData.filter((d) => d.value > 0).length === 0 ? "No days logged yet. The chart fills itself as you log." : "Aim for the weekly average, not a perfect Tuesday."}</p>
-          </div>
-
-        </section>
-      </div>
+          <p>{weekData.filter((d) => d.value > 0).length === 0 ? "No days logged yet. The chart fills itself as you log." : "Aim for the weekly average, not a perfect Tuesday."}</p>
+        </div>
+      </section>
 
       <WinterArcCard state={state} profile={profile} update={update} notify={notify} go={go} />
 
