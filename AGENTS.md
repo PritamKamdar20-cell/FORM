@@ -329,3 +329,8 @@ User asked: "Remove readymade training session feature from home page and traini
 
 ## "How targets are set" formula card removed from Profile
 - Profile's side column is now: account card → live preview card (BMI, daily target with maintenance/BMR note, macros, water, band note) → disclaimer. The `.formula-card` section, its `Scale` icon and its CSS are gone; the calculation itself is unchanged in `src/lib/calc.ts`. `verify` = 196 checks.
+
+## Sign-in env vars are read as literal `import.meta.env.VITE_…`
+- `src/lib/auth.ts` `env()` must list `VITE_GOOGLE_CLIENT_ID`, `VITE_APPLE_SERVICE_ID`, `VITE_APPLE_REDIRECT_URI` as direct `import.meta.env.VITE_X` members; Vite only inlines those exact shapes (an earlier `meta.env` indirection silently produced `{}` in the browser). `verify` asserts this.
+- Local public ids live in the gitignored `.env.local` (Google client ID only; the OAuth client JSON's `client_secret` is never used or stored — browser token flow). `bun run verify` = 198 checks.
+- Google popup errors: `popup_failed_to_open` → popup hint; `popup_closed` → "cancelled" plus hint to add the site origin under Authorized JavaScript origins. Google reports an unregistered origin by closing the popup, so a config error looks like a cancel.

@@ -60,6 +60,17 @@ host's build environment before the production build.
    `https://your-site.example`) to **Authorized JavaScript origins**. No redirect URI is needed.
 3. Copy the client ID into `VITE_GOOGLE_CLIENT_ID`.
 
+Only the client ID is needed. If you download the OAuth client JSON from Google Cloud it also
+contains a **client secret** — FORM never uses it (the token flow runs in the browser), so do not
+put it in `.env.local` or anywhere in this project. If a secret was ever shared or committed,
+reset it in Google Cloud Console (*Credentials → your OAuth client → Reset secret*); the client
+ID keeps working.
+
+If sign-in closes straight away with "was cancelled", open the browser console or the popup to
+check for *no registered origin* / *origin_mismatch*: the address you are viewing FORM on is not
+yet listed under **Authorized JavaScript origins** (the preview is on a `*.freecode.build`
+address as well as `http://localhost:3000` in local dev — add every origin you use).
+
 FORM uses Google Identity Services' token flow with the `openid email profile` scope, then reads
 the basic profile (id, email, name, picture) from Google's userinfo endpoint.
 

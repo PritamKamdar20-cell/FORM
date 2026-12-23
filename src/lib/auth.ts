@@ -37,9 +37,17 @@ export const GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinf
 export const APPLE_ISSUER = "https://appleid.apple.com";
 export const APPLE_JWKS_URL = "https://appleid.apple.com/auth/keys";
 
+/**
+ * The public ids as Vite saw them at build/dev time. Each variable is read as a
+ * literal `import.meta.env.VITE_…` member so Vite can inline it; reading them
+ * through an intermediate object would leave them undefined in the browser.
+ */
 function env(): Record<string, string | undefined> {
-  const meta = import.meta as ImportMeta & { env?: Record<string, string | undefined> };
-  return meta.env ?? {};
+  return {
+    VITE_GOOGLE_CLIENT_ID: import.meta.env.VITE_GOOGLE_CLIENT_ID,
+    VITE_APPLE_SERVICE_ID: import.meta.env.VITE_APPLE_SERVICE_ID,
+    VITE_APPLE_REDIRECT_URI: import.meta.env.VITE_APPLE_REDIRECT_URI,
+  };
 }
 
 function trimmed(value: string | undefined): string {
@@ -226,13 +234,23 @@ export async function signInWithGoogle(config: AuthConfig, fetcher: typeof fetch
           }
         },
         error_callback: (error) => {
-          const cancelled = error.type === "popup_closed" || error.type === "popup_failed_to_open";
-          reject(
-            new AuthError(
-              cancelled ? "Google sign-in was cancelled." : error.message || "Google sign-in failed. Try again.",
-              cancelled ? "cancelled" : "failed",
-            ),
-          );
+          // Google closes the popup without telling the page why; the usual
+          // non-user causes are a blocked popup or a site address that is not
+          // listed under Authorized JavaScript origins for this client id.
+          if (error.type === "popup_failed_to_open") {
+            reject(new AuthError("Google sign-in could not open a popup. Allow popups for this site and try again.", "unavailable"));
+            return;
+          }
+          if (error.type === "popup_closed") {
+            reject(
+              new AuthError(
+                "Google sign-in was cancelled. If you did not close it, add this site's address to Authorized JavaScript origins for the Google client ID.",
+                "cancelled",
+              ),
+            );
+            return;
+          }
+          reject(new AuthError(error.message || "Google sign-in failed. Try again.", "failed"));
         },
       });
       client.requestAccessToken({ prompt: "" });
