@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
-import { Check, RotateCcw, Scale, ShieldAlert, Trash2 } from "lucide-react";
+import { Check, RotateCcw, Scale } from "lucide-react";
 import type { ActivityKey, AuthAccount, DietType, Goal, Profile, Sex, Units } from "../types";
 import type { PageAPI } from "../lib/pageTypes";
-import { emptyState } from "../lib/store";
 import {
   ACTIVITY,
   GOALS,
@@ -20,7 +19,6 @@ import {
   tdee,
   waterTarget,
 } from "../lib/calc";
-import { Modal } from "../components/ui";
 import { AccountCard } from "../components/AccountCard";
 import { DIETS, DIET_KEYS } from "../data/diet";
 import { ageHint, ageOf, todayISO } from "../lib/age";
@@ -48,7 +46,6 @@ export function ProfilePage({ state, profile, update, notify }: PageAPI) {
   const [firstName, setFirstName] = useState(() => splitName(profile.name).first);
   const [middleName, setMiddleName] = useState(() => splitName(profile.name).middle);
   const [lastName, setLastName] = useState(() => splitName(profile.name).last);
-  const [resetOpen, setResetOpen] = useState(false);
 
   useEffect(() => {
     setForm(profile);
@@ -96,12 +93,6 @@ export function ProfilePage({ state, profile, update, notify }: PageAPI) {
     }
     update((s) => ({ ...s, profile: { ...form, name: joinName(firstName, middleName, lastName) } }));
     notify("Profile saved. Targets recalculated.");
-  };
-
-  const resetAll = () => {
-    update(() => ({ ...emptyState }));
-    setResetOpen(false);
-    notify("All local data cleared.", "warn");
   };
 
   const setAccount = (account: AuthAccount | null) => {
@@ -348,43 +339,12 @@ export function ProfilePage({ state, profile, update, notify }: PageAPI) {
             <p className="formula-card__note">Estimates, not lab measurements. Track the two-week trend and adjust by 100–150 kcal if the scale stalls.</p>
           </section>
 
-          <section className="panel danger-card">
-            <div className="section-head">
-              <div>
-                <p className="kicker">Data</p>
-                <h2>Start fresh</h2>
-              </div>
-              <ShieldAlert size={18} />
-            </div>
-            <p>
-              Clears your profile, food, water, workouts, plans and activities from this browser, and signs you out
-              of Google or Apple. This cannot be undone.
-            </p>
-            <button className="btn btn--danger btn--block" onClick={() => setResetOpen(true)}>
-              <Trash2 size={16} /> Reset all data
-            </button>
-          </section>
-
           <p className="profile-disclaimer">
             FORM is a general fitness tool, not medical advice. If you are pregnant, managing a health condition or
             recovering from injury, work with a qualified professional before changing your intake or training.
           </p>
         </aside>
       </div>
-
-      <Modal
-        open={resetOpen}
-        onClose={() => setResetOpen(false)}
-        title="Reset everything?"
-        description="Your profile, every log, every saved plan and any signed-in account will be removed from this browser."
-      >
-        <div className="confirm-actions">
-          <button className="btn btn--ghost" onClick={() => setResetOpen(false)}>Cancel</button>
-          <button className="btn btn--danger" onClick={resetAll}>
-            <Trash2 size={15} /> Yes, reset all
-          </button>
-        </div>
-      </Modal>
     </div>
   );
 }

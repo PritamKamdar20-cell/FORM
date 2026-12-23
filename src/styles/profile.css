@@ -208,38 +208,11 @@
   margin-top: 3px;
 }
 
-.danger-card {
-  background: #f8efe8;
-  border-color: rgba(193, 70, 47, 0.22);
-}
-
-.danger-card .section-head > svg {
-  color: var(--danger);
-}
-
-.danger-card p {
-  font-size: 10.5px;
-  color: var(--muted);
-  line-height: 1.5;
-  margin-bottom: 12px;
-}
-
 .profile-disclaimer {
   font-size: 9px;
   line-height: 1.55;
   color: var(--muted-2);
   padding: 0 4px;
-}
-
-.btn--danger-ghost {
-  border: 1px solid var(--line-strong);
-  color: var(--danger);
-  background: transparent;
-}
-
-.btn--danger-ghost:hover:not(:disabled) {
-  border-color: var(--danger);
-  background: #f9e4da;
 }
 
 /* ---------- Account card (Google / Apple sign-in) ---------- */

@@ -21,7 +21,7 @@ Built with React 19, TypeScript and Vite.
   - **Other activity** — walks, runs, swims, rides, winter days and studio classes.
 
   Every division counts toward the same week, today's log and session history.
-- **Profile** — optional Google / Apple sign-in, name, date of birth, body numbers, goal, units, diet and a reset button.
+- **Profile** — optional Google / Apple sign-in, name, date of birth, body numbers, goal, units and diet.
 - **About** — who builds FORM and how to get in touch.
 
 ## Run locally
@@ -79,8 +79,8 @@ before the account is kept.
 **Where the account lives**
 
 There is no backend, so the account (provider, subject id, name, email and optional picture) is
-stored only in this browser's `localStorage`, next to the rest of FORM's data. **Sign out** or
-resetting Profile forgets it; clearing browser data signs you out.
+stored only in this browser's `localStorage`, next to the rest of FORM's data. **Sign out**
+forgets it; clearing browser data signs you out.
 
 ## Deploy
 

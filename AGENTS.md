@@ -323,3 +323,6 @@ User asked: "Remove readymade training session feature from home page and traini
 - Training has four tabs: Gym / calisthenics (plans + library + aside), Games, Yoga (flows from `yoga-*` templates + pose library) and Other activity; `activityDivision`/`activitiesForDivision` in `src/data/activities.ts` map presets to games (field/racket), yoga (yoga/pilates) and other. `ActivityLog` takes a `division` prop.
 - Sign-in is client-side only: `src/lib/auth.ts` (Google token flow + userinfo; Apple popup + RS256 ID-token check against Apple JWKS), `AccountCard` at the top of Profile, account kept in `localStorage` via `sanitizeAccount`. Public ids come from `VITE_GOOGLE_CLIENT_ID`, `VITE_APPLE_SERVICE_ID`, optional `VITE_APPLE_REDIRECT_URI`; without them the buttons stay disabled. No secrets, no backend.
 - `bun run verify` = 194 checks (includes division classification, SSR logs per division, JWT verification with a generated keypair, account sanitising).
+
+## Reset-all-data option removed
+- Profile no longer has the "Start fresh" danger card, its confirm modal, `resetAll`/`resetOpen`, or the `.danger-card` / `.btn--danger-ghost` styles. The account card's Sign out (with confirm) is still the only way to forget the signed-in account from the UI; `emptyState` and `.btn--danger` remain (used by the store default and shared confirm/discard dialogs).
