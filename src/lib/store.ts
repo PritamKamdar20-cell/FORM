@@ -1,7 +1,6 @@
-import type { AppState, Profile, StepEntry } from "../types";
+import type { AppState, AuthAccount, Profile } from "../types";
 import { useState, useEffect } from "react";
 import { birthDateFromAge } from "./age";
-import { defaultStepLengthCm } from "./steps";
 
 const KEY = "form.state.v1";
 
@@ -15,63 +14,78 @@ export const emptyState: AppState = {
   active: null,
   plans: [],
   activities: [],
-  steps: {},
-  arcChallenges: {},
 };
 
-type LegacyState = { chat?: unknown; threads?: unknown; activeThread?: unknown };
+type LegacyState = {
+  chat?: unknown;
+  threads?: unknown;
+  activeThread?: unknown;
+  steps?: unknown;
+  arcChallenges?: unknown;
+};
 type StoredState = Omit<Partial<AppState>, "version"> & { version?: number } & LegacyState;
 
-/** Older profiles predate the diet and date-of-birth fields. */
+/** Older profiles predate the diet and date-of-birth fields, and may carry retired ones. */
 function upgradeProfile(profile: Profile | null | undefined): Profile | null {
   if (!profile) return null;
-  const legacy = profile as Profile & { age?: number };
+  const legacy = profile as Profile & { age?: number; stepLengthCm?: unknown };
+  const { age, stepLengthCm: _stepLengthCm, ...rest } = legacy;
   return {
-    ...profile,
+    ...rest,
     diet: profile.diet ?? "nonveg",
-    birthDate: profile.birthDate ?? birthDateFromAge(legacy.age ?? 30),
-    stepLengthCm: defaultStepLengthCm(profile.heightCm, profile.sex, profile.stepLengthCm),
+    birthDate: profile.birthDate ?? birthDateFromAge(age ?? 30),
   };
 }
 
 function normalize(parsed: StoredState): AppState {
-  // Older saves may still carry chat history and a v4 step counter; drop both.
-  const { chat: _chat, threads: _threads, activeThread: _activeThread, ...rest } = parsed;
+  // Older saves may still carry chat history, a v4 step counter or Winter Arc
+  // challenges; all of those features are gone, so drop their fields on load.
+  // The account is re-read through sanitizeAccount rather than trusted as-is.
+  const {
+    chat: _chat,
+    threads: _threads,
+    activeThread: _activeThread,
+    steps: _steps,
+    arcChallenges: _arcChallenges,
+    account: _account,
+    ...rest
+  } = parsed;
   const base = { ...emptyState, ...rest, version: 6 as const };
+  const account = sanitizeAccount(parsed.account);
   return {
     ...base,
     profile: upgradeProfile(base.profile),
     plans: Array.isArray(parsed.plans) ? parsed.plans : [],
     activities: Array.isArray(parsed.activities) ? parsed.activities.filter((a) => a && typeof a.kcal === "number") : [],
-    steps: Object.fromEntries(
-      Object.entries(parsed.steps && typeof parsed.steps === "object" ? parsed.steps : {})
-        .map(([day, raw]) => {
-          if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !raw || typeof raw !== "object") return null;
-          const entry = raw as unknown as Record<string, unknown>;
-          let meters = typeof entry.meters === "number" && Number.isFinite(entry.meters) ? entry.meters : null;
-          // Older saves stored a step count (typed in or counted by the old sensor).
-          // Convert once at an average 0.7 m step. Google Fit days are dropped.
-          if (meters === null) {
-            const legacy = entry.source === "manual" || entry.source === "sensor";
-            if (legacy && typeof entry.count === "number" && Number.isFinite(entry.count)) meters = entry.count * 0.7;
-          }
-          if (meters === null || meters < 0) return null;
-          const at = typeof entry.at === "number" && Number.isFinite(entry.at) ? entry.at : 0;
-          return [day, { meters: Math.min(meters, 200000), at }];
-        })
-        .filter((row): row is [string, StepEntry] => row !== null),
-    ),
-    // Additive field (no version bump): older saves simply have none ticked yet.
-    arcChallenges: Object.fromEntries(
-      Object.entries(parsed.arcChallenges && typeof parsed.arcChallenges === "object" ? parsed.arcChallenges : {}).filter(
-        (row): row is [string, boolean] => row[1] === true,
-      ),
-    ),
     workouts: Array.isArray(parsed.workouts) ? parsed.workouts : [],
     food: Array.isArray(parsed.food) ? parsed.food : [],
     water: parsed.water && typeof parsed.water === "object" ? parsed.water : {},
     active: parsed.active ?? null,
+    ...(account ? { account } : {}),
   };
+}
+
+/**
+ * Keeps only the fields a signed-in account should have. Anything malformed,
+ * overlong or from an unknown provider is dropped rather than trusted.
+ * Exported so the check suite can test it directly.
+ */
+export function sanitizeAccount(raw: unknown): AuthAccount | null {
+  if (!raw || typeof raw !== "object") return null;
+  const value = raw as Record<string, unknown>;
+  const provider = value.provider === "google" || value.provider === "apple" ? value.provider : null;
+  if (!provider) return null;
+  const sub = typeof value.sub === "string" ? value.sub.trim().slice(0, 255) : "";
+  const email = typeof value.email === "string" ? value.email.trim().toLowerCase().slice(0, 254) : "";
+  if (!sub || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
+  const name = typeof value.name === "string" ? value.name.trim().slice(0, 120) : "";
+  const pictureRaw = typeof value.picture === "string" ? value.picture.trim() : "";
+  const picture = pictureRaw.length > 0 && pictureRaw.length <= 600 && /^https:\/\//.test(pictureRaw) ? pictureRaw : undefined;
+  const signedInAt =
+    typeof value.signedInAt === "number" && Number.isFinite(value.signedInAt) && value.signedInAt > 0 ? value.signedInAt : 0;
+  return picture
+    ? { provider, sub, email, name, picture, signedInAt }
+    : { provider, sub, email, name, signedInAt };
 }
 
 /** Public wrapper so check suites can test how older saves are upgraded. */

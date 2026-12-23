@@ -1,19 +1,56 @@
 import { useMemo, useState } from "react";
 import { Flame, Plus, Search, Timer, Trash2 } from "lucide-react";
-import type { ActivityKind, ActivityPreset, IntensityKey } from "../types";
+import type { ActivityDivision, ActivityKind, ActivityPreset, IntensityKey } from "../types";
 import type { PageAPI } from "../lib/pageTypes";
-import { ACTIVITIES, ACTIVITY_KINDS, INTENSITY, KIND_LABEL, activityKcal, effectiveMet } from "../data/activities";
+import {
+  ACTIVITY_KINDS,
+  INTENSITY,
+  KIND_LABEL,
+  activityDivision,
+  activityKcal,
+  activitiesForDivision,
+  effectiveMet,
+} from "../data/activities";
 import { dayKey, lastNDays, uid } from "../lib/calc";
 import { SectionHead, Stepper, Chip, EmptyState, Modal } from "./ui";
 import { useConfirm } from "../lib/confirm";
 
 const INTENSITIES: IntensityKey[] = ["easy", "steady", "hard"];
 
+/** Per-division wording: each division is its own log with its own presets. */
+const COPY: Record<ActivityDivision, { title: string; hint: string; search: string; empty: string }> = {
+  games: {
+    title: "Games",
+    hint: "Team and racket games. Matches, practice and shootarounds — all of it counts toward your week.",
+    search: "Search football, cricket, badminton…",
+    empty: "A kickabout or a few sets count. Pick a game above and it lands here.",
+  },
+  yoga: {
+    title: "Yoga & pilates",
+    hint: "Classes and home sessions that build mobility and calm. Log minutes here, or run a flow on the mat.",
+    search: "Search yoga or pilates…",
+    empty: "Roll out the mat, or pick a class above to log it here.",
+  },
+  other: {
+    title: "Other activity",
+    hint: "Walks, runs, swims, rides, winter days and studio classes — everything outside the gym and games.",
+    search: "Search walking, swimming, cycling…",
+    empty: "A 20-minute walk counts. Pick anything above and it lands here.",
+  },
+};
+
 /**
- * Logs outdoor games and everyday movement. A game of football is training
- * too, so it belongs next to the gym work rather than in a separate tracker.
+ * Logs the activities of one Training division (games, yoga or other activity).
+ * Gym work has its own session logger; everything else is logged here and
+ * counted toward the week.
  */
-export function ActivityLog({ state, profile, update, notify }: Pick<PageAPI, "state" | "profile" | "update" | "notify">) {
+export function ActivityLog({
+  state,
+  profile,
+  update,
+  notify,
+  division,
+}: Pick<PageAPI, "state" | "profile" | "update" | "notify"> & { division: ActivityDivision }) {
   const askConfirm = useConfirm();
   const [kind, setKind] = useState<"all" | ActivityKind>("all");
   const [query, setQuery] = useState("");
@@ -21,17 +58,28 @@ export function ActivityLog({ state, profile, update, notify }: Pick<PageAPI, "s
   const [minutes, setMinutes] = useState(45);
   const [intensity, setIntensity] = useState<IntensityKey>("steady");
 
+  const copy = COPY[division];
+  const presets = useMemo(() => activitiesForDivision(division), [division]);
+  // Only offer the kind chips this division actually has (yoga has a single kind).
+  const kinds = useMemo(() => {
+    const seen: ActivityKind[] = [];
+    for (const p of presets) if (!seen.includes(p.kind)) seen.push(p.kind);
+    return ACTIVITY_KINDS.filter((k) => seen.includes(k));
+  }, [presets]);
+
   const today = dayKey();
   const week = lastNDays(7);
-  const mine = state.activities.filter((a) => week.includes(a.date));
-  const todayEntries = state.activities.filter((a) => a.date === today).sort((a, b) => a.id.localeCompare(b.id));
+  const mine = state.activities.filter((a) => week.includes(a.date) && activityDivision(a) === division);
+  const todayEntries = state.activities
+    .filter((a) => a.date === today && activityDivision(a) === division)
+    .sort((a, b) => a.id.localeCompare(b.id));
   const weekMinutes = mine.reduce((s, a) => s + a.minutes, 0);
   const weekKcal = mine.reduce((s, a) => s + a.kcal, 0);
 
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return ACTIVITIES.filter((a) => (kind === "all" || a.kind === kind) && (!q || a.name.toLowerCase().includes(q)));
-  }, [kind, query]);
+    return presets.filter((a) => (kind === "all" || a.kind === kind) && (!q || a.name.toLowerCase().includes(q)));
+  }, [presets, kind, query]);
 
   const previewKcal = picked ? activityKcal(picked.met, profile.weightKg, minutes, intensity) : 0;
 
@@ -72,10 +120,10 @@ export function ActivityLog({ state, profile, update, notify }: Pick<PageAPI, "s
   };
 
   return (
-    <section className="panel activity-panel">
+    <section className={`panel activity-panel activity-panel--${division}`} aria-label={copy.title}>
       <SectionHead
-        title="Outdoor & activity"
-        hint="Games, walks, swims and classes. Logged here, counted in your week."
+        title={copy.title}
+        hint={copy.hint}
         action={
           <div className="activity-summary">
             <span>
@@ -94,20 +142,22 @@ export function ActivityLog({ state, profile, update, notify }: Pick<PageAPI, "s
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search football, badminton, hiking…"
-            aria-label="Search activities"
+            placeholder={copy.search}
+            aria-label={`Search ${copy.title.toLowerCase()}`}
           />
         </label>
-        <div className="filter-row filter-row--tight">
-          <Chip active={kind === "all"} onClick={() => setKind("all")}>
-            Everything
-          </Chip>
-          {ACTIVITY_KINDS.map((k) => (
-            <Chip key={k} active={kind === k} onClick={() => setKind(k)}>
-              {KIND_LABEL[k]}
+        {kinds.length > 1 && (
+          <div className="filter-row filter-row--tight">
+            <Chip active={kind === "all"} onClick={() => setKind("all")}>
+              Everything
             </Chip>
-          ))}
-        </div>
+            {kinds.map((k) => (
+              <Chip key={k} active={kind === k} onClick={() => setKind(k)}>
+                {KIND_LABEL[k]}
+              </Chip>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="activity-grid">
@@ -135,10 +185,7 @@ export function ActivityLog({ state, profile, update, notify }: Pick<PageAPI, "s
           </span>
         </div>
         {todayEntries.length === 0 ? (
-          <EmptyState
-            title="No movement logged today"
-            body="A 20-minute walk counts. Pick anything above and it lands here."
-          />
+          <EmptyState title="No movement logged today" body={copy.empty} />
         ) : (
           <ul>
             {todayEntries.map((a) => (

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Check, RotateCcw, Scale, ShieldAlert, Trash2 } from "lucide-react";
-import type { ActivityKey, DietType, Goal, Profile, Sex, Units } from "../types";
+import type { ActivityKey, AuthAccount, DietType, Goal, Profile, Sex, Units } from "../types";
 import type { PageAPI } from "../lib/pageTypes";
 import { emptyState } from "../lib/store";
 import {
@@ -21,9 +21,9 @@ import {
   waterTarget,
 } from "../lib/calc";
 import { Modal } from "../components/ui";
+import { AccountCard } from "../components/AccountCard";
 import { DIETS, DIET_KEYS } from "../data/diet";
 import { ageHint, ageOf, todayISO } from "../lib/age";
-import { MAX_STEP_LENGTH_CM, MIN_STEP_LENGTH_CM, defaultStepLengthCm } from "../lib/steps";
 
 const ACTIVITY_KEYS: ActivityKey[] = ["sedentary", "light", "moderate", "high", "athlete"];
 const GOAL_KEYS: Goal[] = ["lose", "maintain", "gain"];
@@ -43,7 +43,7 @@ function splitName(full: string): { first: string; middle: string; last: string 
 const joinName = (first: string, middle: string, last: string) =>
   [first.trim(), middle.trim(), last.trim()].filter(Boolean).join(" ");
 
-export function ProfilePage({ profile, update, notify }: PageAPI) {
+export function ProfilePage({ state, profile, update, notify }: PageAPI) {
   const [form, setForm] = useState<Profile>(profile);
   const [firstName, setFirstName] = useState(() => splitName(profile.name).first);
   const [middleName, setMiddleName] = useState(() => splitName(profile.name).middle);
@@ -81,21 +81,17 @@ export function ProfilePage({ profile, update, notify }: PageAPI) {
     form.heightCm >= 120 &&
     form.heightCm <= 230 &&
     form.weightKg >= 35 &&
-    form.weightKg <= 250 &&
-    form.stepLengthCm >= MIN_STEP_LENGTH_CM &&
-    form.stepLengthCm <= MAX_STEP_LENGTH_CM;
+    form.weightKg <= 250;
 
   const dirty = JSON.stringify(form) !== JSON.stringify(profile);
   const heightIn = cmToIn(form.heightCm);
   const feet = Math.floor(heightIn / 12);
   const inches = Math.round(heightIn % 12);
   const shownWeight = form.units === "imperial" ? Math.round(kgToLb(form.weightKg) * 10) / 10 : Math.round(form.weightKg * 10) / 10;
-  const shownStepLength = form.units === "imperial" ? Math.round(cmToIn(form.stepLengthCm) * 10) / 10 : Math.round(form.stepLengthCm);
-  const estimatedStep = defaultStepLengthCm(form.heightCm, form.sex);
 
   const save = () => {
     if (!valid) {
-      notify("Check your name, age, height, weight and step length before saving.", "warn");
+      notify("Check your name, age, height and weight before saving.", "warn");
       return;
     }
     update((s) => ({ ...s, profile: { ...form, name: joinName(firstName, middleName, lastName) } }));
@@ -106,6 +102,13 @@ export function ProfilePage({ profile, update, notify }: PageAPI) {
     update(() => ({ ...emptyState }));
     setResetOpen(false);
     notify("All local data cleared.", "warn");
+  };
+
+  const setAccount = (account: AuthAccount | null) => {
+    update((s) => {
+      const { account: _old, ...rest } = s;
+      return account ? { ...rest, account } : rest;
+    });
   };
 
   return (
@@ -244,31 +247,6 @@ export function ProfilePage({ profile, update, notify }: PageAPI) {
             <p className="inline-help">
               Healthy range for {formatHeight(form.heightCm, form.units)}: {formatWeight(range.min, form.units, 0)}–{formatWeight(range.max, form.units, 0)}. Use a morning weight and update it fortnightly.
             </p>
-            <label className="field profile-step-length">
-              <span>Step length ({form.units === "metric" ? "cm" : "in"})</span>
-              <input
-                type="number"
-                min={form.units === "metric" ? MIN_STEP_LENGTH_CM : Math.round(cmToIn(MIN_STEP_LENGTH_CM))}
-                max={form.units === "metric" ? MAX_STEP_LENGTH_CM : Math.round(cmToIn(MAX_STEP_LENGTH_CM))}
-                step={form.units === "metric" ? 1 : 0.5}
-                value={Number.isFinite(shownStepLength) ? shownStepLength : ""}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    stepLengthCm: form.units === "metric" ? Number(e.target.value) : inchesToCm(Number(e.target.value)),
-                  })
-                }
-              />
-              <small className="field-hint">
-                One normal step, heel to heel. Average for your height and sex: {form.units === "metric" ? `${estimatedStep} cm` : `${cmToIn(estimatedStep).toFixed(1)} in`}.{" "}
-                {Math.round(form.stepLengthCm) !== estimatedStep && (
-                  <button type="button" className="text-btn" onClick={() => setForm({ ...form, stepLengthCm: estimatedStep })}>
-                    Use estimate
-                  </button>
-                )}
-                Steps on Today are distance covered ÷ step length.
-              </small>
-            </label>
           </fieldset>
 
           <fieldset className="profile-section">
@@ -328,6 +306,8 @@ export function ProfilePage({ profile, update, notify }: PageAPI) {
         </form>
 
         <aside className="profile-side">
+          <AccountCard account={state.account} onChange={setAccount} notify={notify} />
+
           <section className="preview-card">
             <p className="kicker">Live preview</p>
             <div className="preview-card__bmi">
@@ -377,8 +357,8 @@ export function ProfilePage({ profile, update, notify }: PageAPI) {
               <ShieldAlert size={18} />
             </div>
             <p>
-              Clears your profile, food, water, workouts, plans and step log from this browser. This cannot be
-              undone.
+              Clears your profile, food, water, workouts, plans and activities from this browser, and signs you out
+              of Google or Apple. This cannot be undone.
             </p>
             <button className="btn btn--danger btn--block" onClick={() => setResetOpen(true)}>
               <Trash2 size={16} /> Reset all data
@@ -396,7 +376,7 @@ export function ProfilePage({ profile, update, notify }: PageAPI) {
         open={resetOpen}
         onClose={() => setResetOpen(false)}
         title="Reset everything?"
-        description="Your profile, every log and every saved plan will be removed from this browser."
+        description="Your profile, every log, every saved plan and any signed-in account will be removed from this browser."
       >
         <div className="confirm-actions">
           <button className="btn btn--ghost" onClick={() => setResetOpen(false)}>Cancel</button>

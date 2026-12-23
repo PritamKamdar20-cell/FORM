@@ -1,4 +1,4 @@
-import { ArrowRight, Droplets, Flame, Plus, Timer, TrendingUp } from "lucide-react";
+import { ArrowRight, Droplets, Flame, Plus, TrendingUp } from "lucide-react";
 import type { PageAPI } from "../lib/pageTypes";
 import {
   ACTIVITY,
@@ -11,7 +11,6 @@ import {
   lastNDays,
   macros,
   prettyDate,
-  sumActivity,
   sumFood,
   tdee,
   volumeOf,
@@ -20,8 +19,6 @@ import {
   streakOf,
 } from "../lib/calc";
 import { MacroRow, MiniBars } from "../components/ui";
-import { StepsCard } from "../components/StepsCard";
-import { WinterArcCard } from "../components/WinterArcCard";
 
 export function Today({ state, profile, update, notify, go }: PageAPI) {
   const today = dayKey();
@@ -36,8 +33,6 @@ export function Today({ state, profile, update, notify, go }: PageAPI) {
   const waterGoal = waterTarget(profile);
   const remaining = target - totals.kcal;
   const week = lastNDays(7);
-  const todayActivity = sumActivity(state.activities.filter((a) => a.date === today));
-  const weekActivity = sumActivity(state.activities.filter((a) => week.includes(a.date)));
   const weekData = week.map((d) => ({
     label: weekdayShort(d),
     value: Math.round(sumFood(state.food.filter((f) => f.date === d)).kcal),
@@ -246,40 +241,6 @@ export function Today({ state, profile, update, notify, go }: PageAPI) {
           </div>
           <p>{weekData.filter((d) => d.value > 0).length === 0 ? "No days logged yet. The chart fills itself as you log." : "Aim for the weekly average, not a perfect Tuesday."}</p>
         </div>
-      </section>
-
-      <WinterArcCard state={state} profile={profile} update={update} notify={notify} go={go} />
-
-      <StepsCard state={state} profile={profile} update={update} notify={notify} go={go} />
-
-      <section className="activity-strip">
-        <div className="activity-strip__lead">
-          <span className="activity-strip__icon">
-            <Timer size={18} />
-          </span>
-          <div>
-            <p className="kicker">Off the gym floor</p>
-            <h2>Outdoor & activity</h2>
-            <p>Football, a walk, a swim — real movement counts, even when it is not a session.</p>
-          </div>
-        </div>
-        <div className="activity-strip__figures">
-          <div>
-            <strong>{todayActivity.minutes}</strong>
-            <span>min today</span>
-          </div>
-          <div>
-            <strong>{todayActivity.kcal}</strong>
-            <span>kcal burned</span>
-          </div>
-          <div>
-            <strong>{weekActivity.minutes}</strong>
-            <span>min this week</span>
-          </div>
-        </div>
-        <button className="btn btn--ink" onClick={() => go("training")}>
-          <Plus size={15} /> Log activity
-        </button>
       </section>
 
     </div>

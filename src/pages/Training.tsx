@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  Activity,
   Check,
   ChevronRight,
   Eye,
   Dumbbell,
   Flame,
+  Flower2,
   Play,
   Plus,
   RotateCcw,
@@ -12,9 +14,10 @@ import {
   Sparkles,
   Timer,
   Trash2,
+  Trophy,
   X,
 } from "lucide-react";
-import type { Exercise, ExerciseGroup, TrainingPlan } from "../types";
+import type { Exercise, ExerciseGroup, SessionTemplate, TrainingDivision, TrainingPlan } from "../types";
 import type { PageAPI } from "../lib/pageTypes";
 import {
   dayKey,
@@ -27,7 +30,7 @@ import {
   volumeOf,
   weekdayShort,
 } from "../lib/calc";
-import { EXERCISES, EXERCISE_MAP, GROUP_LABEL, filterExercises } from "../data/exercises";
+import { EXERCISES, EXERCISE_MAP, GROUP_LABEL, TEMPLATES, filterExercises } from "../data/exercises";
 import { SPLITS, nextPlanDay, planDaysDone } from "../data/plans";
 import { PlanBuilder } from "../components/PlanBuilder";
 import { ActivityLog } from "../components/ActivityLog";
@@ -36,7 +39,22 @@ import { SuccessBurst } from "../components/SuccessBurst";
 import { Chip, EmptyState, Meter, MiniBars, Modal, Ring, SectionHead, Stepper } from "../components/ui";
 import { useConfirm } from "../lib/confirm";
 
-const GROUPS: ("all" | ExerciseGroup)[] = ["all", "push", "pull", "legs", "core", "cardio", "mobility", "yoga"];
+type GymGroup = "all" | Exclude<ExerciseGroup, "yoga">;
+
+/** Gym / calisthenics library chips. Yoga poses have their own division. */
+const GROUPS: GymGroup[] = ["all", "push", "pull", "legs", "core", "cardio", "mobility"];
+
+/** Training is split into four divisions, each its own tab. */
+const DIVISIONS: { id: TrainingDivision; label: string; note: string; icon: typeof Dumbbell }[] = [
+  { id: "gym", label: "Gym / calisthenics", note: "Plans, sessions and the exercise library.", icon: Dumbbell },
+  { id: "games", label: "Games", note: "Football, cricket, badminton, tennis and more.", icon: Trophy },
+  { id: "yoga", label: "Yoga", note: "Flows, poses and classes on the mat.", icon: Flower2 },
+  { id: "other", label: "Other activity", note: "Walks, runs, swims, rides and classes.", icon: Activity },
+];
+
+/** The two mat sequences in the template library (sunrise flow and wind-down). */
+const YOGA_TEMPLATES = TEMPLATES.filter((t) => t.id.startsWith("yoga-"));
+const YOGA_POSE_COUNT = EXERCISES.filter((e) => e.group === "yoga").length;
 
 function playBeep() {
   try {
@@ -66,7 +84,8 @@ export function Training({ state, profile, update, notify }: PageAPI) {
   const today = dayKey();
   const active = state.active;
 
-  const [filter, setFilter] = useState<"all" | ExerciseGroup>("all");
+  const [division, setDivision] = useState<TrainingDivision>("gym");
+  const [filter, setFilter] = useState<GymGroup>("all");
   const [libQuery, setLibQuery] = useState("");
   const [selected, setSelected] = useState("");
   const [weight, setWeight] = useState(0);
@@ -187,21 +206,53 @@ export function Training({ state, profile, update, notify }: PageAPI) {
   };
 
   const startWithExercise = (exerciseId: string) => {
+    const yoga = EXERCISE_MAP[exerciseId]?.group === "yoga";
     update((s) => ({
       ...s,
-      active: { title: "Custom session", startedAt: Date.now(), rest: 90, exercises: [{ exerciseId, sets: [] }] },
+      active: {
+        title: yoga ? "Custom yoga session" : "Custom session",
+        startedAt: Date.now(),
+        rest: yoga ? 20 : 90,
+        exercises: [{ exerciseId, sets: [] }],
+      },
     }));
     setSelected(exerciseId);
-    notify("Custom session started. Add sets as you go.");
+    notify(yoga ? "Yoga session started. Log each pose as you hold it." : "Custom session started. Add sets as you go.");
   };
 
   const startEmpty = () => {
+    const first = division === "yoga" ? "yoga-mountain" : "squat";
+    const yoga = division === "yoga";
     update((s) => ({
       ...s,
-      active: { title: "Custom session", startedAt: Date.now(), rest: 90, exercises: [{ exerciseId: "squat", sets: [] }] },
+      active: {
+        title: yoga ? "Custom yoga session" : "Custom session",
+        startedAt: Date.now(),
+        rest: yoga ? 20 : 90,
+        exercises: [{ exerciseId: first, sets: [] }],
+      },
     }));
-    setSelected("squat");
-    notify("Custom session ready. Swap the exercise in the logger.");
+    setSelected(first);
+    notify(yoga ? "Yoga session ready. Swap the pose in the logger." : "Custom session ready. Swap the exercise in the logger.");
+  };
+
+  const startFlow = (template: SessionTemplate) => {
+    if (active) {
+      notify("Finish or discard the current session before starting a flow.", "warn");
+      return;
+    }
+    update((s) => ({
+      ...s,
+      active: {
+        title: template.title,
+        startedAt: Date.now(),
+        rest: template.rest,
+        exercises: template.exercises.map((e) => ({ exerciseId: e.exerciseId, sets: [] })),
+      },
+    }));
+    setSelected(template.exercises[0]?.exerciseId ?? "");
+    setRestEnd(null);
+    notify(`“${template.title}” started — ${template.exercises.length} poses, about ${template.minutes} minutes.`);
   };
 
   const chooseExercise = (value: string) => {
@@ -332,8 +383,12 @@ export function Training({ state, profile, update, notify }: PageAPI) {
     notify("Session discarded.", "warn");
   };
 
-  const library = useMemo(() => filterExercises(EXERCISES, filter, libQuery), [filter, libQuery]);
-  const libraryFiltered = filter !== "all" || libQuery.trim().length > 0;
+  // The library shows gym moves in the gym division and yoga poses in the yoga division.
+  const libraryGroup: "all" | ExerciseGroup = division === "yoga" ? "yoga" : filter;
+  const library = useMemo(() => filterExercises(EXERCISES, libraryGroup, libQuery), [libraryGroup, libQuery]);
+  const libraryFiltered = libraryGroup !== "all" || libQuery.trim().length > 0;
+  const libUnit = division === "yoga" ? "poses" : "moves";
+  const libTotal = division === "yoga" ? YOGA_POSE_COUNT : EXERCISES.length;
 
   const week = lastNDays(7);
   const weekSets = week.map((d) => ({
@@ -369,9 +424,10 @@ export function Training({ state, profile, update, notify }: PageAPI) {
             <Flame size={15} />
             <span><strong>{todaySets}</strong> sets today</span>
           </div>
-          {!sessionStarted && (
+          {!sessionStarted && (division === "gym" || division === "yoga") && (
             <button className="btn btn--ink" onClick={startEmpty}>
-              <Dumbbell size={16} /> Custom session
+              {division === "yoga" ? <Flower2 size={16} /> : <Dumbbell size={16} />}{" "}
+              {division === "yoga" ? "Custom flow" : "Custom session"}
             </button>
           )}
         </div>
@@ -509,215 +565,296 @@ export function Training({ state, profile, update, notify }: PageAPI) {
         </section>
       )}
 
-      <section className="panel plan-panel">
-        <SectionHead
-          title="Your plans"
-          hint="A split or your own days. Each finished session moves the plan to its next day."
-        />
-        {state.plans.length === 0 ? (
-          <div className="plan-empty">
-            <div>
-              <strong>No plan yet.</strong>
-              <p>
-                Start with push/pull/legs, upper/lower or full body — or build your own days from the exercise
-                library.
-              </p>
-            </div>
-            <button className="btn btn--primary" onClick={() => setPlanOpen(true)}>
-              <Plus size={16} /> Create a plan
+      <nav className="division-tabs" aria-label="Training divisions">
+        {DIVISIONS.map((d) => {
+          const Icon = d.icon;
+          const isActive = division === d.id;
+          return (
+            <button
+              key={d.id}
+              type="button"
+              className={`division-tab ${isActive ? "is-active" : ""}`}
+              onClick={() => setDivision(d.id)}
+              aria-pressed={isActive}
+            >
+              <span className="division-tab__icon" aria-hidden="true">
+                <Icon size={17} />
+              </span>
+              <span className="division-tab__copy">
+                <strong>{d.label}</strong>
+                <small>{d.note}</small>
+              </span>
             </button>
-          </div>
-        ) : (
-          <>
-            <div className="plan-grid">
-              {state.plans.map((plan) => {
-                const next = nextPlanDay(plan, state.workouts);
-                const done = planDaysDone(plan, state.workouts);
-                const splitName = /^winter arc\b/i.test(plan.name)
-                  ? "Season"
-                  : plan.split
-                    ? (SPLITS.find((s) => s.key === plan.split)?.name ?? "Split")
-                    : "Custom";
-                return (
-                  <article className="plan-card" key={plan.id}>
-                    <div className="plan-card__top">
-                      <div>
-                        <span className="plan-card__badge">{splitName}</span>
-                        <h3>{plan.name}</h3>
-                      </div>
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        aria-label={`Delete ${plan.name}`}
-                        onClick={() => void removePlan(plan)}
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-                    <div className="plan-card__days">
-                      {plan.days.map((day, i) => (
-                        <span key={day.id} className={next?.index === i ? "is-next" : ""}>
-                          {day.label}
-                          <em>{day.exercises.length}</em>
-                        </span>
-                      ))}
-                    </div>
-                    <p className="plan-card__meta">
-                      {done === 0 ? "Not started" : `${done} session${done === 1 ? "" : "s"} done`}
-                      {next ? ` · next: ${next.day.label}` : ""}
-                    </p>
-                    <button
-                      className="btn btn--ink btn--block"
-                      onClick={() => startPlan(plan)}
-                      disabled={Boolean(active) || !next}
-                    >
-                      <Play size={15} /> Start {next?.day.label ?? "plan"}
-                    </button>
-                  </article>
-                );
-              })}
-            </div>
-            <div className="plan-panel__actions">
-              <button className="btn btn--ghost" onClick={() => setPlanOpen(true)}>
-                <Plus size={15} /> New plan
-              </button>
-              <span>{state.plans.length} saved · split changes apply to new plans only</span>
-            </div>
-          </>
-        )}
-      </section>
+          );
+        })}
+      </nav>
 
-      <ActivityLog state={state} profile={profile} update={update} notify={notify} />
-
-      <div className="train-grid">
-        <section className="panel library-panel">
+      {division === "yoga" && (
+        <section className="panel yoga-panel">
           <SectionHead
-            title="Exercise library"
-            hint={active ? "Add any move to the live session." : "Browse moves and start a custom session."}
+            title="Yoga flows"
+            hint="Ready-made sequences you can start right away. Log each pose as you hold it, with a form demo for every move."
           />
-          <label className="search-box library-search">
-            <Search size={15} />
-            <input
-              type="search"
-              value={libQuery}
-              onChange={(e) => setLibQuery(e.target.value)}
-              placeholder="Search exercises — name, muscle or equipment"
-              aria-label="Search exercises"
-            />
-            {libQuery && (
-              <button type="button" onClick={() => setLibQuery("")} aria-label="Clear exercise search">
-                <X size={14} />
-              </button>
-            )}
-          </label>
-          <div className="filter-row">
-            {GROUPS.map((g) => (
-              <Chip key={g} active={filter === g} onClick={() => setFilter(g)}>
-                {g === "all" ? "All moves" : GROUP_LABEL[g]}
-              </Chip>
-            ))}
-          </div>
-          {libraryFiltered && (
-            <p className="library-count" role="status">
-              Showing <strong>{library.length}</strong> of {EXERCISES.length} moves
-              {libQuery.trim() && (
-                <>
-                  {" "}for “{libQuery.trim()}”
-                  <button type="button" className="text-btn" onClick={() => { setLibQuery(""); setFilter("all"); }}>
-                    Clear search
-                  </button>
-                </>
-              )}
-            </p>
-          )}
-          {library.length === 0 && (
-            <p className="library-empty">
-              No exercise matches “{libQuery.trim()}”{filter !== "all" ? ` in ${GROUP_LABEL[filter]}` : ""}. Try a different word, or{" "}
-              <button type="button" className="text-btn" onClick={() => { setLibQuery(""); setFilter("all"); }}>
-                clear the search
-              </button>
-              .
-            </p>
-          )}
-          <div className="library-grid">
-            {library.map((ex) => (
-              <article className="library-card" key={ex.id}>
-                <div className="library-card__top">
-                  <span className={`group-tag group-tag--${ex.group}`}>{GROUP_LABEL[ex.group]}</span>
-                  <span className="library-card__equip">{ex.equipment}</span>
+          <div className="flow-grid">
+            {YOGA_TEMPLATES.map((t) => (
+              <article className="flow-card" key={t.id}>
+                <div className="flow-card__top">
+                  <span className="flow-card__focus">{t.focus}</span>
+                  <span className="flow-card__meta">
+                    {t.minutes} min · {t.exercises.length} poses
+                  </span>
                 </div>
-                <h3>{ex.name}</h3>
-                <p>{ex.cue}</p>
-                <div className="library-card__actions">
-                  <button
-                    className="text-btn"
-                    onClick={() => (active ? chooseExercise(`lib:${ex.id}`) : startWithExercise(ex.id))}
-                  >
-                    {active ? <><Plus size={14} /> Add to session</> : <><Play size={13} /> Start with this</>}
-                  </button>
-                  <button className="text-btn" onClick={() => setDemo(ex)}>
-                    <Eye size={13} /> Form
+                <h3>{t.title}</h3>
+                <p className="flow-card__poses">
+                  {t.exercises.map((e) => EXERCISE_MAP[e.exerciseId]?.name ?? e.exerciseId).join(" · ")}
+                </p>
+                <div className="flow-card__foot">
+                  <span>
+                    {t.intensity} · rest {t.rest}s
+                  </span>
+                  <button className="btn btn--ink" onClick={() => startFlow(t)} disabled={Boolean(active)}>
+                    <Play size={14} /> Start flow
                   </button>
                 </div>
               </article>
             ))}
           </div>
+          {active && <p className="flow-note">Finish or discard the live session above before starting a flow.</p>}
         </section>
+      )}
 
-        <aside className="train-side">
-          <section className="panel volume-panel">
-            <SectionHead title="Sets this week" hint="Consistency beats intensity." />
-            <MiniBars data={weekSets} target={12} unit=" sets" height={120} highlight={weekdayShort(today)} />
-            <div className="volume-panel__foot">
-              <div><strong>{weekSets.reduce((s, d) => s + d.value, 0)}</strong><span>sets logged</span></div>
-              <div><strong>{state.workouts.length}</strong><span>all-time sessions</span></div>
-              {bestSet > 0 && <div><strong>{bestSet} kg</strong><span>heaviest set</span></div>}
+      {division === "gym" && (
+        <section className="panel plan-panel">
+          <SectionHead
+            title="Your plans"
+            hint="A split or your own days. Each finished session moves the plan to its next day."
+          />
+          {state.plans.length === 0 ? (
+            <div className="plan-empty">
+              <div>
+                <strong>No plan yet.</strong>
+                <p>
+                  Start with push/pull/legs, upper/lower or full body — or build your own days from the exercise
+                  library.
+                </p>
+              </div>
+              <button className="btn btn--primary" onClick={() => setPlanOpen(true)}>
+                <Plus size={16} /> Create a plan
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="plan-grid">
+                {state.plans.map((plan) => {
+                  const next = nextPlanDay(plan, state.workouts);
+                  const done = planDaysDone(plan, state.workouts);
+                  const splitName = plan.split ? (SPLITS.find((s) => s.key === plan.split)?.name ?? "Split") : "Custom";
+                  return (
+                    <article className="plan-card" key={plan.id}>
+                      <div className="plan-card__top">
+                        <div>
+                          <span className="plan-card__badge">{splitName}</span>
+                          <h3>{plan.name}</h3>
+                        </div>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          aria-label={`Delete ${plan.name}`}
+                          onClick={() => void removePlan(plan)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                      <div className="plan-card__days">
+                        {plan.days.map((day, i) => (
+                          <span key={day.id} className={next?.index === i ? "is-next" : ""}>
+                            {day.label}
+                            <em>{day.exercises.length}</em>
+                          </span>
+                        ))}
+                      </div>
+                      <p className="plan-card__meta">
+                        {done === 0 ? "Not started" : `${done} session${done === 1 ? "" : "s"} done`}
+                        {next ? ` · next: ${next.day.label}` : ""}
+                      </p>
+                      <button
+                        className="btn btn--ink btn--block"
+                        onClick={() => startPlan(plan)}
+                        disabled={Boolean(active) || !next}
+                      >
+                        <Play size={15} /> Start {next?.day.label ?? "plan"}
+                      </button>
+                    </article>
+                  );
+                })}
+              </div>
+              <div className="plan-panel__actions">
+                <button className="btn btn--ghost" onClick={() => setPlanOpen(true)}>
+                  <Plus size={15} /> New plan
+                </button>
+                <span>{state.plans.length} saved · split changes apply to new plans only</span>
+              </div>
+            </>
+          )}
+        </section>
+      )}
+
+      {(division === "gym" || division === "yoga") && (
+        <div className="train-grid">
+          <section className="panel library-panel">
+            <SectionHead
+              title={division === "yoga" ? "Yoga poses" : "Exercise library"}
+              hint={
+                division === "yoga"
+                  ? active
+                    ? "Add any pose to the live session."
+                    : "Browse poses and start a custom floor session."
+                  : active
+                    ? "Add any move to the live session."
+                    : "Browse moves and start a custom session."
+              }
+            />
+            <label className="search-box library-search">
+              <Search size={15} />
+              <input
+                type="search"
+                value={libQuery}
+                onChange={(e) => setLibQuery(e.target.value)}
+                placeholder={
+                  division === "yoga"
+                    ? "Search poses — name, muscle or cue"
+                    : "Search exercises — name, muscle or equipment"
+                }
+                aria-label={division === "yoga" ? "Search yoga poses" : "Search exercises"}
+              />
+              {libQuery && (
+                <button type="button" onClick={() => setLibQuery("")} aria-label="Clear exercise search">
+                  <X size={14} />
+                </button>
+              )}
+            </label>
+            {division === "gym" && (
+              <div className="filter-row">
+                {GROUPS.map((g) => (
+                  <Chip key={g} active={filter === g} onClick={() => setFilter(g)}>
+                    {g === "all" ? "All moves" : GROUP_LABEL[g]}
+                  </Chip>
+                ))}
+              </div>
+            )}
+            {libraryFiltered && (
+              <p className="library-count" role="status">
+                Showing <strong>{library.length}</strong> of {libTotal} {libUnit}
+                {libQuery.trim() && (
+                  <>
+                    {" "}for “{libQuery.trim()}”
+                    <button type="button" className="text-btn" onClick={() => { setLibQuery(""); setFilter("all"); }}>
+                      Clear search
+                    </button>
+                  </>
+                )}
+              </p>
+            )}
+            {library.length === 0 && (
+              <p className="library-empty">
+                No {division === "yoga" ? "pose" : "exercise"} matches “{libQuery.trim()}”{division === "gym" && filter !== "all" ? ` in ${GROUP_LABEL[filter]}` : ""}. Try a different word, or{" "}
+                <button type="button" className="text-btn" onClick={() => { setLibQuery(""); setFilter("all"); }}>
+                  clear the search
+                </button>
+                .
+              </p>
+            )}
+            <div className="library-grid">
+              {library.map((ex) => (
+                <article className="library-card" key={ex.id}>
+                  <div className="library-card__top">
+                    <span className={`group-tag group-tag--${ex.group}`}>{GROUP_LABEL[ex.group]}</span>
+                    <span className="library-card__equip">{ex.equipment}</span>
+                  </div>
+                  <h3>{ex.name}</h3>
+                  <p>{ex.cue}</p>
+                  <div className="library-card__actions">
+                    <button
+                      className="text-btn"
+                      onClick={() => (active ? chooseExercise(`lib:${ex.id}`) : startWithExercise(ex.id))}
+                    >
+                      {active ? <><Plus size={14} /> Add to session</> : <><Play size={13} /> Start with this</>}
+                    </button>
+                    <button className="text-btn" onClick={() => setDemo(ex)}>
+                      <Eye size={13} /> Form
+                    </button>
+                  </div>
+                </article>
+              ))}
             </div>
           </section>
 
-          <section className="panel history-panel">
-            <SectionHead title="Session history" hint="Your logbook, newest first." />
-            {history.length === 0 ? (
-              <EmptyState
-                title="No sessions yet"
-                body="Build a custom session or start a day from your plan. Logged sets appear here."
-              />
-            ) : (
-              <ul className="history-list">
-                {history.slice(0, 8).map((w) => (
-                  <li key={w.id}>
-                    <div className="history-list__date">
-                      <strong>{prettyDateKey(w.date).split(" ").slice(0, 2).join(" ")}</strong>
-                      <span>{prettyDateKey(w.date).split(" ").slice(2).join(" ")}</span>
-                    </div>
-                    <div className="history-list__body">
-                      <strong>{w.title}</strong>
-                      <span>
-                        {w.exercises.length} moves · {totalSets(w)} sets · {Math.round(volumeOf(w)).toLocaleString()} kg
-                      </span>
-                    </div>
-                    <span className="history-list__pct">{Math.round(pct(totalSets(w), 15))}%</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+          <aside className="train-side">
+            <section className="panel volume-panel">
+              <SectionHead title="Sets this week" hint="Consistency beats intensity." />
+              <MiniBars data={weekSets} target={12} unit=" sets" height={120} highlight={weekdayShort(today)} />
+              <div className="volume-panel__foot">
+                <div><strong>{weekSets.reduce((s, d) => s + d.value, 0)}</strong><span>sets logged</span></div>
+                <div><strong>{state.workouts.length}</strong><span>all-time sessions</span></div>
+                {bestSet > 0 && <div><strong>{bestSet} kg</strong><span>heaviest set</span></div>}
+              </div>
+            </section>
 
-          <section className="panel train-tip">
-            <Sparkles size={17} />
-            <h3>Rest is training.</h3>
-            <p>
-              {profile.goal === "lose"
-                ? "Keep rest at 60–75 seconds on circuits, but do not rush heavy sets. Form first."
-                : profile.goal === "gain"
-                  ? "Take 2–3 minutes on your top sets. More rest means more quality reps."
-                  : "90 seconds is a good default. Add time when your next set would fail on form."}
-            </p>
-            <Meter value={pct(todaySets, 15)} max={100} tone="orange" />
-            <small>{todaySets}/15 sets today</small>
-          </section>
-        </aside>
-      </div>
+            <section className="panel history-panel">
+              <SectionHead title="Session history" hint="Your logbook, newest first." />
+              {history.length === 0 ? (
+                <EmptyState
+                  title="No sessions yet"
+                  body="Build a custom session or start a day from your plan. Logged sets appear here."
+                />
+              ) : (
+                <ul className="history-list">
+                  {history.slice(0, 8).map((w) => (
+                    <li key={w.id}>
+                      <div className="history-list__date">
+                        <strong>{prettyDateKey(w.date).split(" ").slice(0, 2).join(" ")}</strong>
+                        <span>{prettyDateKey(w.date).split(" ").slice(2).join(" ")}</span>
+                      </div>
+                      <div className="history-list__body">
+                        <strong>{w.title}</strong>
+                        <span>
+                          {w.exercises.length} moves · {totalSets(w)} sets · {Math.round(volumeOf(w)).toLocaleString()} kg
+                        </span>
+                      </div>
+                      <span className="history-list__pct">{Math.round(pct(totalSets(w), 15))}%</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="panel train-tip">
+              <Sparkles size={17} />
+              <h3>Rest is training.</h3>
+              <p>
+                {profile.goal === "lose"
+                  ? "Keep rest at 60–75 seconds on circuits, but do not rush heavy sets. Form first."
+                  : profile.goal === "gain"
+                    ? "Take 2–3 minutes on your top sets. More rest means more quality reps."
+                    : "90 seconds is a good default. Add time when your next set would fail on form."}
+              </p>
+              <Meter value={pct(todaySets, 15)} max={100} tone="orange" />
+              <small>{todaySets}/15 sets today</small>
+            </section>
+          </aside>
+        </div>
+      )}
+
+      {division !== "gym" && (
+        <ActivityLog
+          key={division}
+          division={division}
+          state={state}
+          profile={profile}
+          update={update}
+          notify={notify}
+        />
+      )}
 
       <Modal
         open={confirm !== null}

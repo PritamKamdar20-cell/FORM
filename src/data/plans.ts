@@ -1,7 +1,6 @@
 import type { PlanDay, SessionTemplate, SplitKey, SplitTemplate, TrainingPlan, WorkoutSession } from "../types";
 import { TEMPLATE_MAP } from "./exercises";
 import { uid } from "../lib/calc";
-import { winterArcStatus } from "./winterArc";
 
 /** Ready-made splits. Days reference an existing session template. */
 export const SPLITS: SplitTemplate[] = [
@@ -73,34 +72,4 @@ export function nextPlanDay(plan: TrainingPlan, workouts: WorkoutSession[]): { d
 
 export function planDaysDone(plan: TrainingPlan, workouts: WorkoutSession[]): number {
   return workouts.filter((w) => w.planId === plan.id).length;
-}
-
-/**
- * Winter Arc training block: four days a week that rotate through lower,
- * upper, conditioning and full body. Saved as an ordinary plan, so it shows up
- * in Your plans, advances after every finished session and can be edited or
- * deleted like any other plan.
- */
-export const WINTER_ARC_PLAN_DAYS: { label: string; templateId: string }[] = [
-  { label: "Lower strength", templateId: "lower-strength" },
-  { label: "Upper strength", templateId: "upper-strength" },
-  { label: "Engine", templateId: "cut-cardio" },
-  { label: "Full body", templateId: "cut-b" },
-];
-
-/** Plan name carries the season, e.g. "Winter Arc · 2026–27". */
-export function winterArcPlan(now: Date = new Date()): TrainingPlan {
-  const { season } = winterArcStatus(now);
-  return {
-    id: uid("plan"),
-    name: `Winter Arc · ${season.label}`,
-    split: null,
-    days: WINTER_ARC_PLAN_DAYS.map(({ label, templateId }) => dayFromTemplate(TEMPLATE_MAP[templateId], label)),
-    createdAt: Date.now(),
-  };
-}
-
-/** True once a Winter Arc plan (any season) sits in Your plans. */
-export function hasWinterArcPlan(plans: TrainingPlan[]): boolean {
-  return plans.some((p) => /^winter arc\b/i.test(p.name));
 }

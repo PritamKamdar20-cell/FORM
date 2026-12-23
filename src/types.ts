@@ -18,8 +18,6 @@ export interface Profile {
   units: Units;
   /** How the person eats. Saved with the profile; does not filter the food library. */
   diet: DietType;
-  /** Length of one step in cm. Distance covered is divided by this to get steps. */
-  stepLengthCm: number;
 }
 
 export interface FoodEntry {
@@ -110,6 +108,11 @@ export interface SplitTemplate {
 
 export type ActivityKind = "field" | "racket" | "outdoor" | "water" | "wheels" | "winter" | "fitness";
 
+/** Training's four divisions: gym work has its own logger, the other three log activities. */
+export type TrainingDivision = "gym" | "games" | "yoga" | "other";
+/** The activity-log divisions (everything except the gym). */
+export type ActivityDivision = Exclude<TrainingDivision, "gym">;
+
 /** Effort level for a logged bout of movement. */
 export type IntensityKey = "easy" | "steady" | "hard";
 
@@ -136,13 +139,20 @@ export interface ActivityEntry {
   met: number;
 }
 
+export type AuthProvider = "google" | "apple";
+
 /**
- * One day of walking. Distance covered is the stored number; steps are derived
- * from it and the profile's step length, so changing step length updates the count.
+ * The signed-in identity, kept in this browser only. Sign-in just says who is
+ * using FORM; no logs or profile data are sent anywhere.
  */
-export interface StepEntry {
-  meters: number;
-  at: number;
+export interface AuthAccount {
+  provider: AuthProvider;
+  /** Stable subject id from the provider (Google `sub`, Apple `sub`). */
+  sub: string;
+  email: string;
+  name: string;
+  picture?: string;
+  signedInAt: number;
 }
 
 export interface AppState {
@@ -157,10 +167,8 @@ export interface AppState {
   plans: TrainingPlan[];
   /** Outdoor games, walks, swims — anything that is not a gym session. */
   activities: ActivityEntry[];
-  /** Best known step count per day, keyed by local date. */
-  steps: Record<string, StepEntry>;
-  /** Winter Arc challenges the person has ticked as tried, keyed by challenge id. */
-  arcChallenges?: Record<string, boolean>;
+  /** Google or Apple account signed in on this browser, if any. */
+  account?: AuthAccount;
 }
 
 export type ExerciseGroup = "push" | "pull" | "legs" | "core" | "cardio" | "mobility" | "yoga";

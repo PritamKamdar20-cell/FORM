@@ -1,4 +1,4 @@
-import type { ActivityKind, ActivityPreset, IntensityKey } from "../types";
+import type { ActivityDivision, ActivityKind, ActivityPreset, IntensityKey } from "../types";
 
 /**
  * Real-world activities with MET values from the Compendium of Physical
@@ -114,3 +114,20 @@ export function effectiveMet(met: number, intensity: IntensityKey): number {
 }
 
 export const ACTIVITY_KINDS: ActivityKind[] = ["field", "racket", "outdoor", "water", "wheels", "winter", "fitness"];
+
+/**
+ * Which Training division an activity belongs to. Gym and calisthenics work is
+ * logged in the gym division, so the log only covers games, yoga and the rest:
+ * field and racket sports are games, the yoga and pilates classes are yoga,
+ * and walks, runs, swims, rides, winter days and other classes are "other".
+ */
+export function activityDivision(preset: Pick<ActivityPreset, "id" | "kind">): ActivityDivision {
+  if (preset.kind === "field" || preset.kind === "racket") return "games";
+  if (preset.kind === "fitness") return preset.id === "yoga" || preset.id === "pilates" ? "yoga" : "other";
+  return "other";
+}
+
+/** Every activity preset that belongs to one Training division. */
+export function activitiesForDivision(division: ActivityDivision): ActivityPreset[] {
+  return ACTIVITIES.filter((a) => activityDivision(a) === division);
+}

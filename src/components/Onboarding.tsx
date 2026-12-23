@@ -6,7 +6,6 @@ import type { ActivityKey, DietType, Goal, Profile, Sex, Units } from "../types"
 import { DIETS, DIET_KEYS } from "../data/diet";
 import { SuccessBurst } from "./SuccessBurst";
 import { ageHint, ageOn, todayISO } from "../lib/age";
-import { defaultStepLengthCm } from "../lib/steps";
 import {
   ACTIVITY,
   GOALS,
@@ -54,7 +53,6 @@ export function Onboarding({ onDone }: { onDone: (profile: Profile) => void }) {
     goal,
     units,
     diet,
-    stepLengthCm: defaultStepLengthCm(heightCm, sex),
   };
 
   const age = ageOn(birthDate);

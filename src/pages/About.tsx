@@ -6,7 +6,6 @@ import {
   Droplets,
   Dumbbell,
   Flame,
-  Footprints,
   ListChecks,
   LockKeyhole,
   Mail,
@@ -38,11 +37,6 @@ const DESK_ROWS = [
     term: "Plans",
     icon: ListChecks,
     text: "Plan templates for push / pull / legs, upper / lower or full body, plus custom plans where you set the split and days.",
-  },
-  {
-    term: "Steps",
-    icon: Footprints,
-    text: "Steps worked out from the distance you actually walked and your own step length — no wearable needed.",
   },
 ];
 
@@ -206,8 +200,8 @@ export function About({ notify }: PageAPI) {
       <p className="about-privacy">
         <LockKeyhole size={15} aria-hidden="true" />
         <span>
-          <strong>No account needed.</strong> Everything you log is saved in this browser on this device, and
-          nothing is sent to a server.
+          <strong>Sign-in is optional.</strong> Google or Apple sign-in only tells FORM who you are on this screen.
+          Your profile and logs stay in this browser on this device and are never uploaded.
         </span>
       </p>
     </div>
