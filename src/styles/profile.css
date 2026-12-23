@@ -167,47 +167,6 @@
   margin-top: 11px;
 }
 
-.formula-card ul {
-  display: flex;
-  flex-direction: column;
-}
-
-.formula-card li {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 7px 0;
-  border-top: 1px solid var(--line);
-  font-size: 10.5px;
-}
-
-.formula-card li:first-child {
-  border-top: 0;
-}
-
-.formula-card li span {
-  color: var(--muted);
-  flex-shrink: 0;
-}
-
-.formula-card li em {
-  font-style: normal;
-  color: var(--ink-2);
-  text-align: right;
-  font-size: 9.5px;
-  max-width: 62%;
-}
-
-.formula-card__note {
-  font-size: 9px;
-  color: var(--muted-2);
-  line-height: 1.5;
-  border-top: 1px solid var(--line);
-  padding-top: 9px;
-  margin-top: 3px;
-}
-
 .profile-disclaimer {
   font-size: 9px;
   line-height: 1.55;

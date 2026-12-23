@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, RotateCcw, Scale } from "lucide-react";
+import { Check, RotateCcw } from "lucide-react";
 import type { ActivityKey, AuthAccount, DietType, Goal, Profile, Sex, Units } from "../types";
 import type { PageAPI } from "../lib/pageTypes";
 import {
@@ -318,25 +318,6 @@ export function ProfilePage({ state, profile, update, notify }: PageAPI) {
               <div><span>Water</span><strong>{(water / 1000).toFixed(1)}L</strong></div>
             </div>
             <p className="preview-card__note">{band.note}</p>
-          </section>
-
-          <section className="panel formula-card">
-            <div className="section-head">
-              <div>
-                <p className="kicker">Under the hood</p>
-                <h2>How targets are set</h2>
-              </div>
-              <Scale size={18} />
-            </div>
-            <ul>
-              <li><span>BMR</span><em>10 × kg + 6.25 × cm − 5 × age {form.sex === "male" ? "+ 5" : "− 161"}</em></li>
-              <li><span>Maintenance</span><em>BMR × {ACTIVITY[form.activity].factor}</em></li>
-              <li><span>Target</span><em>{GOALS[form.goal].delta === 0 ? "maintenance" : `${GOALS[form.goal].delta > 0 ? "+" : ""}${GOALS[form.goal].delta} kcal`}</em></li>
-              <li><span>Protein</span><em>{form.goal === "lose" ? "2.0" : form.goal === "gain" ? "1.8" : "1.7"} g/kg</em></li>
-              <li><span>Fat</span><em>27% of calories</em></li>
-              <li><span>Water</span><em>35 ml/kg + activity</em></li>
-            </ul>
-            <p className="formula-card__note">Estimates, not lab measurements. Track the two-week trend and adjust by 100–150 kcal if the scale stalls.</p>
           </section>
 
           <p className="profile-disclaimer">

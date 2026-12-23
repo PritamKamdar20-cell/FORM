@@ -326,3 +326,6 @@ User asked: "Remove readymade training session feature from home page and traini
 
 ## Reset-all-data option removed
 - Profile no longer has the "Start fresh" danger card, its confirm modal, `resetAll`/`resetOpen`, or the `.danger-card` / `.btn--danger-ghost` styles. The account card's Sign out (with confirm) is still the only way to forget the signed-in account from the UI; `emptyState` and `.btn--danger` remain (used by the store default and shared confirm/discard dialogs).
+
+## "How targets are set" formula card removed from Profile
+- Profile's side column is now: account card → live preview card (BMI, daily target with maintenance/BMR note, macros, water, band note) → disclaimer. The `.formula-card` section, its `Scale` icon and its CSS are gone; the calculation itself is unchanged in `src/lib/calc.ts`. `verify` = 196 checks.
