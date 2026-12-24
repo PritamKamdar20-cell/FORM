@@ -48,8 +48,14 @@ app still runs and the Sign in button is simply switched off.
    a production instance needs your own credentials entered there.
 3. Under **User & Authentication → Email, phone, username**, switch on **Email address**,
    **Phone number** and **Username** (and **Password** if you want people to sign up with them).
-   Clerk's test emails and phone numbers work in development; connect your own email/SMS provider
-   for production.
+   Clerk's sign-up window asks for exactly the fields marked **Required** there, so to let people
+   sign up with **one of email address or phone number, or both**, set **Username** to optional and
+   set **Email address** and **Phone number** to optional as well — Clerk still needs at least one
+   identifier per account. If only one of email/phone can be optional, the prebuilt window will
+   always ask for the other one. Clerk's test emails (`you+clerk_test@example.com`) and test
+   phone numbers verify with the code `424242`; connect your own email/SMS provider for
+   production. Phone sign-up needs a paid Clerk plan in production and only accepts numbers from
+   countries on the **SMS allowlist** (US and Canada by default).
 4. Copy the **Publishable Key** (`pk_test_…` for a development instance, `pk_live_…` for
    production) from the Clerk dashboard, put it in a `.env.local` file in the project root (it is
    gitignored) and restart the dev server:
