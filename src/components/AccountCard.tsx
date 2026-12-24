@@ -1,12 +1,27 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, LogIn, LogOut, ShieldCheck } from "lucide-react";
-import { SignInButton, useClerk, useUser } from "@clerk/react";
-import { clerkPublishableKey, isClerkPublishableKey, profileUrl } from "../lib/clerk";
+import { SignInButton, useClerk, useSession, useUser } from "@clerk/react";
+import type { SignInMethod, SyncedAccount } from "../types";
+import {
+  SOCIAL_PROVIDERS,
+  buildAccountSnapshot,
+  clerkPublishableKey,
+  isClerkPublishableKey,
+  profileUrl,
+} from "../lib/clerk";
 import { useConfirm } from "../lib/confirm";
 
 type Notify = (message: string, tone?: "good" | "warn") => void;
 
-const PROVIDER_LABEL: Record<string, string> = { google: "Google", apple: "Apple" };
+const METHOD_LABEL: Record<SignInMethod, string> = {
+  google: "Google",
+  apple: "Apple",
+  microsoft: "Microsoft",
+  email: "Email address",
+  phone: "Phone number",
+  username: "Username",
+  other: "Clerk",
+};
 
 function initialsOf(name: string, email: string): string {
   const source = name.trim() || email;
@@ -18,14 +33,20 @@ function initialsOf(name: string, email: string): string {
   return letters || "?";
 }
 
-/** "Signed in with Google" when the Clerk user came in through a social provider. */
-function signedInLabel(providers: string[]): string {
-  const known = providers.map((p) => PROVIDER_LABEL[p]).find(Boolean);
-  return known ? `Signed in with ${known}` : "Signed in with Clerk";
+/** "Signed in with Google" for social sign-ins, otherwise Clerk's own sign-in. */
+function signedInLabel(account: SyncedAccount): string {
+  const social = SOCIAL_PROVIDERS.find((s) => account.methods.includes(s.method));
+  return social ? `Signed in with ${social.label}` : "Signed in via Clerk";
+}
+
+function dateText(epochMs: number): string {
+  return new Date(epochMs).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
 const HINT =
   "Optional. Signing in only tells FORM who you are on this screen — your profile and logs stay in this browser.";
+
+const METHODS_COPY = "Google, Apple, Microsoft, email, phone number or username";
 
 function CardHead() {
   return (
@@ -55,23 +76,42 @@ function IdleBody() {
         </button>
       </div>
       <p className="account-card__setup">
-        Sign-in switches on once a Clerk publishable key is set for this site. It then opens Clerk&rsquo;s secure sign-in
-        window with Google or Apple — whichever is enabled for the app.
+        Sign-in switches on once a Clerk publishable key is set for this site. It then opens Clerk&rsquo;s secure window
+        to sign in or sign up with {METHODS_COPY} — whichever are enabled for the app.
       </p>
     </>
   );
 }
 
 /**
- * Signed-in state comes from Clerk's session, never from FORM's saved data,
- * so FORM does not keep a second copy of who is signed in.
+ * Signed-in state comes from Clerk's session. The card mirrors the user and
+ * session into FORM's saved state through `onSync` so the site remembers who
+ * is signed in; Clerk stays the source of truth.
  */
-function ClerkBody({ notify }: { notify: Notify }) {
+function ClerkBody({
+  notify,
+  account,
+  onSync,
+}: {
+  notify: Notify;
+  account?: SyncedAccount;
+  onSync?: (account: SyncedAccount | null) => void;
+}) {
   const { isLoaded, isSignedIn, user } = useUser();
+  const { session } = useSession();
   const { signOut } = useClerk();
   const askConfirm = useConfirm();
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+
+  const snapshot = isLoaded && isSignedIn && user ? buildAccountSnapshot(user, session ?? null, account) : null;
+
+  useEffect(() => {
+    // Wait until Clerk has loaded, otherwise a slow start would look like a sign-out.
+    // `onSync` ignores snapshots that match the saved account, so this settles in one pass.
+    if (!isLoaded) return;
+    onSync?.(snapshot);
+  }, [isLoaded, snapshot, onSync]);
 
   if (!isLoaded) {
     return (
@@ -81,7 +121,7 @@ function ClerkBody({ notify }: { notify: Notify }) {
     );
   }
 
-  if (!isSignedIn || !user) {
+  if (!snapshot) {
     return (
       <>
         <p className="account-card__hint">{HINT}</p>
@@ -93,7 +133,8 @@ function ClerkBody({ notify }: { notify: Notify }) {
           </SignInButton>
         </div>
         <p className="account-card__setup">
-          Opens Clerk&rsquo;s secure sign-in window. Continue with Google or Apple — whichever is enabled for this app.
+          Opens Clerk&rsquo;s secure window to sign in or sign up with {METHODS_COPY} — whichever are enabled for this
+          app.
         </p>
         {note && (
           <p className="account-card__note" role="status">
@@ -104,9 +145,18 @@ function ClerkBody({ notify }: { notify: Notify }) {
     );
   }
 
-  const email = user.primaryEmailAddress?.emailAddress ?? "";
-  const name = user.fullName?.trim() || user.username?.trim() || email || "Signed in";
-  const label = signedInLabel(user.externalAccounts.map((account) => account.provider));
+  const handle = snapshot.username ? `@${snapshot.username}` : "";
+  const title = snapshot.name || handle || snapshot.email || snapshot.phone || "Signed in";
+  const secondary = snapshot.email || snapshot.phone || handle;
+  const rows: [string, string][] = [];
+  if (handle && secondary !== handle) rows.push(["Username", handle]);
+  if (snapshot.email && secondary !== snapshot.email) rows.push(["Email", snapshot.email]);
+  if (snapshot.phone && secondary !== snapshot.phone) rows.push(["Phone", snapshot.phone]);
+  rows.push(["Methods", snapshot.methods.map((m) => METHOD_LABEL[m]).join(" · ")]);
+  if (snapshot.session && snapshot.session.expireAt > 0) {
+    const status = snapshot.session.status.charAt(0).toUpperCase() + snapshot.session.status.slice(1);
+    rows.push(["Session", `${status} until ${dateText(snapshot.session.expireAt)}`]);
+  }
 
   const onSignOut = async () => {
     if (busy) return;
@@ -135,10 +185,10 @@ function ClerkBody({ notify }: { notify: Notify }) {
     <>
       <div className="account-card__signed">
         <div className="account-card__who">
-          {user.imageUrl ? (
+          {snapshot.picture ? (
             <img
               className="account-card__avatar"
-              src={user.imageUrl}
+              src={snapshot.picture}
               alt=""
               width={44}
               height={44}
@@ -146,17 +196,28 @@ function ClerkBody({ notify }: { notify: Notify }) {
             />
           ) : (
             <span className="account-card__avatar account-card__avatar--initials" aria-hidden="true">
-              {initialsOf(name, email)}
+              {initialsOf(snapshot.name, snapshot.email || snapshot.username || snapshot.phone || "")}
             </span>
           )}
           <div className="account-card__copy">
-            <strong>{name}</strong>
-            {email && <span>{email}</span>}
+            <strong>{title}</strong>
+            {secondary && secondary !== title && <span>{secondary}</span>}
             <small>
-              <Check size={12} aria-hidden="true" /> {label}
+              <Check size={12} aria-hidden="true" /> {signedInLabel(snapshot)}
             </small>
           </div>
         </div>
+        <dl className="account-card__meta">
+          {rows.map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="account-card__setup">
+          Synced from Clerk and saved with your data in this browser. Clearing browser data signs you out here.
+        </p>
         <button type="button" className="btn btn--ghost btn--block" onClick={() => void onSignOut()} disabled={busy}>
           <LogOut size={15} aria-hidden="true" /> {busy ? "Signing out…" : "Sign out"}
         </button>
@@ -171,14 +232,22 @@ function ClerkBody({ notify }: { notify: Notify }) {
 }
 
 /**
- * Optional Clerk sign-in. The session belongs to Clerk and the account card
- * shows who is signed in; profile and logs still live only in this browser.
+ * Optional Clerk sign-in: Google, Apple, Microsoft, email, phone number and
+ * username, whichever are enabled on the Clerk application. The card mirrors
+ * the signed-in user and session into FORM's saved state; profile and logs
+ * still live only in this browser.
  */
 export function AccountCard({
   notify,
+  account,
+  onSync,
   publishableKey,
 }: {
   notify: Notify;
+  /** The account snapshot currently saved in FORM's state. */
+  account?: SyncedAccount;
+  /** Writes (or clears) the snapshot in FORM's state. */
+  onSync?: (account: SyncedAccount | null) => void;
   /** Only for checks: `null` forces the unconfigured card; otherwise the env key is used. */
   publishableKey?: string | null;
 }) {
@@ -186,7 +255,11 @@ export function AccountCard({
   return (
     <section className="panel account-card" aria-labelledby="account-title">
       <CardHead />
-      {isClerkPublishableKey(key) ? <ClerkBody notify={notify} /> : <IdleBody />}
+      {isClerkPublishableKey(key) ? (
+        <ClerkBody notify={notify} account={account} onSync={onSync} />
+      ) : (
+        <IdleBody />
+      )}
     </section>
   );
 }

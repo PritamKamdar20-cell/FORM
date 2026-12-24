@@ -200,8 +200,9 @@ export function About({ notify }: PageAPI) {
       <p className="about-privacy">
         <LockKeyhole size={15} aria-hidden="true" />
         <span>
-          <strong>Sign-in is optional.</strong> Clerk handles it with Google or Apple so FORM knows who you are on
-          this screen. Your profile and logs stay in this browser on this device and are never uploaded.
+          <strong>Sign-in is optional.</strong> Clerk handles it with Google, Apple or Microsoft, or your email,
+          phone number or username, so FORM knows who you are on this screen. Your profile and logs stay in this
+          browser on this device and are never uploaded.
         </span>
       </p>
     </div>

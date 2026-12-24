@@ -21,7 +21,7 @@ Built with React 19, TypeScript and Vite.
   - **Other activity** — walks, runs, swims, rides, winter days and studio classes.
 
   Every division counts toward the same week, today's log and session history.
-- **Profile** — optional Clerk sign-in (Google or Apple), name, date of birth, body numbers, goal, units and diet.
+- **Profile** — optional Clerk sign-in or sign-up (Google, Apple, Microsoft, email, phone number, username), name, date of birth, body numbers, goal, units and diet.
 - **About** — who builds FORM and how to get in touch.
 
 ## Run locally
@@ -36,17 +36,21 @@ bun run build      # type-check + production build into dist/
 
 ## Sign in with Clerk (optional)
 
-Sign-in only tells FORM who is using the app on this screen. It is handled by
-[Clerk](https://clerk.com) with Google or Apple (whichever you enable): Clerk holds the session for
-this browser, while your profile and logs stay in this browser's `localStorage` and are never
-uploaded. Without a publishable key the app still runs and the Sign in button is simply switched
-off.
+Sign-in and sign-up only tell FORM who is using the app on this screen. They are handled by
+[Clerk](https://clerk.com) with whichever methods you enable — Google, Apple, Microsoft, email
+address, phone number or username. Clerk holds the session for this browser, while your profile and
+logs stay in this browser's `localStorage` and are never uploaded. Without a publishable key the
+app still runs and the Sign in button is simply switched off.
 
 1. Create a free application at [dashboard.clerk.com](https://dashboard.clerk.com).
-2. Open **User & Authentication → Social Connections** and switch on **Google** and **Apple**.
-   Clerk's shared development credentials are enough for local and preview testing; a production
-   instance needs your own Google / Apple credentials entered there.
-3. Copy the **Publishable Key** (`pk_test_…` for a development instance, `pk_live_…` for
+2. Under **User & Authentication → Social Connections**, switch on **Google**, **Apple** and
+   **Microsoft**. Clerk's shared development credentials are enough for local and preview testing;
+   a production instance needs your own credentials entered there.
+3. Under **User & Authentication → Email, phone, username**, switch on **Email address**,
+   **Phone number** and **Username** (and **Password** if you want people to sign up with them).
+   Clerk's test emails and phone numbers work in development; connect your own email/SMS provider
+   for production.
+4. Copy the **Publishable Key** (`pk_test_…` for a development instance, `pk_live_…` for
    production) from the Clerk dashboard, put it in a `.env.local` file in the project root (it is
    gitignored) and restart the dev server:
 
@@ -54,7 +58,7 @@ off.
    VITE_CLERK_PUBLISHABLE_KEY=pk_test_your_key_here
    ```
 
-4. Never put the **Secret Key** (`sk_test_…` / `sk_live_…`) in `.env.local`, in a `VITE_`
+5. Never put the **Secret Key** (`sk_test_…` / `sk_live_…`) in `.env.local`, in a `VITE_`
    variable or anywhere in this project. Vite bakes `VITE_` values into the public bundle, and
    Clerk's secret key belongs on a server, which FORM does not have and does not need.
 
@@ -63,12 +67,19 @@ your host's build environment before the production build. A development key (`p
 on `localhost` and preview hosts; a production key (`pk_live_…`) only works on the production
 domain you configured for the Clerk instance in its dashboard (**Domains**).
 
+The Sign in button opens Clerk's sign-in window, which lets people sign in **or sign up** with any
+method enabled above. Which methods appear there is decided in the Clerk dashboard, not in the app.
+
 **Where the account lives**
 
-The signed-in session (name, email, avatar, provider) is held by Clerk for this browser. The
-account card on Profile shows it straight from Clerk, so FORM keeps no copy of the account in its
-own saved data. **Sign out** on the card ends the session after a confirmation; your profile and
-logs stay exactly as they are. Clearing browser data also signs you out.
+The signed-in session is held by Clerk for this browser. The account card on Profile shows it
+straight from Clerk and mirrors a snapshot into FORM's own saved data (`localStorage`) next to the
+profile and logs: Clerk user id, name, email, phone number, username, avatar, linked sign-in
+methods and the current session's status and expiry. Clerk stays the source of truth — the
+snapshot is rewritten whenever the Clerk user changes and is display data only (it is not a
+credential and nothing is sent anywhere). **Sign out** on the card ends the Clerk session and
+removes the snapshot after a confirmation; your profile and logs stay exactly as they are.
+Clearing browser data also signs you out.
 
 ## Deploy
 
@@ -80,5 +91,5 @@ switched on, set `VITE_CLERK_PUBLISHABLE_KEY` in the host's build settings befor
 
 - Estimates only — not medical advice.
 - Old saves that still carry chat history, step counts, step length, Winter Arc fields or an
-  account from the earlier client-side sign-in are cleaned up automatically on load; those
-  features (and their data) have been removed.
+  account from the earlier client-side sign-in (no Clerk user id) are cleaned up automatically on
+  load; those features (and their data) have been removed.

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Check, RotateCcw } from "lucide-react";
-import type { ActivityKey, DietType, Goal, Profile, Sex, Units } from "../types";
+import type { ActivityKey, DietType, Goal, Profile, Sex, SyncedAccount, Units } from "../types";
 import type { PageAPI } from "../lib/pageTypes";
 import {
   ACTIVITY,
@@ -41,7 +41,7 @@ function splitName(full: string): { first: string; middle: string; last: string 
 const joinName = (first: string, middle: string, last: string) =>
   [first.trim(), middle.trim(), last.trim()].filter(Boolean).join(" ");
 
-export function ProfilePage({ profile, update, notify }: PageAPI) {
+export function ProfilePage({ state, profile, update, notify }: PageAPI) {
   const [form, setForm] = useState<Profile>(profile);
   const [firstName, setFirstName] = useState(() => splitName(profile.name).first);
   const [middleName, setMiddleName] = useState(() => splitName(profile.name).middle);
@@ -93,6 +93,15 @@ export function ProfilePage({ profile, update, notify }: PageAPI) {
     }
     update((s) => ({ ...s, profile: { ...form, name: joinName(firstName, middleName, lastName) } }));
     notify("Profile saved. Targets recalculated.");
+  };
+
+  /** Mirrors the Clerk account snapshot into FORM's saved state; no-op when unchanged. */
+  const syncAccount = (account: SyncedAccount | null) => {
+    update((s) => {
+      if (JSON.stringify(s.account ?? null) === JSON.stringify(account ?? null)) return s;
+      const { account: _old, ...rest } = s;
+      return account ? { ...rest, account } : rest;
+    });
   };
 
   return (
@@ -290,7 +299,7 @@ export function ProfilePage({ profile, update, notify }: PageAPI) {
         </form>
 
         <aside className="profile-side">
-          <AccountCard notify={notify} />
+          <AccountCard account={state.account} onSync={syncAccount} notify={notify} />
 
           <section className="preview-card">
             <p className="kicker">Live preview</p>

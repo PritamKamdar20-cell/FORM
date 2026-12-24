@@ -197,6 +197,35 @@
   gap: 8px;
 }
 
+.account-card__meta {
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+
+.account-card__meta > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 11px;
+}
+
+.account-card__meta dt {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.account-card__meta dd {
+  margin: 0;
+  max-width: 68%;
+  text-align: right;
+  font-size: 10.5px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
 .account-card__setup {
   margin: 10px 0 0;
   font-size: 10.5px;

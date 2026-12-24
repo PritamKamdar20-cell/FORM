@@ -1,4 +1,4 @@
-import type { AppState, Profile } from "../types";
+import type { AppState, Profile, SignInMethod, SyncedAccount } from "../types";
 import { useState, useEffect } from "react";
 import { birthDateFromAge } from "./age";
 
@@ -39,9 +39,10 @@ function upgradeProfile(profile: Profile | null | undefined): Profile | null {
 }
 
 function normalize(parsed: StoredState): AppState {
-  // Older saves may still carry chat history, a v4 step counter, Winter Arc
-  // challenges or the hand-rolled sign-in account; all of those features are
-  // gone (sign-in is Clerk's session now), so drop their fields on load.
+  // Older saves may still carry chat history, a v4 step counter or Winter Arc
+  // challenges; all of those features are gone, so drop their fields on load.
+  // The account is re-read through sanitizeAccount rather than trusted as-is;
+  // accounts from the old hand-rolled sign-in have no Clerk user id and drop.
   const {
     chat: _chat,
     threads: _threads,
@@ -52,6 +53,7 @@ function normalize(parsed: StoredState): AppState {
     ...rest
   } = parsed;
   const base = { ...emptyState, ...rest, version: 6 as const };
+  const account = sanitizeAccount(parsed.account);
   return {
     ...base,
     profile: upgradeProfile(base.profile),
@@ -61,6 +63,69 @@ function normalize(parsed: StoredState): AppState {
     food: Array.isArray(parsed.food) ? parsed.food : [],
     water: parsed.water && typeof parsed.water === "object" ? parsed.water : {},
     active: parsed.active ?? null,
+    ...(account ? { account } : {}),
+  };
+}
+
+const SIGN_IN_METHODS: SignInMethod[] = ["google", "apple", "microsoft", "email", "phone", "username", "other"];
+
+function accountText(value: unknown, max: number): string {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+function accountTime(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
+}
+
+/**
+ * Keeps only the fields a synced Clerk account should have. Anything
+ * malformed — or an account saved by the old hand-rolled sign-in, which has no
+ * Clerk `userId` — is dropped rather than trusted. The account card and the
+ * check suite both build snapshots through this function, so its field order
+ * is the one that gets saved.
+ */
+export function sanitizeAccount(raw: unknown): SyncedAccount | null {
+  if (!raw || typeof raw !== "object") return null;
+  const value = raw as Record<string, unknown>;
+  const userId = accountText(value.userId, 120);
+  if (!/^user_[A-Za-z0-9]+$/.test(userId)) return null;
+  const name = accountText(value.name, 120);
+  const username = accountText(value.username, 61).replace(/^@+/, "").slice(0, 60);
+  const emailRaw = accountText(value.email, 254).toLowerCase();
+  const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw) ? emailRaw : "";
+  const phoneRaw = accountText(value.phone, 24);
+  const phone = /^\+?[0-9 ()-]{5,22}$/.test(phoneRaw) ? phoneRaw : "";
+  const pictureRaw = accountText(value.picture, 600);
+  const picture = /^https:\/\//.test(pictureRaw) ? pictureRaw : "";
+  const rawMethods = Array.isArray(value.methods) ? value.methods : [];
+  const methods: SignInMethod[] = [];
+  for (const method of rawMethods) {
+    if (SIGN_IN_METHODS.includes(method as SignInMethod) && !methods.includes(method as SignInMethod)) {
+      methods.push(method as SignInMethod);
+    }
+  }
+  if (methods.length === 0) methods.push("other");
+  const sessionRaw = value.session && typeof value.session === "object" ? (value.session as Record<string, unknown>) : null;
+  const sessionId = sessionRaw ? accountText(sessionRaw.id, 120) : "";
+  const session =
+    sessionRaw && sessionId
+      ? {
+          id: sessionId,
+          status: accountText(sessionRaw.status, 24) || "active",
+          lastActiveAt: accountTime(sessionRaw.lastActiveAt),
+          expireAt: accountTime(sessionRaw.expireAt),
+        }
+      : undefined;
+  return {
+    userId,
+    name,
+    ...(username ? { username } : {}),
+    ...(email ? { email } : {}),
+    ...(phone ? { phone } : {}),
+    ...(picture ? { picture } : {}),
+    methods,
+    ...(session ? { session } : {}),
+    signedInAt: accountTime(value.signedInAt),
   };
 }
 

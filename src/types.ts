@@ -139,6 +139,39 @@ export interface ActivityEntry {
   met: number;
 }
 
+/** A way a Clerk account can sign in. */
+export type SignInMethod = "google" | "apple" | "microsoft" | "email" | "phone" | "username" | "other";
+
+/** Clerk session details kept for display next to the account snapshot. */
+export interface SyncedSession {
+  id: string;
+  status: string;
+  lastActiveAt: number;
+  expireAt: number;
+}
+
+/**
+ * A snapshot of the signed-in Clerk account and its session, saved with FORM's
+ * other data so the site remembers who is signed in, with which methods, and
+ * since when. Clerk stays the source of truth: the account card rewrites this
+ * whenever the Clerk user changes and removes it on sign out. Nothing here is
+ * sent anywhere and it is not a credential.
+ */
+export interface SyncedAccount {
+  /** Clerk user id (`user_…`). */
+  userId: string;
+  name: string;
+  username?: string;
+  email?: string;
+  phone?: string;
+  picture?: string;
+  /** Every method linked to the account, main one first (Google, Apple, Microsoft, username, phone, email). */
+  methods: SignInMethod[];
+  session?: SyncedSession;
+  /** When the current Clerk session started (epoch ms, 0 if unknown). */
+  signedInAt: number;
+}
+
 export interface AppState {
   version: 6;
   profile: Profile | null;
@@ -151,6 +184,8 @@ export interface AppState {
   plans: TrainingPlan[];
   /** Outdoor games, walks, swims — anything that is not a gym session. */
   activities: ActivityEntry[];
+  /** Signed-in Clerk account synced into this browser, if any. */
+  account?: SyncedAccount;
 }
 
 export type ExerciseGroup = "push" | "pull" | "legs" | "core" | "cardio" | "mobility" | "yoga";
