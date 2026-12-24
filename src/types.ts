@@ -139,22 +139,6 @@ export interface ActivityEntry {
   met: number;
 }
 
-export type AuthProvider = "google" | "apple";
-
-/**
- * The signed-in identity, kept in this browser only. Sign-in just says who is
- * using FORM; no logs or profile data are sent anywhere.
- */
-export interface AuthAccount {
-  provider: AuthProvider;
-  /** Stable subject id from the provider (Google `sub`, Apple `sub`). */
-  sub: string;
-  email: string;
-  name: string;
-  picture?: string;
-  signedInAt: number;
-}
-
 export interface AppState {
   version: 6;
   profile: Profile | null;
@@ -167,8 +151,6 @@ export interface AppState {
   plans: TrainingPlan[];
   /** Outdoor games, walks, swims — anything that is not a gym session. */
   activities: ActivityEntry[];
-  /** Google or Apple account signed in on this browser, if any. */
-  account?: AuthAccount;
 }
 
 export type ExerciseGroup = "push" | "pull" | "legs" | "core" | "cardio" | "mobility" | "yoga";

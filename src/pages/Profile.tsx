@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Check, RotateCcw } from "lucide-react";
-import type { ActivityKey, AuthAccount, DietType, Goal, Profile, Sex, Units } from "../types";
+import type { ActivityKey, DietType, Goal, Profile, Sex, Units } from "../types";
 import type { PageAPI } from "../lib/pageTypes";
 import {
   ACTIVITY,
@@ -41,7 +41,7 @@ function splitName(full: string): { first: string; middle: string; last: string 
 const joinName = (first: string, middle: string, last: string) =>
   [first.trim(), middle.trim(), last.trim()].filter(Boolean).join(" ");
 
-export function ProfilePage({ state, profile, update, notify }: PageAPI) {
+export function ProfilePage({ profile, update, notify }: PageAPI) {
   const [form, setForm] = useState<Profile>(profile);
   const [firstName, setFirstName] = useState(() => splitName(profile.name).first);
   const [middleName, setMiddleName] = useState(() => splitName(profile.name).middle);
@@ -93,13 +93,6 @@ export function ProfilePage({ state, profile, update, notify }: PageAPI) {
     }
     update((s) => ({ ...s, profile: { ...form, name: joinName(firstName, middleName, lastName) } }));
     notify("Profile saved. Targets recalculated.");
-  };
-
-  const setAccount = (account: AuthAccount | null) => {
-    update((s) => {
-      const { account: _old, ...rest } = s;
-      return account ? { ...rest, account } : rest;
-    });
   };
 
   return (
@@ -297,7 +290,7 @@ export function ProfilePage({ state, profile, update, notify }: PageAPI) {
         </form>
 
         <aside className="profile-side">
-          <AccountCard account={state.account} onChange={setAccount} notify={notify} />
+          <AccountCard notify={notify} />
 
           <section className="preview-card">
             <p className="kicker">Live preview</p>

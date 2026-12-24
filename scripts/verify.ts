@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { join } from "node:path";
-import type { ActivityDivision, AppState, AuthAccount, MuscleKey, Profile } from "../src/types";
+import type { ActivityDivision, AppState, MuscleKey, Profile } from "../src/types";
 import {
   GOALS,
   bmi,
@@ -24,23 +24,11 @@ import {
 import { FOODS } from "../src/data/foods";
 import { EXERCISES, EXERCISE_MAP, TEMPLATES, TEMPLATE_MAP, filterExercises } from "../src/data/exercises";
 import { SPLITS } from "../src/data/plans";
-import { emptyState, normalizeState, sanitizeAccount } from "../src/lib/store";
+import { emptyState, normalizeState } from "../src/lib/store";
 import { ActivityLog } from "../src/components/ActivityLog";
 import { AccountCard } from "../src/components/AccountCard";
 import { ConfirmProvider } from "../src/lib/confirm";
-import {
-  APPLE_ISSUER,
-  AuthError,
-  appleAccountFrom,
-  appleClaimsFromToken,
-  appleReady,
-  authConfig,
-  defaultAppleRedirectUri,
-  googleProfileFrom,
-  googleReady,
-  signInWithProvider,
-  verifyAppleIdToken,
-} from "../src/lib/auth";
+import { isClerkPublishableKey } from "../src/lib/clerk";
 import { BACK_KEYS, BACK_REGIONS, FIGURE_VIEWS, FRONT_KEYS, FRONT_REGIONS, regionsFor } from "../src/data/figure";
 import { ACTIVITIES, ACTIVITY_KINDS, activitiesForDivision, activityDivision, activityKcal, effectiveMet } from "../src/data/activities";
 import { MOTION, MUSCLE_SPOTS } from "../src/data/motion";
@@ -351,7 +339,7 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
   check("No instructions, warning or rules panels in training, form demos or activities", !training.includes("GuidePanel") && !training.includes("exerciseGuide") && !training.includes("logger-guide") && !formDemo.includes("GuidePanel") && !formDemo.includes("form-demo__guide") && !activityLog.includes("GuidePanel") && !activityLog.includes("activityGuide"));
   check("Training form modal describes only the photo form and muscles", training.includes("photo form and working muscles") && !training.includes("instructions, warning, rules"));
   check("Today has no coach nudge or week strip", !today.includes("coach-nudge") && !today.includes("week-strip") && !today.includes("Ask the coach") && !today.includes("go(\"coach\")"));
-  check("Profile hosts the optional Google and Apple sign-in; About explains it stays in the browser", profilePage.includes("<AccountCard account={state.account} onChange={setAccount} notify={notify} />") && !profilePage.includes("AccountPanel") && !profilePage.includes("chat history") && !about.includes("term: \"Coach\"") && about.includes("Sign-in is optional.") && about.includes("stay in this browser") && !about.includes("No account needed"));
+  check("Profile hosts the optional Clerk sign-in; About explains it stays in the browser", profilePage.includes("<AccountCard notify={notify} />") && !profilePage.includes("AccountPanel") && !profilePage.includes("chat history") && !about.includes("term: \"Coach\"") && about.includes("Sign-in is optional.") && about.includes("stay in this browser") && about.includes("Clerk handles it with Google or Apple") && !about.includes("No account needed"));
   check("No AI or backend leftovers in copy", ![nutrition, training, formDemo, activityLog, profilePage, about, today, app].some((src) => /AI coach|Ask the coach|Coach's (plate|nudge)|chat history|signed in/i.test(src)));
   check("Vite config is a plain static React app with no API middleware", vite.includes("plugins: [react()]") && !vite.includes("/api/") && !vite.includes("GEMINI") && !vite.includes("PLUNK") && !vite.includes("coachApi"));
   check("Package has no worker or preview-LLM scripts and no wrangler", Object.keys(pkg.scripts).join(",") === "dev,build,lint,preview,verify" && !("wrangler" in pkg.devDependencies) && pkg.scripts.verify === "bun scripts/verify.ts");
@@ -403,109 +391,39 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
   check("Division tabs and flow cards are styled, with phone and reduced-motion rules", trainingCss.includes(".division-tabs") && trainingCss.includes(".division-tab.is-active") && trainingCss.includes(".flow-grid") && trainingCss.includes(".flow-card") && /@media \(max-width: 900px\) \{\s*\.division-tabs \{\s*grid-template-columns: repeat\(2/.test(trainingCss) && /@media \(prefers-reduced-motion: reduce\) \{\s*\.division-tab,\s*\.division-tab__icon \{\s*transition: none;/.test(trainingCss));
 }
 
-// Sign-in: optional, client-side Google and Apple accounts
+// Sign-in: optional Clerk session; profile and logs stay in this browser
 {
-  const authSrc = readFileSync("src/lib/auth.ts", "utf8");
+  const clerkSrc = readFileSync("src/lib/clerk.ts", "utf8");
+  const mainSrc = readFileSync("src/main.tsx", "utf8");
   const accountCard = readFileSync("src/components/AccountCard.tsx", "utf8");
+  const storeSrc = readFileSync("src/lib/store.ts", "utf8");
+  const typesSrc = readFileSync("src/types.ts", "utf8");
   const profileSrc = readFileSync("src/pages/Profile.tsx", "utf8");
+  const profileCss = readFileSync("src/styles/profile.css", "utf8");
   const aboutSrc = readFileSync("src/pages/About.tsx", "utf8");
   const readme = readFileSync("README.md", "utf8");
+  const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { dependencies?: Record<string, string> };
 
-  const none = authConfig({});
-  const configured = authConfig({ VITE_GOOGLE_CLIENT_ID: " 123.apps.googleusercontent.com ", VITE_APPLE_SERVICE_ID: "app.form.web ", VITE_APPLE_REDIRECT_URI: " https://form.test/app " });
-  check("Sign-in is off until public client ids are configured", none.googleClientId === "" && none.appleServiceId === "" && !googleReady(none) && !appleReady(none) && appleReady({ ...none, appleServiceId: "app.form.web", appleRedirectUri: "" }) === false);
-  check("Sign-in config trims the public client ids", configured.googleClientId === "123.apps.googleusercontent.com" && configured.appleServiceId === "app.form.web" && configured.appleRedirectUri === "https://form.test/app" && googleReady(configured) && appleReady(configured));
-  check("Apple's return URL defaults to the page URL without the hash or query", (() => {
-    const g = globalThis as unknown as { window?: unknown };
-    const had = Object.prototype.hasOwnProperty.call(g, "window");
-    const prev = g.window;
-    try {
-      g.window = { location: { origin: "https://form.test", pathname: "/app/", search: "?tab=profile", hash: "#account" } };
-      return defaultAppleRedirectUri() === "https://form.test/app/" && appleReady(authConfig({ VITE_APPLE_SERVICE_ID: "app.form.web" }));
-    } finally {
-      if (had) g.window = prev;
-      else delete g.window;
-    }
+  check("Clerk's React SDK is a runtime dependency", Boolean(pkg.dependencies?.["@clerk/react"]));
+  check("Sign-in accepts only Clerk publishable keys, never secret keys", isClerkPublishableKey("pk_test_ZXhhbXBsZS5jbGVyay5hY2NvdW50cy5kZXYk") && isClerkPublishableKey(" pk_live_AbCdEfGhIjKlMnOpQrStUvWx ") && !isClerkPublishableKey("") && !isClerkPublishableKey(undefined) && !isClerkPublishableKey("sk_test_ZXhhbXBsZS5jbGVyay5hY2NvdW50cy5kZXYk") && !isClerkPublishableKey("pk_test_short") && !isClerkPublishableKey("pk_prod_AbCdEfGhIjKlMnOpQrStUvWx"));
+  check("Publishable key is read as a literal import.meta.env.VITE_CLERK_PUBLISHABLE_KEY member so Vite inlines it", clerkSrc.includes("const key = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;") && !/const meta = import\.meta/.test(clerkSrc));
+  check("ClerkProvider wraps the app only when a publishable key is configured", mainSrc.includes("const publishableKey = clerkPublishableKey();") && mainSrc.includes("<ClerkProvider publishableKey={publishableKey} afterSignOutUrl={profileUrl()}>") && /publishableKey \? \([\s\S]*<ClerkProvider[\s\S]*<App \/>[\s\S]*\) : \([\s\S]*<App \/>/.test(mainSrc));
+  check("The hand-rolled Google/Apple OAuth and token verification are gone", !existsSync("src/lib/auth.ts") && !/accounts\.google\.com\/gsi|appleid\.apple\.com|initTokenClient|verifyAppleIdToken|signInWithProvider/.test(accountCard + mainSrc + clerkSrc));
+  check("No secret key, client secret or API route in the sign-in code", ![clerkSrc, accountCard, mainSrc].some((src) => /\bsk_(test|live)_|client_secret|GOCSPX-|PRIVATE KEY/.test(src)) && !/["'`]\/api\//.test(clerkSrc + accountCard));
+
+  const cardHtml = renderToStaticMarkup(createElement(ConfirmProvider, null, createElement(AccountCard, { notify: () => undefined, publishableKey: null })));
+  check("Without a key the account card shows one disabled Sign in button and a Clerk setup note", cardHtml.includes("Sign in") && (cardHtml.match(/disabled=""/g) ?? []).length === 1 && cardHtml.includes("switches on once a Clerk publishable key is set for this site") && cardHtml.includes("logs stay in this browser") && !cardHtml.includes("Sign out") && !cardHtml.includes("Sign in with Google"));
+  check("With Clerk the account card signs in through Clerk's modal and signs out after a confirm", accountCard.includes('<SignInButton mode="modal" fallbackRedirectUrl={profileUrl()} signUpFallbackRedirectUrl={profileUrl()}>') && accountCard.includes("const { isLoaded, isSignedIn, user } = useUser();") && accountCard.includes("const { signOut } = useClerk();") && accountCard.includes("await signOut({ redirectUrl: profileUrl() });") && accountCard.includes("useConfirm()") && accountCard.includes('title: "Sign out?"') && accountCard.includes("Your profile and logs stay exactly as they are.") && accountCard.includes("Signed in with ${known}"));
+  check("Signed-in state comes from Clerk, not a second copy in localStorage", !/state\.account|AuthAccount|AuthProvider|sanitizeAccount/.test(accountCard + profileSrc + storeSrc + typesSrc) && !accountCard.includes("localStorage") && !profileSrc.includes("localStorage") && !accountCard.includes("account?:") && !profileSrc.includes("setAccount"));
+  check("Legacy saved sign-in accounts are dropped on load", (() => {
+    const legacy = normalizeState({ ...emptyState, account: { provider: "google", sub: "g-1", email: "asha@example.com", name: "Asha" } } as never);
+    return legacy.version === 6 && !("account" in legacy) && legacy.profile === emptyState.profile && legacy.onboarded === false;
   })());
-
-  const throwsAuth = (fn: () => unknown, code: string) => {
-    try { fn(); return false; } catch (e) { return e instanceof AuthError && e.code === code; }
-  };
-  const rejectsAsync = async (fn: () => Promise<unknown>, code?: string) => {
-    try { await fn(); return false; } catch (e) { return e instanceof AuthError && (!code || e.code === code); }
-  };
-
-  const gp = googleProfileFrom({ sub: "g-1", email: "Asha@Example.com", email_verified: true, name: "Asha Rao", picture: "https://lh3.googleusercontent.com/a/pic" });
-  check("Google profile keeps sub, lowercased email, name and https picture", gp.sub === "g-1" && gp.email === "asha@example.com" && gp.name === "Asha Rao" && gp.picture === "https://lh3.googleusercontent.com/a/pic");
-  check("Google profile falls back to given + family name, then the email name", googleProfileFrom({ sub: "g-2", email: "ravi@example.com", given_name: "Ravi", family_name: "Kumar" }).name === "Ravi Kumar" && googleProfileFrom({ sub: "g-3", email: "meera@example.com" }).name === "meera");
-  check("Google profile drops insecure or script pictures", googleProfileFrom({ sub: "g-4", email: "x@example.com", picture: "http://insecure.test/p.png" }).picture === undefined && googleProfileFrom({ sub: "g-4", email: "x@example.com", picture: "javascript:alert(1)" }).picture === undefined && googleProfileFrom({ sub: "g-4", email: "x@example.com", picture: "https://lh3.googleusercontent.com/ok" }).picture === "https://lh3.googleusercontent.com/ok");
-  check("Google profile rejects a missing id, bad email or unverified address", throwsAuth(() => googleProfileFrom({ email: "a@b.co" }), "failed") && throwsAuth(() => googleProfileFrom({ sub: "g", email: "not-an-email" }), "failed") && throwsAuth(() => googleProfileFrom({ sub: "g", email: "a@b.co", email_verified: false }), "failed") && throwsAuth(() => googleProfileFrom(null), "failed"));
-
-  // Apple's ID token is a JWT signed with Apple's RSA key; sign test tokens with our own keypair.
-  const b64url = (data: string | Uint8Array) => Buffer.from(typeof data === "string" ? data : Buffer.from(data)).toString("base64url");
-  const rsa = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
-  const exported = await crypto.subtle.exportKey("jwk", rsa.publicKey);
-  const publicJwk = { kty: "RSA", n: exported.n, e: exported.e, kid: "test-key-1", alg: "RS256", use: "sig" };
-  const stranger = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
-  const signToken = async (header: Record<string, unknown>, payload: Record<string, unknown>, key: CryptoKey = rsa.privateKey) => {
-    const head = b64url(JSON.stringify(header));
-    const body = b64url(JSON.stringify(payload));
-    const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(`${head}.${body}`));
-    return `${head}.${body}.${b64url(new Uint8Array(signature))}`;
-  };
-  const nowSec = Math.floor(Date.now() / 1000);
-  const appleClaims = { iss: APPLE_ISSUER, aud: "app.form.web", exp: nowSec + 600, iat: nowSec, sub: "001234.abcdef", email: "Asha@privaterelay.appleid.com", email_verified: "true" };
-  const appleHeader = { alg: "RS256", kid: "test-key-1", typ: "JWT" };
-  const jwks = async () => new Response(JSON.stringify({ keys: [publicJwk] }), { status: 200, headers: { "content-type": "application/json" } });
-  const jwksFetch = jwks as unknown as typeof fetch;
-  const goodToken = await signToken(appleHeader, appleClaims);
-  const verified = await verifyAppleIdToken(goodToken, "app.form.web", jwksFetch);
-
-  check("Apple ID token: a genuine fresh token verifies against the published key", verified.sub === "001234.abcdef" && verified.email === "Asha@privaterelay.appleid.com" && verified.aud === "app.form.web" && verified.iss === APPLE_ISSUER);
-  check("Apple ID token: a token signed with another key is rejected", await rejectsAsync(() => signToken(appleHeader, appleClaims, stranger.privateKey).then((t) => verifyAppleIdToken(t, "app.form.web", jwksFetch)), "invalid"));
-  check("Apple ID token: a tampered signature is rejected", await rejectsAsync(() => verifyAppleIdToken(`${goodToken.slice(0, -6)}AAAAAA`, "app.form.web", jwksFetch), "invalid"));
-  check("Apple ID token: an unknown key id is rejected", await rejectsAsync(() => signToken({ ...appleHeader, kid: "nope" }, appleClaims).then((t) => verifyAppleIdToken(t, "app.form.web", jwksFetch)), "invalid"));
-  check("Apple ID token: a token for another app is rejected", await rejectsAsync(() => signToken(appleHeader, { ...appleClaims, aud: "app.other" }).then((t) => verifyAppleIdToken(t, "app.form.web", jwksFetch)), "invalid"));
-  check("Apple ID token: a token from another issuer is rejected", await rejectsAsync(() => signToken(appleHeader, { ...appleClaims, iss: "https://evil.test" }).then((t) => verifyAppleIdToken(t, "app.form.web", jwksFetch)), "invalid"));
-  check("Apple ID token: an expired token is rejected", await rejectsAsync(() => signToken(appleHeader, { ...appleClaims, exp: nowSec - 5 }).then((t) => verifyAppleIdToken(t, "app.form.web", jwksFetch)), "invalid"));
-  check("Apple ID token: an unsigned (alg none) token is rejected", await rejectsAsync(() => signToken({ alg: "none", kid: "test-key-1" }, appleClaims).then((t) => verifyAppleIdToken(t, "app.form.web", jwksFetch)), "invalid"));
-  check("Apple ID token: malformed tokens and a missing account id are rejected", throwsAuth(() => appleClaimsFromToken("not.a.jwt.token", "app.form.web"), "invalid") && throwsAuth(() => appleClaimsFromToken("a.b", "app.form.web"), "invalid") && throwsAuth(() => appleClaimsFromToken(b64url(JSON.stringify(appleHeader)) + "." + b64url(JSON.stringify({ ...appleClaims, sub: "" })) + ".sig", "app.form.web"), "invalid"));
-  check("Apple ID token: a failed key lookup is a friendly unavailable error", await rejectsAsync(() => verifyAppleIdToken(goodToken, "app.form.web", (async () => new Response("down", { status: 503 })) as unknown as typeof fetch), "unavailable"));
-
-  const { claims } = appleClaimsFromToken(goodToken, "app.form.web");
-  const asha = appleAccountFrom(claims, { name: { firstName: "Asha", lastName: "Rao" } }, 1234);
-  const anon = appleAccountFrom(claims, undefined, 1234);
-  check("Apple account takes the name from the one-time user payload and keeps the relay email", asha.provider === "apple" && asha.sub === "001234.abcdef" && asha.email === "asha@privaterelay.appleid.com" && asha.name === "Asha Rao" && asha.signedInAt === 1234);
-  check("Apple account falls back to the email name when Apple sends no name", anon.name === "asha" && anon.provider === "apple");
-  check("Apple account refuses an identity without a usable email", throwsAuth(() => appleAccountFrom({ ...claims, email: undefined }, undefined), "failed") && throwsAuth(() => appleAccountFrom({ ...claims, email: "broken" }, undefined), "failed"));
-
-  check("Both sign-in buttons refuse to start without their public client id", (await rejectsAsync(() => signInWithProvider("google", none), "unconfigured")) && (await rejectsAsync(() => signInWithProvider("apple", none), "unconfigured")));
-
-  const goodAccount = sanitizeAccount({ provider: "google", sub: " g-1 ", email: " Asha@Example.com ", name: " Asha ", picture: "https://lh3.googleusercontent.com/a/x", signedInAt: 1700000000000, extra: "drop" });
-  check("Saved accounts keep only the known, well-formed fields", goodAccount?.provider === "google" && goodAccount.sub === "g-1" && goodAccount.email === "asha@example.com" && goodAccount.name === "Asha" && goodAccount.picture === "https://lh3.googleusercontent.com/a/x" && goodAccount.signedInAt === 1700000000000 && !("extra" in (goodAccount as object)));
-  check("Saved accounts reject unknown providers, bad emails and script pictures", sanitizeAccount({ provider: "facebook", sub: "x", email: "a@b.co" }) === null && sanitizeAccount({ provider: "apple", sub: "", email: "a@b.co" }) === null && sanitizeAccount({ provider: "apple", sub: "x", email: "nope" }) === null && sanitizeAccount("nope") === null && sanitizeAccount(null) === null && sanitizeAccount({ provider: "apple", sub: "x", email: "a@b.co", picture: "javascript:alert(1)" })?.picture === undefined);
-  check("Saved accounts cap long fields", sanitizeAccount({ provider: "apple", sub: "x".repeat(400), email: "a@b.co", name: "n".repeat(200) })?.sub.length === 255 && sanitizeAccount({ provider: "apple", sub: "x", email: "a@b.co", name: "n".repeat(200) })?.name.length === 120);
-  check("A signed-in account survives a store round-trip and bad ones are dropped", (() => {
-    const kept = normalizeState({ ...emptyState, account: goodAccount } as never);
-    const dropped = normalizeState({ ...emptyState, account: { provider: "apple", sub: "x", email: "not-an-email" } } as never);
-    return kept.account?.email === "asha@example.com" && kept.account?.provider === "google" && kept.version === 6 && dropped.account === undefined && !("account" in dropped);
-  })());
-
-  const card = (account?: AuthAccount) => renderToStaticMarkup(createElement(ConfirmProvider, null, createElement(AccountCard, { account, onChange: () => undefined, notify: () => undefined, config: none })));
-  const offHtml = card();
-  const onHtml = card(goodAccount ?? undefined);
-  check("Signed-out account card offers Google and Apple, disabled until configured", offHtml.includes("Sign in with Google") && offHtml.includes("Sign in with Apple") && (offHtml.match(/disabled=""/g) ?? []).length >= 2 && offHtml.includes("switches on once the Google client ID and Apple service ID are configured") && offHtml.includes("logs stay in this browser") && !offHtml.includes("Sign out"));
-  check("Signed-in account card shows who is signed in and offers Sign out", onHtml.includes("Asha") && onHtml.includes("asha@example.com") && onHtml.includes("Signed in with Google") && onHtml.includes("Sign out") && !onHtml.includes("switches on once"));
-
-  check("Sign-in code is browser-only with public VITE_ names and no secrets", authSrc.includes("https://accounts.google.com/gsi/client") && authSrc.includes("https://appleid.apple.com/auth/keys") && authSrc.includes("https://www.googleapis.com/oauth2/v3/userinfo") && !/process\.env|client_secret|clientSecret|PRIVATE KEY|BEGIN [A-Z ]*KEY/.test(authSrc) && !/["'`]\/api\//.test(authSrc) && [...new Set([...authSrc.matchAll(/VITE_[A-Z0-9_]+/g)].map((m) => m[0]))].sort().join(",") === "VITE_APPLE_REDIRECT_URI,VITE_APPLE_SERVICE_ID,VITE_GOOGLE_CLIENT_ID");
-  check("Sign-in reads each public id as a literal import.meta.env.VITE_ member so Vite inlines it", ["VITE_GOOGLE_CLIENT_ID", "VITE_APPLE_SERVICE_ID", "VITE_APPLE_REDIRECT_URI"].every((k) => authSrc.includes(`: import.meta.env.${k},`)) && !/const meta = import\.meta/.test(authSrc));
-  check("Google popup errors point at popups and authorized origins instead of blaming the user", authSrc.includes("Authorized JavaScript origins for the Google client ID") && authSrc.includes("Allow popups for this site") && readme.includes("Reset secret") && readme.includes("client secret") && !/GOCSPX-|client_secret\s*[:=]/.test(authSrc));
-  check("Account card copy says the account only lives in this browser", accountCard.replace(/\s+/g, " ").includes("logs stay in this browser") && accountCard.includes("Sign out of") && accountCard.includes("Your profile and logs stay exactly as they are.") && accountCard.includes("useConfirm()"));
-  check("Profile hosts the account card above the preview and About explains sign-in is optional", profileSrc.indexOf("<AccountCard") > 0 && profileSrc.indexOf("<AccountCard") < profileSrc.indexOf('className="preview-card"') && !profileSrc.includes("Reset all data") && !profileSrc.includes("resetOpen") && !profileSrc.includes("danger-card") && aboutSrc.includes("Sign-in is optional.") && aboutSrc.includes("stay in this browser on this device and are never uploaded"));
-  check("Profile has no reset-all-data option or confirm modal", !/Reset all data|Reset everything|resetAll|resetOpen|danger-card|emptyState/.test(profileSrc) && !readFileSync("src/styles/profile.css", "utf8").includes("danger-card") && readFileSync("src/styles/profile.css", "utf8").includes(".profile-disclaimer") && profileSrc.includes("Revert"));
-  const profileCss = readFileSync("src/styles/profile.css", "utf8");
+  check("Account card and About say sign-in is optional, handled by Clerk, and stays in this browser", accountCard.replace(/\s+/g, " ").includes("logs stay in this browser") && cardHtml.includes("Optional. Signing in only tells FORM who you are on this screen") && aboutSrc.includes("Sign-in is optional.") && aboutSrc.replace(/\s+/g, " ").includes("Clerk handles it with Google or Apple") && aboutSrc.includes("stay in this browser on this device"));
+  check("Profile hosts the account card above the preview", profileSrc.indexOf("<AccountCard notify={notify} />") > 0 && profileSrc.indexOf("<AccountCard notify={notify} />") < profileSrc.indexOf('className="preview-card"'));
+  check("Profile has no reset-all-data option or confirm modal", !/Reset all data|Reset everything|resetAll|resetOpen|danger-card|emptyState/.test(profileSrc) && !profileCss.includes("danger-card") && profileCss.includes(".profile-disclaimer") && profileSrc.includes("Revert"));
   check("Profile has no formula card explaining how targets are set", !/How targets are set|formula-card|Under the hood|27% of calories/.test(profileSrc) && !/How targets are set|formula-card|Under the hood/.test(profileCss) && !readFileSync("src/styles/responsive.css", "utf8").includes("formula-card") && profileSrc.includes('className="preview-card"') && profileSrc.includes("Daily calorie target"));
-  check("README drops steps and Winter Arc and documents the sign-in setup", !/steps from the distance|Winter Arc season|Winter Arc card|step length and a reset|seven-day intake, Winter Arc|and a reset button|resetting Profile/i.test(readme) && readme.includes("VITE_GOOGLE_CLIENT_ID") && readme.includes("VITE_APPLE_SERVICE_ID") && readme.includes("VITE_APPLE_REDIRECT_URI") && /Authorized JavaScript origin/i.test(readme) && /Services? ID/.test(readme) && /Return URL/i.test(readme) && /four divisions|Gym \/ calisthenics/i.test(readme));
+  check("README drops steps, Winter Arc and the old sign-in and documents the Clerk setup", !/steps from the distance|Winter Arc season|Winter Arc card|step length and a reset|seven-day intake, Winter Arc|and a reset button|resetting Profile|VITE_GOOGLE_CLIENT_ID|VITE_APPLE_SERVICE_ID/i.test(readme) && readme.includes("VITE_CLERK_PUBLISHABLE_KEY") && readme.includes("dashboard.clerk.com") && readme.includes("Social Connections") && readme.includes("pk_test_") && readme.includes("Secret Key") && /never put/i.test(readme) && /four divisions|Gym \/ calisthenics/i.test(readme));
 }
 
 // Report
