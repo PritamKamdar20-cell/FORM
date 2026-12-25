@@ -1,5 +1,6 @@
-import type { ActivityKey, FoodEntry, Goal, Profile, Units, WorkoutSession } from "../types";
+import type { ActivityKey, FoodEntry, Goal, Profile, Units, WorkoutSession, WorkoutSet } from "../types";
 import { ageOf } from "./age";
+import { clockText, durationText } from "../data/timed";
 
 export const ACTIVITY: Record<ActivityKey, { label: string; short: string; factor: number; note: string }> = {
   sedentary: { label: "Mostly sitting", short: "Sedentary", factor: 1.2, note: "Desk job, little exercise" },
@@ -126,6 +127,26 @@ export function volumeOf(session: WorkoutSession | { exercises: { sets: { reps: 
     (acc, ex) => acc + ex.sets.reduce((s, set) => s + set.reps * set.weight, 0),
     0,
   );
+}
+
+/** True for a timed set (a hold or steady piece) rather than reps with weight. */
+export function isTimedSet(set: WorkoutSet): boolean {
+  return typeof set.seconds === "number" && Number.isFinite(set.seconds) && set.seconds > 0 && !(set.weight > 0);
+}
+
+/** Short pill text for a logged set: "45s", "1:30", "40×10", or "12 reps". */
+export function setLabel(set: WorkoutSet): string {
+  if (isTimedSet(set)) {
+    const s = Math.round(set.seconds ?? 0);
+    return s < 60 ? `${s}s` : clockText(s);
+  }
+  return set.weight > 0 ? `${set.weight}×${set.reps}` : `${set.reps} reps`;
+}
+
+/** Sentence piece for a logged set, used in confirmations: "Plank — 45 s hold." */
+export function setSummary(set: WorkoutSet): string {
+  if (isTimedSet(set)) return `${durationText(set.seconds ?? 0)} hold`;
+  return set.weight > 0 ? `${set.weight} kg × ${set.reps} reps` : `${set.reps} reps`;
 }
 
 export function totalSets(session: WorkoutSession | { exercises: { sets: unknown[] }[] }): number {

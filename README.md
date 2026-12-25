@@ -63,6 +63,23 @@ edited, or deleted after a confirmation. The length is estimated at about two mi
 Cat–cow is allowed in custom flows even though the gym library files it under mobility, because the
 ready-made yoga flows use it too.
 
+## Timed moves and safety warnings
+
+Moves and poses that are done for time rather than counted in reps (plank, side plank, hollow
+hold, carries, wall sit, stretches, machine cardio and every yoga pose) show a **countdown** in the
+set logger instead of weight and reps. Set the hold time (5 seconds to 1 hour, starting from a
+suggested time or your last logged hold), press **Start**, pause, resume or reset, and press
+**Log hold** when the countdown ends. Holds are stored in seconds with no weight, so they count as
+sets but add nothing to volume; session history leaves out "kg" when a session had no weight.
+
+Before an exercise or yoga pose is started or added to a session, FORM shows a safety warning:
+the same basic warning for every move (warm up, move with control, stop on sharp or joint pain,
+chest pain, dizziness, unusual breathlessness or numbness, and check with a doctor first if you
+are pregnant, under 18, over 65, recovering from injury or surgery, or have a heart,
+blood-pressure, joint or bone condition) and a list of who should skip or check first for that
+move or pose. When a whole flow or plan day is about to start, the warning lists every move in
+it. Cancelling does nothing. This is general guidance, not medical advice.
+
 ## Run locally
 
 ```sh

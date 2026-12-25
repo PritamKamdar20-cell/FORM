@@ -299,6 +299,20 @@ check("cleanData rejects missing or misshapen fields", cleanData(null) === null 
   check("canonicalJson ignores key order but not values", canonicalJson({ b: 1, a: [2, { d: 4, c: 3 }] }) === canonicalJson({ a: [2, { c: 3, d: 4 }], b: 1 }) && canonicalJson({ a: 1 }) !== canonicalJson({ a: 2 }));
   const restored = stateFromBackup(data as BackupData, emptyState);
   check("stateFromBackup restores every log and the profile", restored.profile?.name === "Asha Rao" && restored.onboarded && restored.food.length === 1 && restored.water["2026-12-25"] === 750 && restored.workouts.length === 1 && restored.plans.length === 1 && restored.activities.length === 1 && JSON.stringify(restored.pins) === JSON.stringify(["football", "walk"]) && restored.flows.length === 1 && restored.flows[0].name === "Morning stretch" && JSON.stringify(restored.flows[0].exercises) === JSON.stringify(["yoga-mountain", "cat-cow", "yoga-fold"]) && restored.active?.title === "Push" && restored.version === 6);
+  check("timed holds (seconds, no reps or weight) survive the backup clean and a restore unchanged", (() => {
+    const timed = sampleState({
+      workouts: [{ id: "w1", date: "2026-12-24", title: "Morning stretch", exercises: [{ exerciseId: "plank", sets: [{ reps: 0, weight: 0, seconds: 45 }, { reps: 0, weight: 0, seconds: 90 }] }, { exerciseId: "goblet", sets: [{ reps: 10, weight: 20 }] }] }],
+      active: { title: "Yoga", startedAt: 1, rest: 20, exercises: [{ exerciseId: "yoga-child", sets: [{ reps: 0, weight: 0, seconds: 60 }] }] },
+    });
+    const cleaned = cleanData(backupData(timed));
+    const back = stateFromBackup(cleaned as BackupData, emptyState);
+    const holds = cleaned?.workouts[0]?.exercises[0]?.sets ?? [];
+    const reps = cleaned?.workouts[0]?.exercises[1]?.sets ?? [];
+    return JSON.stringify(cleaned?.workouts) === JSON.stringify(timed.workouts) && JSON.stringify(cleaned?.active) === JSON.stringify(timed.active)
+      && JSON.stringify(back.workouts) === JSON.stringify(timed.workouts) && JSON.stringify(back.active?.exercises) === JSON.stringify(timed.active?.exercises)
+      && holds.length === 2 && holds[0]?.seconds === 45 && holds[1]?.seconds === 90 && holds[0]?.reps === 0 && holds[0]?.weight === 0
+      && reps.length === 1 && !("seconds" in reps[0]);
+  })());
   check("pins are cleaned on load: only real, pin-able activities survive (no yoga, no junk)", JSON.stringify(normalizeState({ pins: ["walk", "yoga", "nope", 3, "walk", "football"] }).pins) === JSON.stringify(["walk", "football"]) && JSON.stringify(normalizeState({}).pins) === "[]" && JSON.stringify(stateFromBackup({ ...(data as BackupData), pins: ["yoga", "swim"] }, emptyState).pins) === JSON.stringify(["swim"]));
   check("pins alone count as local data, so a pins-only device is never overwritten silently", hasLocalData({ ...emptyState, pins: ["walk"] }) === true);
   check("custom flows are cleaned on load: flow poses only (yoga + cat–cow, never gym moves), named flows only, length re-estimated", (() => {

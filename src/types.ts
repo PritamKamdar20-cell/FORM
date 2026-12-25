@@ -49,6 +49,12 @@ export interface FoodPreset {
 export interface WorkoutSet {
   reps: number;
   weight: number;
+  /**
+   * Seconds held, for timed moves without reps (plank, yoga poses, machine
+   * cardio). Timed sets store `{ reps: 0, weight: 0, seconds }`, so they add no
+   * kg to volume but still count as sets. Rep-based sets leave this out.
+   */
+  seconds?: number;
 }
 
 export interface SessionExercise {

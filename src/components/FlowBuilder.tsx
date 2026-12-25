@@ -12,6 +12,7 @@ import {
   sanitizeFlowPoses,
 } from "../data/flows";
 import { Chip, Modal } from "./ui";
+import { SafetyDialog, type SafetyRequest } from "./SafetyDialog";
 import { useConfirm } from "../lib/confirm";
 import { uid } from "../lib/calc";
 
@@ -39,12 +40,27 @@ export function FlowBuilder({
   const [name, setName] = useState(editing?.name ?? "");
   const [rest, setRest] = useState(editing?.rest ?? FLOW_REST);
   const [poses, setPoses] = useState<string[]>(() => (editing ? sanitizeFlowPoses(editing.exercises) : []));
+  // Adding a pose asks for the safety warning first; the picked id waits here until it is confirmed.
+  const [safety, setSafety] = useState<SafetyRequest | null>(null);
 
   const remaining = YOGA_POSES.filter((p) => !poses.includes(p.id));
   // A restored flow may carry a rest that is not one of the usual choices; keep it selectable.
   const rests = Array.from(new Set<number>([...FLOW_RESTS, rest])).sort((a, b) => a - b);
 
   const addPose = (id: string) => {
+    if (!id || poses.includes(id) || poses.length >= MAX_FLOW_POSES) return;
+    const poseName = EXERCISE_MAP[id]?.name ?? id;
+    setSafety({
+      title: `Before you add ${poseName}`,
+      subtitle: "It joins this flow's pose list — you can still remove it or change the order before saving.",
+      moves: [id],
+      confirmLabel: "Add pose",
+    });
+  };
+
+  const confirmAddPose = () => {
+    const id = safety?.moves[0];
+    setSafety(null);
     if (!id) return;
     setPoses((list) => (list.includes(id) || list.length >= MAX_FLOW_POSES ? list : sanitizeFlowPoses([...list, id])));
   };
@@ -217,6 +233,7 @@ export function FlowBuilder({
           </div>
         </div>
       </div>
+      <SafetyDialog request={safety} onCancel={() => setSafety(null)} onConfirm={confirmAddPose} />
     </Modal>
   );
 }

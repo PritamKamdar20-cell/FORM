@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   Check,
@@ -8,6 +8,7 @@ import {
   Flame,
   Flower2,
   Moon,
+  Pause,
   Pencil,
   Play,
   Plus,
@@ -19,14 +20,17 @@ import {
   Trophy,
   X,
 } from "lucide-react";
-import type { CustomFlow, Exercise, ExerciseGroup, SessionTemplate, TrainingDivision, TrainingPlan } from "../types";
+import type { CustomFlow, Exercise, ExerciseGroup, SessionTemplate, TrainingDivision, TrainingPlan, WorkoutSet } from "../types";
 import type { PageAPI } from "../lib/pageTypes";
 import {
   dayKey,
+  isTimedSet,
   lastNDays,
   pct,
   prettyDate,
   prettyDateKey,
+  setLabel,
+  setSummary,
   totalSets,
   uid,
   volumeOf,
@@ -35,11 +39,22 @@ import {
 import { EXERCISES, EXERCISE_MAP, GROUP_LABEL, TEMPLATES, filterExercises } from "../data/exercises";
 import { WEEKDAYS, planDaysDone, planToday, validWeek } from "../data/plans";
 import { flowToTemplate } from "../data/flows";
+import {
+  MAX_HOLD,
+  MIN_HOLD,
+  clampHold,
+  clockText,
+  durationText,
+  holdSeconds,
+  holdStep,
+  isTimedExercise,
+} from "../data/timed";
 import { SessionBuilder } from "../components/SessionBuilder";
 import { FlowBuilder } from "../components/FlowBuilder";
 import { ActivityLog } from "../components/ActivityLog";
 import { FormDemo } from "../components/FormDemo";
 import { SuccessBurst } from "../components/SuccessBurst";
+import { SafetyDialog, type SafetyRequest } from "../components/SafetyDialog";
 import { Chip, EmptyState, Meter, MiniBars, Modal, Ring, SectionHead, Stepper } from "../components/ui";
 import { useConfirm } from "../lib/confirm";
 
@@ -59,6 +74,9 @@ const DIVISIONS: { id: TrainingDivision; label: string; note: string; icon: type
 /** The two mat sequences in the template library (sunrise flow and wind-down). */
 const YOGA_TEMPLATES = TEMPLATES.filter((t) => t.id.startsWith("yoga-"));
 const YOGA_POSE_COUNT = EXERCISES.filter((e) => e.group === "yoga").length;
+
+/** Countdown for a timed move (hold or steady piece). `endsAt` is null while idle or paused. */
+type HoldTimer = { total: number; left: number; endsAt: number | null };
 
 function playBeep() {
   try {
@@ -105,10 +123,29 @@ export function Training({ state, profile, update, notify }: PageAPI) {
   const [flowEdit, setFlowEdit] = useState<CustomFlow | null>(null);
   const [flowSaved, setFlowSaved] = useState<string | null>(null);
   const [demo, setDemo] = useState<Exercise | null>(null);
+  const [hold, setHold] = useState<HoldTimer | null>(null);
+  const [safety, setSafety] = useState<SafetyRequest | null>(null);
+  const safetyResolver = useRef<((ok: boolean) => void) | null>(null);
+
+  /** Shows the safety warning and resolves true only when the person confirms they want to go ahead. */
+  const askSafety = (request: SafetyRequest) =>
+    new Promise<boolean>((resolve) => {
+      safetyResolver.current?.(false);
+      safetyResolver.current = resolve;
+      setSafety(request);
+    });
+
+  const closeSafety = (ok: boolean) => {
+    safetyResolver.current?.(ok);
+    safetyResolver.current = null;
+    setSafety(null);
+  };
 
   const inSession = active?.exercises.map((e) => e.exerciseId) ?? [];
   const currentExerciseId = selected && EXERCISE_MAP[selected] ? selected : inSession[0] ?? "";
   const currentExercise = EXERCISE_MAP[currentExerciseId];
+  /** Timed moves (planks, holds, yoga poses, machine cardio) count down instead of taking reps. */
+  const isTimed = Boolean(currentExerciseId && isTimedExercise(currentExerciseId));
 
   useEffect(() => {
     if (!active) {
@@ -135,18 +172,46 @@ export function Training({ state, profile, update, notify }: PageAPI) {
   }, [restEnd]);
 
   useEffect(() => {
-    if (!currentExerciseId) return;
+    const endsAt = hold?.endsAt ?? null;
+    if (!endsAt) return;
+    const updateLeft = () => {
+      const left = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+      if (left <= 0) {
+        setHold((h) => (h ? { ...h, left: 0, endsAt: null } : h));
+        playBeep();
+      } else {
+        setHold((h) => (h && h.left !== left ? { ...h, left } : h));
+      }
+    };
+    updateLeft();
+    const id = window.setInterval(updateLeft, 200);
+    return () => window.clearInterval(id);
+  }, [hold?.endsAt]);
+
+  useEffect(() => {
+    if (!currentExerciseId) {
+      setHold(null);
+      return;
+    }
     const last = [...state.workouts]
       .reverse()
       .flatMap((w) => w.exercises)
       .find((e) => e.exerciseId === currentExerciseId && e.sets.length > 0);
-    if (last) {
-      const lastSet = last.sets[last.sets.length - 1];
+    const lastSet = last?.sets[last.sets.length - 1];
+    if (lastSet && !isTimedSet(lastSet)) {
       setWeight(lastSet.weight);
       setReps(lastSet.reps);
-    } else {
+    } else if (!lastSet) {
       setWeight(currentExercise?.equipment === "Bodyweight" || currentExercise?.equipment === "Mat" ? 0 : 20);
       setReps(10);
+    }
+    if (isTimedExercise(currentExerciseId)) {
+      // Pick up where the last hold left off; otherwise start from the suggested time.
+      const suggested = holdSeconds(currentExerciseId);
+      const total = lastSet && isTimedSet(lastSet) ? clampHold(lastSet.seconds ?? suggested) : suggested;
+      setHold({ total, left: total, endsAt: null });
+    } else {
+      setHold(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentExerciseId]);
@@ -167,11 +232,26 @@ export function Training({ state, profile, update, notify }: PageAPI) {
     setRestEnd(Date.now() + seconds * 1000);
   };
 
+  /* ---------- countdown for timed moves ---------- */
+
+  const startHold = () =>
+    setHold((h) => (h && !h.endsAt && h.left > 0 ? { ...h, endsAt: Date.now() + h.left * 1000 } : h));
+
+  const pauseHold = () =>
+    setHold((h) =>
+      h && h.endsAt ? { ...h, left: Math.max(0, Math.ceil((h.endsAt - Date.now()) / 1000)), endsAt: null } : h,
+    );
+
+  const rewindHold = () => setHold((h) => (h ? { ...h, left: h.total, endsAt: null } : h));
+
+  const setHoldTotal = (seconds: number) =>
+    setHold((h) => (h ? { total: clampHold(seconds), left: clampHold(seconds), endsAt: null } : h));
+
   /**
    * Starts a plan day. Without a day index it follows what the split recommends
    * for today: the weekday schedule, or the rotation for older splits without one.
    */
-  const startPlan = (plan: TrainingPlan, dayIndex?: number) => {
+  const startPlan = async (plan: TrainingPlan, dayIndex?: number) => {
     if (plan.days.length === 0) {
       notify("This split has no days yet.", "warn");
       return;
@@ -188,6 +268,14 @@ export function Training({ state, profile, update, notify }: PageAPI) {
       notify("Finish or discard the current session before starting a plan day.", "warn");
       return;
     }
+    const planIds = day.exercises.map((e) => e.exerciseId);
+    const planOk = await askSafety({
+      title: `Before you start ${plan.name} · ${day.label}`,
+      subtitle: `${planIds.length} exercise${planIds.length === 1 ? "" : "s"} in this workout. Check the warnings for each move.`,
+      moves: planIds,
+      confirmLabel: "Start workout",
+    });
+    if (!planOk) return;
     update((s) => ({
       ...s,
       active: {
@@ -201,6 +289,7 @@ export function Training({ state, profile, update, notify }: PageAPI) {
     }));
     setSelected(day.exercises[0]?.exerciseId ?? "");
     setRestEnd(null);
+    setHold(null);
     notify(`“${day.label}” started from ${plan.name}.`);
   };
 
@@ -259,8 +348,18 @@ export function Training({ state, profile, update, notify }: PageAPI) {
     notify("Flow deleted.", "warn");
   };
 
-  const startWithExercise = (exerciseId: string) => {
-    const yoga = EXERCISE_MAP[exerciseId]?.group === "yoga";
+  const startWithExercise = async (exerciseId: string) => {
+    const info = EXERCISE_MAP[exerciseId];
+    const yoga = info?.group === "yoga";
+    const ok = await askSafety({
+      title: `Before you start ${info?.name ?? "this exercise"}`,
+      subtitle: yoga
+        ? "A custom yoga session with this pose. It starts a countdown so you can log the hold."
+        : "A custom session with this move. Add more moves or sets as you go.",
+      moves: [exerciseId],
+      confirmLabel: yoga ? "Start pose" : "Start exercise",
+    });
+    if (!ok) return;
     update((s) => ({
       ...s,
       active: {
@@ -271,14 +370,23 @@ export function Training({ state, profile, update, notify }: PageAPI) {
       },
     }));
     setSelected(exerciseId);
+    setHold(null);
     notify(yoga ? "Yoga session started. Log each pose as you hold it." : "Custom session started. Add sets as you go.");
   };
 
-  const startFlow = (template: SessionTemplate) => {
+  const startFlow = async (template: SessionTemplate) => {
     if (active) {
       notify("Finish or discard the current session before starting a flow.", "warn");
       return;
     }
+    const flowIds = template.exercises.map((e) => e.exerciseId);
+    const flowOk = await askSafety({
+      title: `Before you start ${template.title}`,
+      subtitle: `${flowIds.length} pose${flowIds.length === 1 ? "" : "s"} · about ${template.minutes} minutes. Check the warnings for each pose.`,
+      moves: flowIds,
+      confirmLabel: "Start flow",
+    });
+    if (!flowOk) return;
     update((s) => ({
       ...s,
       active: {
@@ -290,16 +398,25 @@ export function Training({ state, profile, update, notify }: PageAPI) {
     }));
     setSelected(template.exercises[0]?.exerciseId ?? "");
     setRestEnd(null);
+    setHold(null);
     notify(`“${template.title}” started — ${template.exercises.length} poses, about ${template.minutes} minutes.`);
   };
 
   /** Starts a saved custom flow in the same logger the ready-made flows use. */
   const startCustomFlow = (flow: CustomFlow) => startFlow(flowToTemplate(flow));
 
-  const chooseExercise = (value: string) => {
+  const chooseExercise = async (value: string) => {
     if (!active) return;
     if (value.startsWith("lib:")) {
       const id = value.slice(4);
+      const info = EXERCISE_MAP[id];
+      const ok = await askSafety({
+        title: `Before you add ${info?.name ?? "this exercise"}`,
+        subtitle: "It joins this session. Nothing is logged until you log a set or finish a hold.",
+        moves: [id],
+        confirmLabel: "Add to session",
+      });
+      if (!ok) return;
       update((s) => {
         if (!s.active) return s;
         if (s.active.exercises.some((e) => e.exerciseId === id)) return s;
@@ -338,13 +455,42 @@ export function Training({ state, profile, update, notify }: PageAPI) {
     notify(`Set logged — ${w > 0 ? `${w} kg × ` : ""}${r} reps. Rest ${active.rest ?? 90}s.`);
   };
 
+  /** Logs the hold for a timed move — stored as seconds, with no reps or weight. */
+  const logHold = () => {
+    if (!active) {
+      notify("Start a session before logging sets.", "warn");
+      return;
+    }
+    if (!currentExerciseId || !isTimedExercise(currentExerciseId)) {
+      notify("Choose an exercise first.", "warn");
+      return;
+    }
+    const seconds = clampHold(hold?.total ?? holdSeconds(currentExerciseId));
+    const held: WorkoutSet = { reps: 0, weight: 0, seconds };
+    const name = EXERCISE_MAP[currentExerciseId]?.name ?? "Exercise";
+    update((s) => {
+      if (!s.active) return s;
+      const exists = s.active.exercises.some((e) => e.exerciseId === currentExerciseId);
+      const exercises = exists
+        ? s.active.exercises.map((e) =>
+            e.exerciseId === currentExerciseId ? { ...e, sets: [...e.sets, held] } : e,
+          )
+        : [...s.active.exercises, { exerciseId: currentExerciseId, sets: [held] }];
+      return { ...s, active: { ...s.active, exercises } };
+    });
+    setSelected(currentExerciseId);
+    setHold((h) => (h ? { ...h, left: h.total, endsAt: null } : h));
+    startRest(active.rest ?? 90);
+    notify(`Hold logged — ${name} for ${durationText(seconds)}. Rest ${active.rest ?? 90}s.`);
+  };
+
   const removeSet = async (exerciseId: string, index: number) => {
     const exercise = active?.exercises.find((e) => e.exerciseId === exerciseId);
     const set = exercise?.sets[index];
     if (!exercise || !set) return;
     const ok = await askConfirm({
       title: "Delete this set?",
-      body: `${EXERCISE_MAP[exerciseId]?.name ?? "Exercise"} — ${set.weight > 0 ? `${set.weight} kg × ` : ""}${set.reps} reps.`,
+      body: `${EXERCISE_MAP[exerciseId]?.name ?? "Exercise"} — ${setSummary(set)}.`,
       detail: "The rest of the session stays as it is.",
       confirmLabel: "Delete set",
       destructive: true,
@@ -395,6 +541,7 @@ export function Training({ state, profile, update, notify }: PageAPI) {
       return;
     }
     const volume = Math.round(volumeOf(cleaned));
+    const setCount = totalSets(cleaned);
     update((s) => ({
       ...s,
       active: null,
@@ -413,7 +560,13 @@ export function Training({ state, profile, update, notify }: PageAPI) {
     setConfirm(null);
     setRestEnd(null);
     setSelected("");
-    notify(`Session saved — ${totalSets(cleaned)} sets, ${volume.toLocaleString()} kg of work.`);
+    setHold(null);
+    // Holds, stretches and steady cardio carry no weight, so leave the kg out when volume is zero.
+    notify(
+      volume > 0
+        ? `Session saved — ${setCount} set${setCount === 1 ? "" : "s"}, ${volume.toLocaleString()} kg of work.`
+        : `Session saved — ${setCount} set${setCount === 1 ? "" : "s"} of holds and movement.`,
+    );
   };
 
   const discardSession = () => {
@@ -421,6 +574,7 @@ export function Training({ state, profile, update, notify }: PageAPI) {
     setConfirm(null);
     setRestEnd(null);
     setSelected("");
+    setHold(null);
     notify("Session discarded.", "warn");
   };
 
@@ -506,7 +660,7 @@ export function Training({ state, profile, update, notify }: PageAPI) {
                     <div className="set-pills">
                       {ex.sets.map((set, i) => (
                         <button key={i} className="set-pill" onClick={() => void removeSet(ex.exerciseId, i)} title="Delete this set">
-                          {set.weight > 0 ? `${set.weight}×${set.reps}` : `${set.reps} reps`}
+                          {setLabel(set)}
                           <X size={10} />
                         </button>
                       ))}
@@ -558,22 +712,85 @@ export function Training({ state, profile, update, notify }: PageAPI) {
                 </p>
               )}
 
-              <div className="logger-inputs">
-                <div className="logger-input">
-                  <span>Weight</span>
-                  <Stepper label="weight" value={weight} onChange={setWeight} step={2.5} min={0} max={500} suffix="kg" />
-                  <small>{weight === 0 ? "bodyweight" : "add 2.5 kg a side"}</small>
+              {isTimed && hold ? (
+                <div className={`hold-logger ${hold.endsAt ? "is-running" : ""} ${hold.left === 0 ? "is-done" : ""}`}>
+                  <div className="hold-logger__clock">
+                    <Ring
+                      value={hold.left}
+                      max={hold.total}
+                      size={112}
+                      stroke={8}
+                      color={hold.left === 0 ? "var(--ink)" : "var(--orange)"}
+                      label={`${clockText(hold.left)} of ${clockText(hold.total)} remaining`}
+                    >
+                      <strong>{clockText(hold.left)}</strong>
+                      <span>{hold.left === 0 ? "done" : hold.endsAt ? "holding" : hold.left < hold.total ? "paused" : "ready"}</span>
+                    </Ring>
+                    <div className="hold-logger__controls">
+                      {hold.endsAt ? (
+                        <button type="button" className="btn btn--ghost" onClick={pauseHold}>
+                          <Pause size={15} /> Pause
+                        </button>
+                      ) : (
+                        <button type="button" className="btn btn--primary" onClick={startHold} disabled={hold.left === 0}>
+                          <Play size={15} /> {hold.left > 0 && hold.left < hold.total ? "Resume" : "Start"}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn--ghost"
+                        onClick={rewindHold}
+                        disabled={hold.endsAt !== null || hold.left === hold.total}
+                      >
+                        <RotateCcw size={15} /> Reset
+                      </button>
+                    </div>
+                  </div>
+                  <div className="logger-input hold-logger__pick">
+                    <span>Hold time</span>
+                    <Stepper
+                      label="hold time"
+                      value={hold.total}
+                      onChange={setHoldTotal}
+                      step={holdStep(hold.total)}
+                      min={MIN_HOLD}
+                      max={MAX_HOLD}
+                      suffix="sec"
+                    />
+                    <small>
+                      Countdown {clockText(hold.total)} · suggested {durationText(holdSeconds(currentExerciseId))}
+                    </small>
+                  </div>
+                  <p className="hold-logger__hint">
+                    <Timer size={14} aria-hidden="true" />
+                    {hold.left === 0
+                      ? "Time's up. Log the hold, or press Reset to go again."
+                      : "Press Start, hold with good form, and log the hold when the countdown ends."}
+                  </p>
+                  <button className="btn btn--primary btn--block" onClick={logHold}>
+                    <Check size={17} /> Log hold
+                  </button>
                 </div>
-                <div className="logger-input">
-                  <span>Reps</span>
-                  <Stepper label="reps" value={reps} onChange={setReps} step={1} min={1} max={100} suffix="reps" />
-                  <small>aim for clean form</small>
-                </div>
-              </div>
+              ) : (
+                <>
+                  <div className="logger-inputs">
+                    <div className="logger-input">
+                      <span>Weight</span>
+                      <Stepper label="weight" value={weight} onChange={setWeight} step={2.5} min={0} max={500} suffix="kg" />
+                      <small>{weight === 0 ? "bodyweight" : "add 2.5 kg a side"}</small>
+                    </div>
+                    <div className="logger-input">
+                      <span>Reps</span>
+                      <Stepper label="reps" value={reps} onChange={setReps} step={1} min={1} max={100} suffix="reps" />
+                      <small>aim for clean form</small>
+                    </div>
+                  </div>
 
-              <button className="btn btn--primary btn--block" onClick={logSet}>
-                <Check size={17} /> Log set
-              </button>
+                  <button className="btn btn--primary btn--block" onClick={logSet}>
+                    <Check size={17} /> Log set
+                  </button>
+                </>
+              )}
 
               {restEnd ? (
                 <div className="rest-timer">
@@ -993,7 +1210,8 @@ export function Training({ state, profile, update, notify }: PageAPI) {
                       <div className="history-list__body">
                         <strong>{w.title}</strong>
                         <span>
-                          {w.exercises.length} moves · {totalSets(w)} sets · {Math.round(volumeOf(w)).toLocaleString()} kg
+                          {w.exercises.length} moves · {totalSets(w)} sets
+                          {Math.round(volumeOf(w)) > 0 ? ` · ${Math.round(volumeOf(w)).toLocaleString()} kg` : ""}
                         </span>
                       </div>
                       <span className="history-list__pct">{Math.round(pct(totalSets(w), 15))}%</span>
@@ -1088,6 +1306,7 @@ export function Training({ state, profile, update, notify }: PageAPI) {
           onStart={startCustomFlow}
         />
       )}
+      <SafetyDialog request={safety} onCancel={() => closeSafety(false)} onConfirm={() => closeSafety(true)} />
       <SuccessBurst
         show={planSaved !== null}
         title="Split saved"

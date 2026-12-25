@@ -11,9 +11,12 @@ import {
   calorieTarget,
   dayKey,
   healthyWeightRange,
+  isTimedSet,
   lastNDays,
   macros,
   pct,
+  setLabel,
+  setSummary,
   streakOf,
   sumActivity,
   tdee,
@@ -31,6 +34,8 @@ import { ConfirmProvider } from "../src/lib/confirm";
 import { SOCIAL_PROVIDERS, buildAccountSnapshot, isClerkPublishableKey } from "../src/lib/clerk";
 import { BACK_KEYS, BACK_REGIONS, FIGURE_VIEWS, FRONT_KEYS, FRONT_REGIONS, regionsFor } from "../src/data/figure";
 import { FLOW_REST, FLOW_RESTS, MAX_FLOW_POSES, MAX_FLOWS, YOGA_POSES, flowMinutes, flowToTemplate, isFlowPose, moveFlowPose, sanitizeFlowPoses, sanitizeFlows } from "../src/data/flows";
+import { MAX_HOLD, MIN_HOLD, TIMED_SECONDS, clampHold, clockText, durationText, holdSeconds, holdStep, isTimedExercise, timedExerciseIds } from "../src/data/timed";
+import { MOVE_BASICS, SAFETY_OVERRIDES, avoidFor, hasOwnSafety, safetyFor } from "../src/data/safety";
 import { ACTIVITIES, ACTIVITY_KINDS, MAX_PINS, activitiesForDivision, activityDivision, activityKcal, canPinDivision, effectiveMet, orderByPins, sanitizePins, togglePin } from "../src/data/activities";
 import { MOTION, MUSCLE_SPOTS } from "../src/data/motion";
 import { COMMONS_PHOTOS, DB_PHOTOS, EXTRA_PHOTOS, FREE_EXERCISE_DB_BASE, mediaFor } from "../src/data/formMedia";
@@ -380,7 +385,7 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
     return ids.join(",") === "gym,games,yoga,other" && training.includes('className={`division-tab ${isActive ? "is-active" : ""}`}') && training.includes("aria-pressed={isActive}") && training.includes('aria-label="Training divisions"');
   })());
   check("Gym is the default division and keeps the plan panel, library and aside", training.includes('useState<TrainingDivision>("gym")') && training.includes('{division === "gym" && (') && training.includes('className="panel plan-panel"') && training.includes('title={division === "yoga" ? "Yoga poses" : "Exercise library"}') && training.includes("<aside"));
-  check("Yoga gets its own flows and a pose-only library", training.includes('const YOGA_TEMPLATES = TEMPLATES.filter((t) => t.id.startsWith("yoga-"))') && training.includes("const startFlow = (template: SessionTemplate)") && training.includes("Start flow") && training.includes('{division === "yoga" && (') && training.includes('title={division === "yoga" ? "Yoga poses" : "Exercise library"}'));
+  check("Yoga gets its own flows and a pose-only library", training.includes('const YOGA_TEMPLATES = TEMPLATES.filter((t) => t.id.startsWith("yoga-"))') && training.includes("const startFlow = async (template: SessionTemplate) => {") && training.includes("Start flow") && training.includes('{division === "yoga" && (') && training.includes('title={division === "yoga" ? "Yoga poses" : "Exercise library"}'));
   check("The gym library never lists yoga poses as gym moves", training.includes('type GymGroup = "all" | Exclude<ExerciseGroup, "yoga">;') && training.includes('const libraryGroup: "all" | ExerciseGroup = division === "yoga" ? "yoga" : filter;') && training.includes('const libUnit = division === "yoga" ? "poses" : "moves";'));
   check("Games, yoga and other each mount their own activity log", training.includes('{division !== "gym" && (') && training.includes("<ActivityLog") && training.includes("key={division}") && training.includes("division={division}") && /division === "gym" \|\| division === "yoga"\) && \(/.test(training));
   check("Activity log takes a division and filters presets, chips and week totals by it", activityLog.includes("division: ActivityDivision") && activityLog.includes("activitiesForDivision(division)") && activityLog.includes("ACTIVITY_KINDS.filter((k) => seen.includes(k))") && activityLog.includes("activityDivision(a) === division") && activityLog.includes("{kinds.length > 1 && ("));
@@ -524,6 +529,121 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
   check("FlowBuilder is a single-step builder: name, rest, ordered poses with up/down/remove, save and save & start", flowBuilder.includes("export function FlowBuilder(") && flowBuilder.includes('title={editing ? "Edit custom flow" : "Custom flow"}') && flowBuilder.includes("No split and no weekdays") && flowBuilder.includes("Flow name") && flowBuilder.includes("Rest between poses") && flowBuilder.includes("Poses, in order") && flowBuilder.includes("Add a pose…") && flowBuilder.includes("No poses yet — add your first one below.") && flowBuilder.includes("moveFlowPose(list, index, dir)") && flowBuilder.includes("aria-label={`Move ${poseName} up`}") && flowBuilder.includes("aria-label={`Move ${poseName} down`}") && flowBuilder.includes("disabled={i === 0}") && flowBuilder.includes("disabled={i === poses.length - 1}") && flowBuilder.includes("const ok = await confirm({") && flowBuilder.includes("confirmLabel: \"Remove pose\"") && flowBuilder.includes("if (!ok) return;") && flowBuilder.includes('name.trim().length < 2 ? "Give your flow a name." : poses.length === 0 ? "Add at least one pose." : null') && !flowBuilder.includes("Split name") && !flowBuilder.includes("WEEKDAYS") && !flowBuilder.includes("PlanWeek") && !flowBuilder.includes("setSlot") && !flowBuilder.includes("split-card") && flowBuilder.includes("<Check size={16} /> {editing ? \"Save changes\" : \"Save flow\"}") && flowBuilder.includes("<Play size={15} /> Save &amp; start") && flowBuilder.includes("if (andStart) onStart(flow);") && flowBuilder.includes('className="plan-flow flow-builder"') && !flowBuilder.includes("calendar") && !flowBuilder.includes("CalendarDays"));
   check("Training: Custom flow button opens the builder, saved flows show under Your flows, can be started, edited and deleted with confirm", training.includes('title="Yoga flows"') && training.includes("const openFlow = (flow: CustomFlow | null) => {") && training.includes("const [flowOpen, setFlowOpen] = useState(false);") && training.includes("const createFlow = (flow: CustomFlow) => {") && training.includes("const updateFlow = (flow: CustomFlow) => {") && training.includes("const startCustomFlow = (flow: CustomFlow) => startFlow(flowToTemplate(flow));") && training.includes("Your flows") && training.includes('className="flow-card flow-card--custom"') && training.includes('<span className="flow-card__focus">Your flow</span>') && training.includes("aria-label={`Edit ${flow.name}`}") && training.includes("aria-label={`Delete ${flow.name}`}") && training.includes("onClick={() => openFlow(flow)}") && training.includes("onClick={() => startCustomFlow(flow)}") && training.includes("const ok = await askConfirm({") && training.includes("confirmLabel: \"Delete flow\"") && training.includes("notify(\"Flow deleted.\", \"warn\");") && training.includes("Ready-made flows") && training.includes("Want your own sequence?") && training.includes('title="Flow saved"') && training.includes("{flowOpen && (") && (() => { const at = training.indexOf("const removeFlow = async (flow: CustomFlow) => {"); const body = training.slice(at, training.indexOf("\n  };", at)); return at !== -1 && body.includes("await askConfirm({") && body.includes('confirmLabel: "Delete flow"') && body.indexOf("await askConfirm({") < body.indexOf("if (!ok) return;") && body.indexOf("if (!ok) return;") < body.indexOf("s.flows.filter((f) => f.id !== flow.id)"); })() && !training.includes("startEmpty"));
   check("Custom flow styles exist: custom card accent, action group, pose rows and phone footer buttons", trainingCss.includes(".flow-card--custom {") && trainingCss.includes(".yoga-panel .plan-step__label {") && trainingCss.includes(".flow-card__actions {") && trainingCss.includes(".flow-pose-list li {") && trainingCss.includes(".flow-pose-list__num {") && trainingCss.includes(".flow-builder .plan-modal__buttons {") && trainingCss.includes(".flow-pose-list .icon-btn:disabled {"));
+  const safetyDialog = readFileSync("src/components/SafetyDialog.tsx", "utf8");
+  check("Timed moves: every timed id is a real library move, every yoga pose is timed, and time helpers format as expected", (() => {
+    const ids = Object.keys(TIMED_SECONDS);
+    return ids.length >= 30
+      && ids.every((id) => Boolean(EXERCISE_MAP[id]))
+      && EXERCISES.filter((e) => e.group === "yoga").every((e) => isTimedExercise(e.id))
+      && ids.every((id) => TIMED_SECONDS[id] >= MIN_HOLD && TIMED_SECONDS[id] <= MAX_HOLD)
+      && isTimedExercise("plank") && isTimedExercise("walking") && isTimedExercise("bike")
+      && !isTimedExercise("goblet") && !isTimedExercise("burpee") && !isTimedExercise("cat-cow")
+      && holdSeconds("plank") === 30 && holdSeconds("nope") === 30
+      && clockText(0) === "0:00" && clockText(45) === "0:45" && clockText(90) === "1:30" && clockText(600) === "10:00"
+      && durationText(45) === "45 s" && durationText(120) === "2 min" && durationText(90) === "1 min 30 s"
+      && holdStep(45) === 5 && holdStep(60) === 15 && holdStep(120) === 15 && holdStep(300) === 30 && holdStep(3600) === 30
+      && clampHold(1) === MIN_HOLD && clampHold(99999) === MAX_HOLD && clampHold(NaN) === holdSeconds("nope");
+  })());
+  check("Timed sets: holds store seconds with no reps or weight, add no volume, still count as sets and get short labels", (() => {
+    const holdSet = { reps: 0, weight: 0, seconds: 45 };
+    const long = { reps: 0, weight: 0, seconds: 90 };
+    const repsSet = { reps: 10, weight: 40 };
+    const bodyweight = { reps: 12, weight: 0 };
+    const s = { exercises: [{ sets: [holdSet, long, { reps: 0, weight: 0, seconds: 30 }] }, { sets: [repsSet] }] };
+    return isTimedSet(holdSet) && isTimedSet(long) && !isTimedSet(repsSet) && !isTimedSet(bodyweight)
+      && !isTimedSet({ reps: 0, weight: 20, seconds: 45 }) && !isTimedSet({ reps: 10, weight: 0 })
+      && volumeOf(s) === 400 && totalSets(s) === 4
+      && setLabel(holdSet) === "45s" && setLabel(long) === "1:30" && setLabel(repsSet) === "40×10" && setLabel(bodyweight) === "12 reps"
+      && setSummary(holdSet) === "45 s hold" && setSummary(repsSet) === "40 kg × 10 reps" && setSummary(bodyweight) === "12 reps";
+  })());
+  check("Safety data: the basic warning covers warm-up, pain or uneasiness, stop signs and a doctor check", (() => {
+    const basics = MOVE_BASICS.join(" ");
+    return MOVE_BASICS.length >= 3 && /warm up/i.test(basics) && /with control/i.test(basics)
+      && /sharp or joint pain/i.test(basics) && /chest pain/i.test(basics) && /dizz/i.test(basics) && /unusual breathlessness/i.test(basics)
+      && /numbness/i.test(basics) && /rest, and get medical advice/i.test(basics)
+      && /Check with a doctor/i.test(basics) && /pregnant/i.test(basics) && /under 18/i.test(basics) && /over 65/i.test(basics)
+      && /injury or surgery/i.test(basics) && /heart, blood-pressure, joint or bone condition/i.test(basics);
+  })());
+  check("Safety data: every move has a who-should-avoid list, every yoga pose and risky move has its own, fallbacks follow the group and muscles", (() => {
+    const all = EXERCISES.map((e) => ({ id: e.id, avoid: avoidFor(e) }));
+    return all.length === 109 && all.every(({ avoid }) => avoid.length >= 2 && avoid.every((line) => line.startsWith("You ") && line.length > 25))
+      && EXERCISES.filter((e) => e.group === "yoga").every((e) => hasOwnSafety(e.id))
+      && Object.keys(SAFETY_OVERRIDES).length >= 80
+      && Object.keys(SAFETY_OVERRIDES).every((id) => Boolean(EXERCISE_MAP[id]) && SAFETY_OVERRIDES[id].length >= 2)
+      && /Biceps/.test(avoidFor("curl").join(" "))
+      && /strain, sprain or recent surgery/.test(avoidFor("thoracic").join(" ")) && /never force a stretch into pain/.test(avoidFor("ankle-mobility").join(" "))
+      && /heart condition/.test(avoidFor("walking").join(" ")) && /lower-impact/.test(avoidFor("walking").join(" "))
+      && safetyFor("plank").basics === MOVE_BASICS && avoidFor("plank").some((l) => /wrist, shoulder, neck or low-back/.test(l))
+      && avoidFor("handstand-pushup-wall").some((l) => /glaucoma/.test(l)) && avoidFor("handstand-pushup-wall").some((l) => /pregnant/i.test(l))
+      && avoidFor("down-dog").some((l) => /glaucoma/.test(l)) && avoidFor("down-dog").some((l) => /late pregnancy/.test(l))
+      && avoidFor("down-dog").some((l) => /uncontrolled high blood pressure/.test(l)) && avoidFor("bench").some((l) => /spotter or safety arms/.test(l))
+      && avoidFor("yoga-cobra").some((l) => /pregnant/.test(l)) && avoidFor("kettlebell-swing").some((l) => /hip hinge/.test(l)) && timedExerciseIds().length === Object.keys(TIMED_SECONDS).length
+      && avoidFor("swimming").some((l) => /epilepsy/.test(l)) && avoidFor("no-such-move").length === 0;
+  })());
+  check("SafetyDialog shows the basics, the per-move (or per-move grouped) avoid list and a not-medical-advice note; it never uses the form demo", () => {
+    const bodyOf = (start: string) => flowBuilder.slice(flowBuilder.indexOf(start), flowBuilder.indexOf("\n  };", flowBuilder.indexOf(start)));
+    const addBody = bodyOf("const addPose = (id: string) => {");
+    const confirmBody = bodyOf("const confirmAddPose = () => {");
+    return safetyDialog.includes("export interface SafetyRequest {") && safetyDialog.includes('role="alertdialog"') && safetyDialog.includes("aria-modal=\"true\"")
+      && safetyDialog.includes("<ShieldAlert size={20} />") && safetyDialog.includes("Before you move") && safetyDialog.includes("MOVE_BASICS.map(")
+      && safetyDialog.includes("Skip or check with a doctor first if…") && safetyDialog.includes("avoidFor(id)") && safetyDialog.includes("safety-moves")
+      && safetyDialog.includes("This is general guidance, not medical advice") && safetyDialog.includes("doctor or qualified instructor before you start")
+      && safetyDialog.includes("onClick={onCancel} autoFocus") && safetyDialog.includes("onClick={onConfirm}") && safetyDialog.includes("request.confirmLabel")
+      && safetyDialog.includes("if (e.key !== \"Escape\") return;") && safetyDialog.includes("e.stopImmediatePropagation();") && safetyDialog.includes("document.addEventListener(\"keydown\", onKey, true);") && safetyDialog.includes("e.target === e.currentTarget && onCancel()")
+      && safetyDialog.includes("createPortal(") && !safetyDialog.includes("FormDemo") && !safetyDialog.includes("form-demo")
+      && !formDemo.includes("SafetyDialog") && !formDemo.includes("safety-") && !formDemo.includes("MOVE_BASICS") && !formDemo.includes("avoidFor")
+      && addBody.length > 0 && addBody.includes("setSafety({") && addBody.includes("confirmLabel: \"Add pose\"") && !addBody.includes("setPoses(")
+      && confirmBody.length > 0 && confirmBody.includes("setSafety(null)") && confirmBody.includes("setPoses((list) =>") && confirmBody.includes("sanitizeFlowPoses([...list, id])")
+      && flowBuilder.includes("<SafetyDialog request={safety} onCancel={() => setSafety(null)} onConfirm={confirmAddPose} />");
+  });
+  check("Training: a warning comes before starting a move, adding one to a session, starting a flow or starting a plan day; cancelling does nothing", (() => {
+    const bodyOf = (start: string) => training.slice(training.indexOf(start), training.indexOf("\n  };", training.indexOf(start)));
+    const withBody = bodyOf("const startWithExercise = async (exerciseId: string) => {");
+    const planBody = bodyOf("const startPlan = async (plan: TrainingPlan, dayIndex?: number) => {");
+    const flowBody = bodyOf("const startFlow = async (template: SessionTemplate) => {");
+    const chooseBody = bodyOf("const chooseExercise = async (value: string) => {");
+    const warnThen = (body: string, call: string, gate: string) => {
+      const a = body.indexOf(call);
+      const b = body.indexOf(gate);
+      const c = body.indexOf("update((s) =>", b);
+      return a !== -1 && b > a && c > b;
+    };
+    return training.includes("const [safety, setSafety] = useState<SafetyRequest | null>(null);")
+      && training.includes("const askSafety = (request: SafetyRequest) =>") && training.includes("const closeSafety = (ok: boolean) => {")
+      && training.includes("safetyResolver.current?.(ok);") && training.includes("<SafetyDialog request={safety} onCancel={() => closeSafety(false)} onConfirm={() => closeSafety(true)} />")
+      && withBody.includes("const ok = await askSafety({") && withBody.includes("confirmLabel: yoga ? \"Start pose\" : \"Start exercise\"") && warnThen(withBody, "const ok = await askSafety({", "if (!ok) return;")
+      && planBody.includes("const planOk = await askSafety({") && planBody.includes("confirmLabel: \"Start workout\"") && planBody.includes("moves: planIds,") && warnThen(planBody, "const planOk = await askSafety({", "if (!planOk) return;")
+      && flowBody.includes("const flowOk = await askSafety({") && flowBody.includes("confirmLabel: \"Start flow\"") && flowBody.includes("moves: flowIds,") && warnThen(flowBody, "const flowOk = await askSafety({", "if (!flowOk) return;")
+      && chooseBody.includes("const ok = await askSafety({") && chooseBody.includes("confirmLabel: \"Add to session\"") && warnThen(chooseBody, "const ok = await askSafety({", "if (!ok) return;")
+      && training.includes("const startCustomFlow = (flow: CustomFlow) => startFlow(flowToTemplate(flow));")
+      && training.includes("onClick={() => (active ? chooseExercise(`lib:${ex.id}`) : startWithExercise(ex.id))}")
+      && training.includes("onStart={startPlan}") && training.includes("onStart={startCustomFlow}");
+  })());
+  check("Timed logger: rep-less moves get a countdown ring with start, pause, resume, reset, hold-time stepper and Log hold; reps stay untouched", () => {
+    return training.includes("type HoldTimer = { total: number; left: number; endsAt: number | null };")
+      && training.includes("const [hold, setHold] = useState<HoldTimer | null>(null);")
+      && training.includes("const isTimed = Boolean(currentExerciseId && isTimedExercise(currentExerciseId));")
+      && training.includes("const startHold = () =>") && training.includes("const pauseHold = () =>") && training.includes("const rewindHold = () =>") && training.includes("const setHoldTotal = (seconds: number) =>")
+      && training.includes("const left = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));") && training.includes("setHold((h) => (h ? { ...h, left: 0, endsAt: null } : h));")
+      && training.includes("const total = lastSet && isTimedSet(lastSet) ? clampHold(lastSet.seconds ?? suggested) : suggested;")
+      && training.includes("setHold({ total, left: total, endsAt: null });")
+      && training.includes("<Ring") && training.includes("label={`${clockText(hold.left)} of ${clockText(hold.total)} remaining`}") && training.includes("<strong>{clockText(hold.left)}</strong>")
+      && training.includes("hold.left === 0 ? \"done\" : hold.endsAt ? \"holding\" : hold.left < hold.total ? \"paused\" : \"ready\"")
+      && training.includes("<Pause size={15} /> Pause") && training.includes("hold.left > 0 && hold.left < hold.total ? \"Resume\" : \"Start\"") && training.includes("<RotateCcw size={15} /> Reset")
+      && training.includes("label=\"hold time\"") && training.includes("step={holdStep(hold.total)}") && training.includes("min={MIN_HOLD}") && training.includes("max={MAX_HOLD}") && training.includes("suffix=\"sec\"")
+      && training.includes("<Check size={17} /> Log hold") && training.includes("onClick={logHold}") && training.includes("onClick={logSet}")
+      && training.includes("const logHold = () => {") && training.includes("const held: WorkoutSet = { reps: 0, weight: 0, seconds };")
+      && training.includes("notify(`Hold logged — ${name} for ${durationText(seconds)}. Rest ${active.rest ?? 90}s.`);") && training.includes("})();")
+      && training.includes("{isTimed && hold ? (") && training.includes("<Stepper label=\"weight\" value={weight}") && training.includes("<Stepper label=\"reps\" value={reps}")
+      && training.includes("{setLabel(set)}") && training.includes("body: `${EXERCISE_MAP[exerciseId]?.name ?? \"Exercise\"} — ${setSummary(set)}.`,") && !training.includes("${set.weight > 0 ? `${set.weight} kg × ` : \"\"}${set.reps} reps")
+      && training.includes("{active.rest ?? 90}-second rest starts after each logged set.");
+  });
+  check("Timed sessions: finishing without weight leaves kg out of the toast and history; weight sessions keep it", () => {
+    return training.includes("if (isTimedExercise(currentExerciseId)) {") && training.includes("setHold(null);")
+      && training.includes("notify(\n      volume > 0\n        ? `Session saved — ${setCount} set${setCount === 1 ? \"\" : \"s\"}, ${volume.toLocaleString()} kg of work.`\n        : `Session saved — ${setCount} set${setCount === 1 ? \"\" : \"s\"} of holds and movement.`,\n    );")
+      && training.includes("{w.exercises.length} moves · {totalSets(w)} sets\n                          {Math.round(volumeOf(w)) > 0 ? ` · ${Math.round(volumeOf(w)).toLocaleString()} kg` : \"\"}");
+  });
+  check("Timed + safety styles: hold logger card, countdown ring text, warning blocks, grouped moves, sticky actions and phone layout", trainingCss.includes(".hold-logger {") && trainingCss.includes(".hold-logger.is-running {") && trainingCss.includes(".hold-logger.is-done {") && trainingCss.includes(".hold-logger__clock .ring__body strong {") && trainingCss.includes(".hold-logger__controls .btn {") && trainingCss.includes(".hold-logger__hint {") && trainingCss.includes(".modal.safety-modal {") && trainingCss.includes("z-index: 560;") && trainingCss.includes(".safety-modal__card {") && trainingCss.includes("border-top: 5px solid var(--orange);") && trainingCss.includes(".safety-block--basics {") && trainingCss.includes(".safety-block--avoid {") && trainingCss.includes(".safety-list li::before {") && trainingCss.includes(".safety-moves > li > strong {") && trainingCss.includes(".safety-note {") && trainingCss.includes(".safety-modal__actions {") && trainingCss.includes(".safety-modal__actions .btn {"));
   check("Custom session opens the split picker; Custom flow opens the flow builder instead of a blank session", training.includes('import { SessionBuilder } from "../components/SessionBuilder";') && training.includes('onClick={() => (division === "yoga" ? openFlow(null) : setPlanOpen(true))}') && training.includes("<SessionBuilder") && training.includes('import { FlowBuilder } from "../components/FlowBuilder";') && training.includes("<FlowBuilder") && training.includes("onCreate={createFlow}") && training.includes("onUpdate={updateFlow}") && training.includes("onStart={startCustomFlow}") && !training.includes("startEmpty") && training.includes("plans={state.plans}") && training.includes("onCreate={createPlan}") && training.includes("onUpdate={updatePlan}") && training.includes("onStart={startPlan}") && !existsSync("src/components/PlanBuilder.tsx") && !training.includes("PlanBuilder") && !training.includes("nextPlanDay"));
   check("The picker first asks for a split: saved splits, ready-made splits or a custom build", /type Step = "pick" \| "plan"/.test(builderSrc) && builderSrc.includes("Your saved splits") && builderSrc.includes("Ready-made splits") && builderSrc.includes("Build a custom split") && builderSrc.includes("setStep(\"plan\")") && builderSrc.includes("Add a day") && builderSrc.includes("Choose weekdays") && builderSrc.includes('{activePick === "custom" ? "Build split" : "Choose weekdays"} <ArrowRight size={15} />') && builderSrc.includes("<ArrowLeft size={15} /> Back") && builderSrc.indexOf("Your saved splits") < builderSrc.indexOf("Ready-made splits") && builderSrc.indexOf("Ready-made splits") < builderSrc.indexOf("Build a custom split") && builderSrc.includes("validWeek(saved.week, saved.days.length) ?? suggestWeek(saved.days.length)"));
   const weekAt = builderSrc.indexOf('role="group" aria-label="Training week"');
