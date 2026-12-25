@@ -8,6 +8,8 @@ import { Toast } from "./components/ui";
 import { ConfirmProvider } from "./lib/confirm";
 import { clerkPublishableKey } from "./lib/clerk";
 import { CloudBridge } from "./components/CloudBridge";
+import { AdSlot } from "./components/AdSlot";
+import { AD_TABS } from "./lib/ads";
 import { Today } from "./pages/Today";
 import { Nutrition } from "./pages/Nutrition";
 import { Water } from "./pages/Water";
@@ -150,6 +152,8 @@ export default function App() {
           {tab === "training" && <Training {...api} />}
           {tab === "profile" && <ProfilePage {...api} />}
           {tab === "about" && <About {...api} />}
+          {/* One banner below the page content, and only when an Adsterra zone key is configured. */}
+          {AD_TABS.includes(tab) && <AdSlot key={tab} />}
           <footer className="site-foot">
             <span>FORM — train, fuel, repeat. Saved in this browser, backed up under your email when you sign in.</span>
             <span>Estimates only · not medical advice</span>

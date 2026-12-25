@@ -21,6 +21,8 @@ import {
 } from "../lib/calc";
 import { AccountCard } from "../components/AccountCard";
 import { CloudCard } from "../components/CloudCard";
+import { AdPreference } from "../components/AdSlot";
+import { adsConfigured } from "../lib/ads";
 import { DIETS, DIET_KEYS } from "../data/diet";
 import { ageHint, ageOf, todayISO } from "../lib/age";
 
@@ -328,6 +330,8 @@ export function ProfilePage({ state, profile, update, notify }: PageAPI) {
             FORM is a general fitness tool, not medical advice. If you are pregnant, managing a health condition or
             recovering from injury, work with a qualified professional before changing your intake or training.
           </p>
+
+          {adsConfigured() && <AdPreference />}
         </aside>
       </div>
     </div>

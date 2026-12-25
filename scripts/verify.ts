@@ -41,6 +41,7 @@ import { MOTION, MUSCLE_SPOTS } from "../src/data/motion";
 import { COMMONS_PHOTOS, DB_PHOTOS, EXTRA_PHOTOS, FREE_EXERCISE_DB_BASE, mediaFor } from "../src/data/formMedia";
 import { ageHint, ageOf, ageOn, birthDateFromAge, parseBirthDate } from "../src/lib/age";
 import { CONTACTS, EMAIL_CONTACT, INSTAGRAM, MAKER, SOCIAL_CONTACTS, YOUTUBE } from "../src/data/about";
+import { AD_SIZE, AD_TABS, adFrameDoc, isAdZoneKey } from "../src/lib/ads";
 import { About } from "../src/pages/About";
 import type { PageAPI } from "../src/lib/pageTypes";
 
@@ -656,6 +657,37 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
   check("The week strip, week editor and step footer have their own styles", trainingCss.includes(".plan-days {") && trainingCss.includes(".plan-days__head span {") && trainingCss.includes(".plan-add-day {") && trainingCss.includes(".split-card__days b {") && trainingCss.includes(".plan-week {") && trainingCss.includes(".plan-week li.is-today {") && trainingCss.includes(".plan-card__early {") && trainingCss.includes(".plan-step__count {") && trainingCss.includes(".week-edit__row.is-today {") && trainingCss.includes(".week-edit__row.is-rest {") && trainingCss.includes(".plan-week-edit > .plan-modal__foot") && trainingCss.includes("@media (max-width: 520px)") && !trainingCss.includes(".plan-tabs") && !builderSrc.includes("plan-tabs"));
   const readmeFlat = readme.replace(/\s+/g, " ");
   check("README and About describe the merged custom session + split, its weekdays and per-day exercises", readmeFlat.includes("## Custom session + split") && readme.includes("Pick a split") && readme.includes("Plan your week & exercises") && readmeFlat.includes("Every day's exercises are saved separately with the split") && readmeFlat.includes("each day and its exercises") && readme.includes("Rest day today") && readme.includes("Save & start today") && readme.includes("keep rotating") && about.replace(/\s+/g, " ").includes("Custom session + split: pick push / pull / legs, upper / lower, full body + intervals or your own days; every day keeps its own exercises") && about.includes("the card recommends today's session — or a rest day"));
+}
+
+// ---------------------------------------------------------------------------
+// Ads by Adsterra: banner-only, bottom of page, easy to hide
+// ---------------------------------------------------------------------------
+{
+  const adsLib = readFileSync("src/lib/ads.ts", "utf8");
+  const slot = readFileSync("src/components/AdSlot.tsx", "utf8");
+  const app = readFileSync("src/App.tsx", "utf8");
+  const profile = readFileSync("src/pages/Profile.tsx", "utf8");
+  const adsCss = readFileSync("src/styles/ads.css", "utf8");
+  const indexCss = readFileSync("src/index.css", "utf8");
+  const html = readFileSync("index.html", "utf8");
+  const store = readFileSync("src/lib/store.ts", "utf8");
+  const backup = readFileSync("src/lib/backup.ts", "utf8");
+  const readme = readFileSync("README.md", "utf8");
+  const readmeFlat = readme.replace(/\s+/g, " ");
+  const pageSrc = ["Today", "Nutrition", "Water", "Training", "About"].map((n) => readFileSync(`src/pages/${n}.tsx`, "utf8")).join("\n");
+  const zone = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
+  const doc = adFrameDoc(zone, 728, 90);
+
+  check("Ads: 728×90 on desktop, 320×50 on phones, and only Today, Nutrition, Water and Training may show a banner", AD_SIZE.desktop.width === 728 && AD_SIZE.desktop.height === 90 && AD_SIZE.mobile.width === 320 && AD_SIZE.mobile.height === 50 && JSON.stringify(AD_TABS) === JSON.stringify(["today", "nutrition", "water", "training"]));
+  check("Ads: a zone key must look like an Adsterra key — blank, short, long, spaced, quoted or tag-like values count as 'no key'", isAdZoneKey(zone) && isAdZoneKey(` ${zone} `) && isAdZoneKey("A".repeat(16)) && !isAdZoneKey("") && !isAdZoneKey("   ") && !isAdZoneKey("a".repeat(15)) && !isAdZoneKey("a".repeat(65)) && !isAdZoneKey(`${zone} ${zone}`) && !isAdZoneKey(`"${zone}"`) && !isAdZoneKey(`<script>${zone}`) && !isAdZoneKey(`${zone}/x`) && !isAdZoneKey(`${zone}" onload="x`) && !isAdZoneKey(undefined) && !isAdZoneKey(null));
+  check("Ads: the ad document is the standard Adsterra banner tag and nothing else — one invoke.js script for the zone, no pop-under/social-bar/push code", doc.startsWith("<!doctype html>") && doc.includes(`atOptions = {"key":"${zone}","format":"iframe","height":90,"width":728,"params":{}};`) && doc.includes(`<script type="text/javascript" src="https://www.highperformanceformat.com/${zone}/invoke.js"></script>`) && (doc.match(/<script/g) || []).length === 2 && (doc.match(/https?:\/\//g) || []).length === 1);
+  check("Ads: keys come from literal VITE_ADSTERRA_BANNER_DESKTOP / VITE_ADSTERRA_BANNER_MOBILE reads and the app has no ad script in index.html", adsLib.includes("import.meta.env.VITE_ADSTERRA_BANNER_DESKTOP") && adsLib.includes("import.meta.env.VITE_ADSTERRA_BANNER_MOBILE") && adsLib.includes('return isAdZoneKey(raw) ? raw.trim() : "";') && adsLib.includes("return adZone(\"desktop\") !== \"\" || adZone(\"mobile\") !== \"\";") && !/highperformanceformat|profitablecpmrate|adsterra/i.test(html));
+  check("Ads: the banner runs in a sandboxed frame without same-origin or top-navigation, so ad code cannot read saved data or replace the app", (slot.match(/sandbox="[^"]*"/g) || []).length === 1 && slot.includes('sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"') && slot.includes("srcDoc={doc}") && slot.includes('loading="lazy"') && slot.includes('title="Advertisement"') && slot.includes("if (hidden || !doc) return null;"));
+  check("Ads: the slot is clearly labelled 'Ad', has a 'Hide ads' button and Profile has a 'Show ads on this device' switch", slot.includes("<span>Ad</span>") && slot.includes("Hide ads") && slot.includes("setAdsHidden(true)") && slot.includes("Show ads on this device") && slot.includes('aria-label="Advertisement"') && slot.includes('checked={!hidden}'));
+  check("Ads: 'Hide ads' is remembered on the device only (form.ads.v1) and never enters saved state, backup or the sync payload", adsLib.includes('const HIDDEN_KEY = "form.ads.v1";') && adsLib.includes("useSyncExternalStore(subscribeAds, readAdsHidden, () => false)") && !store.includes("form.ads") && !backup.includes("form.ads") && !adsLib.includes("AppState") && !slot.includes("useAppStore"));
+  check("Ads: one slot in App between the page and the footer (keyed per tab); pages never render ads themselves; Profile shows the AdPreference only when zones are configured", app.includes('{AD_TABS.includes(tab) && <AdSlot key={tab} />}') && app.indexOf('<AdSlot key={tab} />') > app.indexOf('{tab === "about" && <About {...api} />}') && app.indexOf('<AdSlot key={tab} />') < app.indexOf('<footer className="site-foot">') && app.includes('import { AdSlot } from "./components/AdSlot";') && app.includes("import { AD_TABS } from \"./lib/ads\";") && !pageSrc.includes("AdSlot") && !profile.includes("<AdSlot") && profile.includes('import { AdPreference } from "../components/AdSlot";') && profile.includes("{adsConfigured() && <AdPreference />}"));
+  check("Ads: quiet styling — centred banner, reserved iframe size, small 'Ad' bar, full-width row on small phones; ads.css loads before responsive.css", adsCss.includes(".ad-slot {") && adsCss.includes(".ad-slot__bar {") && adsCss.includes(".ad-slot__hide {") && adsCss.includes(".ad-slot__frame {") && adsCss.includes(".ad-pref__toggle {") && adsCss.includes("margin-left: calc(50% - 50vw);") && indexCss.indexOf("./styles/ads.css") > indexCss.indexOf("./styles/about.css") && indexCss.indexOf("./styles/ads.css") < indexCss.indexOf("./styles/responsive.css"));
+  check("README explains Adsterra setup: two banner zones, the two VITE_ names, Cloudflare Pages variables, no pop-unders, Hide ads and the device-only choice", readme.includes("## Ads (Adsterra)") && readmeFlat.includes("VITE_ADSTERRA_BANNER_DESKTOP=your_728x90_zone_key") && readmeFlat.includes("VITE_ADSTERRA_BANNER_MOBILE=your_320x50_zone_key") && readmeFlat.includes("no pop-unders, social bar, in-page push, interstitials or smartlinks") && readmeFlat.includes("**Hide ads**") && readmeFlat.includes("Settings → Variables and Secrets"));
 }
 
 // Report

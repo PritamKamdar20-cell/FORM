@@ -80,6 +80,38 @@ blood-pressure, joint or bone condition) and a list of who should skip or check 
 move or pose. When a whole flow or plan day is about to start, the warning lists every move in
 it. Cancelling does nothing. This is general guidance, not medical advice.
 
+## Ads (Adsterra)
+
+FORM can show one small Adsterra banner at the very bottom of the Today, Nutrition, Water and
+Training pages. Nothing else: no pop-unders, social bar, in-page push, interstitials or smartlinks,
+and no ad on Profile, About or onboarding. The banner is labelled "Ad", has a **Hide ads** button
+next to it, and Profile has a "Show ads on this device" switch to bring it back. That choice is
+kept on the device only, never in the saved state or the cloud backup. The ad runs in a sandboxed
+frame that cannot read FORM's data or navigate the page.
+
+To turn ads on:
+
+1. In the Adsterra publisher panel, add the site (your Pages domain) and create two **Banner**
+   zones: a 728×90 one for desktop and a 320×50 one for mobile. Copy each zone's key.
+2. Put the keys in `.env.local` for local development:
+
+   ```
+   VITE_ADSTERRA_BANNER_DESKTOP=your_728x90_zone_key
+   VITE_ADSTERRA_BANNER_MOBILE=your_320x50_zone_key
+   ```
+
+3. In Cloudflare Pages → your project → Settings → Variables and Secrets, add the same two
+   names for both Production and Preview as plain text variables (a zone key is public — it is
+   sent to every browser — so it is not a secret), then redeploy so the build picks them up.
+
+Leave a key out and that size simply shows no ad (no empty box). With neither key set the app
+behaves exactly as before and the "Ads" card is not shown on Profile.
+
+If you expect visitors from the EU or UK, ad networks need consent before tracking, so check
+Adsterra's consent (CMP/GDPR) requirements in your publisher account before sharing there.
+Adsterra fills banners from its own advertisers; if a creative is inappropriate, report it in
+the Adsterra panel.
+
 ## Run locally
 
 ```sh
