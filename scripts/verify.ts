@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { join } from "node:path";
-import type { ActivityDivision, AppState, MuscleKey, Profile } from "../src/types";
+import type { ActivityDivision, AppState, MuscleKey, Profile, TrainingPlan, WorkoutSession } from "../src/types";
 import {
   GOALS,
   bmi,
@@ -23,7 +23,7 @@ import {
 } from "../src/lib/calc";
 import { FOODS } from "../src/data/foods";
 import { EXERCISES, EXERCISE_MAP, TEMPLATES, TEMPLATE_MAP, filterExercises } from "../src/data/exercises";
-import { SPLITS } from "../src/data/plans";
+import { SPLITS, WEEKDAYS, planFromSplit, planToday, suggestWeek, validWeek } from "../src/data/plans";
 import { emptyState, normalizeState, sanitizeAccount } from "../src/lib/store";
 import { ActivityLog } from "../src/components/ActivityLog";
 import { AccountCard } from "../src/components/AccountCard";
@@ -306,7 +306,7 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
   check("About page links every channel to the right place", html.includes(`href="${INSTAGRAM.href}"`) && html.includes(`href="${YOUTUBE.href}"`) && html.includes(`href="${EMAIL_CONTACT.href}"`) && (html.match(new RegExp(`href="${EMAIL_CONTACT.href.replace(/[.]/g, "\\.")}"`, "g")) ?? []).length >= 3);
   check("Social links open in a new tab without handing over the opener", [INSTAGRAM, YOUTUBE].every((c) => new RegExp(`<a[^>]*class="about-link about-link--${c.id}"[^>]*target="_blank"[^>]*rel="noopener noreferrer"`).test(html)));
   check("About page lets visitors copy the email address", about.includes("navigator.clipboard.writeText(EMAIL_CONTACT.handle)") && html.includes("Copy address") && html.includes("Write to me"));
-  check("About page describes FORM using the real library numbers", html.includes(`${EXERCISES.length} exercises`) && html.includes(`${FOODS.length} everyday foods`) && html.includes("Plan templates for push / pull / legs, upper / lower or full body") && !html.includes("ready-made sessions"));
+  check("About page describes FORM using the real library numbers", html.includes(`${EXERCISES.length} exercises`) && html.includes(`${FOODS.length} everyday foods`) && html.includes("Custom session + split: pick push / pull / legs, upper / lower, full body + intervals or your own days") && !html.includes("ready-made sessions"));
   check("About page draws its own Instagram and YouTube glyphs", glyphs.includes('kind === "instagram"') && glyphs.includes('kind === "youtube"') && glyphs.includes("<rect") && glyphs.includes("<path"));
   check("About is a routed tab in both navigations", /export type Tab = [^;]*"about"/.test(types) && app.includes('{ id: "about", label: "About", short: "About", icon: Info }') && app.includes('["today", "nutrition", "water", "training", "profile", "about"]') && app.includes('{tab === "about" && <About {...api} />}') && /\.mobile-nav \{[^}]*grid-template-columns: repeat\(5, 1fr\)/.test(responsive) && responsive.includes(".topnav {\n    display: none;"));
   check("About page styles are loaded and respect reduced motion", indexCss.includes('@import "./styles/about.css";') && aboutCss.includes(".about-maker") && /@media \(prefers-reduced-motion: reduce\)/.test(aboutCss) && aboutCss.includes(".about-mail__address"));
@@ -344,7 +344,7 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
   check("Vite config is a plain static React app with no API middleware", vite.includes("plugins: [react()]") && !vite.includes("/api/") && !vite.includes("GEMINI") && !vite.includes("PLUNK") && !vite.includes("coachApi"));
   check("Package has no worker or preview-LLM scripts and no wrangler", Object.keys(pkg.scripts).join(",") === "dev,build,lint,preview,verify" && !("wrangler" in pkg.devDependencies) && pkg.scripts.verify === "bun scripts/verify.ts");
   check("Bundle sources contain no AI key shapes", ["src/App.tsx", "src/lib/store.ts", "vite.config.ts", "scripts/verify.ts"].every((f) => !/AIza[0-9A-Za-z_-]{20,}|sk_[A-Za-z0-9]{20,}|re_[A-Za-z0-9]{20,}/.test(readFileSync(f, "utf8").replace(/AIza\[0-9A-Za-z_-\]\{20,\}/g, ""))));
-  check("About still describes FORM with real library numbers and the maker's channels", about.includes("${EXERCISES.length} exercises") && about.includes("${FOODS.length} everyday foods") && about.includes("Plan templates for push / pull / legs, upper / lower or full body") && !about.includes("ready-made sessions") && about.includes("LockKeyhole"));
+  check("About still describes FORM with real library numbers and the maker's channels", about.includes("${EXERCISES.length} exercises") && about.includes("${FOODS.length} everyday foods") && about.includes("Custom session + split: pick push / pull / legs, upper / lower, full body + intervals or your own days") && !about.includes("ready-made sessions") && about.includes("LockKeyhole"));
   const water = readFileSync("src/pages/Water.tsx", "utf8");
   const css = (f: string) => readFileSync(`src/styles/${f}.css`, "utf8");
   check("Today and Training no longer suggest a ready-made session", !today.includes("session-tease") && !today.includes("Today's training") && !today.includes("Start today's session") && !today.includes("startSession") && !today.includes("Start session") && !training.includes("train-banner") && !training.includes("Start session") && !training.includes("startTemplate") && !training.includes("Today's suggestion") && !training.includes("today's suggestion"));
@@ -453,6 +453,46 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
   check("Profile has no reset-all-data option or confirm modal", !/Reset all data|Reset everything|resetAll|resetOpen|danger-card|emptyState/.test(profileSrc) && !profileCss.includes("danger-card") && profileCss.includes(".profile-disclaimer") && profileSrc.includes("Revert"));
   check("Profile has no formula card explaining how targets are set", !/How targets are set|formula-card|Under the hood|27% of calories/.test(profileSrc) && !/How targets are set|formula-card|Under the hood/.test(profileCss) && !readFileSync("src/styles/responsive.css", "utf8").includes("formula-card") && profileSrc.includes('className="preview-card"') && profileSrc.includes("Daily calorie target"));
   check("README drops steps, Winter Arc and the old sign-in and documents the Clerk setup", !/steps from the distance|Winter Arc season|Winter Arc card|step length and a reset|seven-day intake, Winter Arc|and a reset button|resetting Profile|VITE_GOOGLE_CLIENT_ID|VITE_APPLE_SERVICE_ID/i.test(readme) && readme.includes("VITE_CLERK_PUBLISHABLE_KEY") && readme.includes("dashboard.clerk.com") && readme.includes("Social Connections") && readme.includes("pk_test_") && readme.includes("Secret Key") && /never put/i.test(readme) && /four divisions|Gym \/ calisthenics/i.test(readme) && readme.includes("mirrors a snapshot") && readme.includes("session's status and expiry") && readme.includes("Clerk user id"));
+}
+
+// Custom session + split (one flow: split → weekdays → saved card with today's recommendation)
+{
+  const builderSrc = readFileSync("src/components/SessionBuilder.tsx", "utf8");
+  const training = readFileSync("src/pages/Training.tsx", "utf8");
+  const readme = readFileSync("README.md", "utf8");
+  const about = readFileSync("src/pages/About.tsx", "utf8");
+  const trainingCss = readFileSync("src/styles/training.css", "utf8");
+  check("Ready-made splits all carry a full Mon–Sun week", WEEKDAYS.join(",") === "Mon,Tue,Wed,Thu,Fri,Sat,Sun" && SPLITS.every((sp) => validWeek(sp.week, sp.days.length) !== null) && SPLITS.find((sp) => sp.key === "ppl")?.week.join(",") === "0,1,2,,0,1," && SPLITS.find((sp) => sp.key === "upperlower")?.week.join(",") === "0,1,,0,1,," && SPLITS.find((sp) => sp.key === "fullbody")?.week.join(",") === "0,,1,,0,,");
+  check("A suggested week spreads the days out and rests the remaining weekdays", JSON.stringify(suggestWeek(3)) === JSON.stringify([0, null, 1, null, 2, null, null]) && JSON.stringify(suggestWeek(2)) === JSON.stringify([0, null, null, 1, null, null, null]) && JSON.stringify(suggestWeek(7)) === JSON.stringify([0, 1, 2, 3, 4, 5, 6]) && suggestWeek(0).every((slot) => slot === null) && suggestWeek(99).length === 7);
+  check("Saved weeks must be seven slots pointing at real days", validWeek([0, null, 1, null, 0, null, null], 2) !== null && validWeek([0, null, 1, null, 0, null], 2) === null && validWeek([0, null, 2, null, 0, null, null], 2) === null && validWeek([0, null, -1, null, 0, null, null], 2) === null && validWeek([0, null, 1.5, null, 0, null, null], 2) === null && validWeek("week", 2) === null && validWeek([null, null, null, null, null, null, null], 0) === null);
+  const ppl = planFromSplit("ppl");
+  const pplDays = ppl?.days ?? [];
+  const mon = new Date(2026, 11, 21); // Monday
+  const tue = new Date(2026, 11, 22); // Tuesday
+  const thu = new Date(2026, 11, 24); // Thursday
+  const sun = new Date(2026, 11, 27); // Sunday
+  check("A ready-made split is saved with its days and recommended week", Boolean(ppl) && ppl?.week?.join(",") === "0,1,2,,0,1," && pplDays.length === 3 && pplDays[0].exercises.length > 0 && mon.getDay() === 1 && thu.getDay() === 4 && sun.getDay() === 0);
+  const monChoice = ppl ? planToday(ppl, [], mon) : null;
+  const tueChoice = ppl ? planToday(ppl, [], tue) : null;
+  const thuChoice = ppl ? planToday(ppl, [], thu) : null;
+  const sunChoice = ppl ? planToday(ppl, [], sun) : null;
+  check("A weekly split recommends today's session by weekday and a rest day on empty slots", monChoice?.scheduled === true && monChoice.index === 0 && monChoice.weekday === 0 && tueChoice?.index === 1 && thuChoice?.scheduled === true && thuChoice.index === null && thuChoice.nextIndex === 0 && thuChoice.weekday === 3 && sunChoice?.index === null && sunChoice.nextIndex === 0);
+  check("Today's recommendation does not move when a session is logged mid-week", Boolean(ppl) && ppl ? (() => {
+    const logged = [{ id: "w1", date: "2026-12-21", title: "Push", startedAt: 1, rest: 90, planId: ppl.id, planDayId: ppl.days[0].id, exercises: [] }] as unknown as WorkoutSession[];
+    return planToday(ppl, logged, mon)?.index === 0 && planToday(ppl, logged, tue)?.index === 1;
+  })() : false);
+  const older: TrainingPlan = { id: "plan_old", name: "Old split", split: null, days: pplDays, createdAt: 1 };
+  const olderDone = [{ id: "w1", date: "2026-12-21", title: "Push", startedAt: 1, rest: 90, planId: "plan_old", planDayId: pplDays[0]?.id ?? "", exercises: [] }] as unknown as WorkoutSession[];
+  check("Splits saved before weeks existed keep rotating through their days", planToday(older, [], thu)?.scheduled === false && planToday(older, [], thu)?.index === 0 && planToday(older, [], thu)?.nextIndex === 0 && planToday(older, olderDone, thu)?.index === 1 && planToday(older, olderDone, thu)?.index !== planToday(older, [], thu)?.index);
+  check("A week pointing at a missing day falls back to rotation instead of guessing", planToday({ ...older, week: [0, null, 9, null, null, null, null] }, [], thu)?.scheduled === false && planToday({ ...older, week: [0, 0] }, [], thu)?.index === 0 && planToday({ ...older, days: [] }, [], thu) === null);
+  check("Custom session opens the split picker instead of a blank session", training.includes('import { SessionBuilder } from "../components/SessionBuilder";') && training.includes('onClick={() => (division === "yoga" ? startEmpty() : setPlanOpen(true))}') && training.includes("<SessionBuilder") && training.includes("plans={state.plans}") && training.includes("onCreate={createPlan}") && training.includes("onUpdate={updatePlan}") && training.includes("onStart={startPlan}") && !existsSync("src/components/PlanBuilder.tsx") && !training.includes("PlanBuilder") && !training.includes("nextPlanDay"));
+  check("The picker first asks for a split: saved splits, ready-made splits or a custom build", /type Step = "pick" \| "days" \| "week"/.test(builderSrc) && builderSrc.includes("Your saved splits") && builderSrc.includes("Ready-made splits") && builderSrc.includes("Build a custom split") && builderSrc.includes('setStep("days")') && builderSrc.includes("Add a day") && builderSrc.includes("Choose weekdays <ArrowRight") && builderSrc.includes("<ArrowLeft size={15} /> Back") && builderSrc.indexOf("Your saved splits") < builderSrc.indexOf("Ready-made splits") && builderSrc.indexOf("Ready-made splits") < builderSrc.indexOf("Build a custom split") && builderSrc.includes("validWeek(saved.week, saved.days.length) ?? suggestWeek(saved.days.length)"));
+  const weekAt = builderSrc.indexOf('role="group" aria-label="Training week"');
+  check("The week step lists all seven weekdays with a Rest option, a suggestion and today's result", weekAt > 0 && builderSrc.indexOf("WEEKDAYS.map((label, i)") > weekAt && builderSrc.indexOf('<option value="">Rest</option>') > weekAt && builderSrc.indexOf("Suggest a week") > weekAt && builderSrc.includes("Today (${WEEKDAYS[todayIdx]}) is a rest day. Next session:") && builderSrc.includes("`Today (${WEEKDAYS[todayIdx]}) trains ${days[todaySlot]?.label ?? \"your first day\"}.") && builderSrc.includes("aria-label={`${label} session`}") && /const save = \(andStart: boolean\)/.test(builderSrc) && builderSrc.includes("week: validWeek(week, days.length) ?? [...week]") && builderSrc.includes("if (editId) onUpdate(plan);") && builderSrc.includes("onStart(plan, startIndex)") && builderSrc.includes("Save &amp; start today") && builderSrc.includes('{editId ? "Save changes" : "Save split"}') && builderSrc.includes("trainingCount === 0") && builderSrc.includes('"Give at least one weekday a workout."'));
+  check("Each saved split is stored as a card with its week, today's session and rest days", training.includes('title="Custom session + split"') && training.includes("No split saved yet.") && training.includes('className="plan-week"') && training.includes('slot === null ? "is-rest" : ""') && training.includes('todayChoice?.weekday === i ? "is-today" : ""') && training.includes("Rest day today") && !training.includes("nextPlanDay") && training.includes("const index = dayIndex ?? todayChoice?.index ?? null;") && training.includes("{scheduled ? `Start today · ${todayLabel}` : `Start ${todayLabel}`}") && training.includes("Start {earlyLabel} early") && training.includes("todayChoice?.nextIndex ?? null") && training.includes("{plan.split ? \"Ready-made split\" : \"Custom split\"} · {week ? \"weekly\" : \"rotating\"}") && training.includes("schedules stay on this device") && training.includes("<Moon size={15} /> Rest day today"));
+  check("Starting a split on a rest day warns instead of starting a workout", training.includes('notify("Rest day today — recover, or start the next workout early.", "warn");') && training.includes('const todayChoice = planToday(plan, state.workouts);') && training.includes('notify("Finish or discard the current session before starting a plan day.", "warn");'));
+  check("The week strip, week editor and step footer have their own styles", trainingCss.includes(".plan-week {") && trainingCss.includes(".plan-week li.is-today {") && trainingCss.includes(".plan-card__early {") && trainingCss.includes(".plan-step__count {") && trainingCss.includes(".week-edit__row.is-today {") && trainingCss.includes(".week-edit__row.is-rest {") && trainingCss.includes(".plan-week-edit > .plan-modal__foot") && trainingCss.includes("@media (max-width: 520px)") && !trainingCss.includes(".plan-tabs") && !builderSrc.includes("plan-tabs"));
+  check("README and About describe the merged custom session + split and its weekday schedule", readme.includes("## Custom session + split") && readme.includes("Pick a split") && readme.includes("Rest day today") && readme.includes("Save & start today") && readme.includes("keep rotating") && about.replace(/\s+/g, " ").includes("Custom session + split: pick push / pull / legs, upper / lower, full body + intervals or your own days") && about.includes("the card recommends today's session — or a rest day"));
 }
 
 // Report

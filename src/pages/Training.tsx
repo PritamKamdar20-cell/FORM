@@ -7,6 +7,7 @@ import {
   Dumbbell,
   Flame,
   Flower2,
+  Moon,
   Play,
   Plus,
   RotateCcw,
@@ -31,8 +32,8 @@ import {
   weekdayShort,
 } from "../lib/calc";
 import { EXERCISES, EXERCISE_MAP, GROUP_LABEL, TEMPLATES, filterExercises } from "../data/exercises";
-import { SPLITS, nextPlanDay, planDaysDone } from "../data/plans";
-import { PlanBuilder } from "../components/PlanBuilder";
+import { WEEKDAYS, planDaysDone, planToday, validWeek } from "../data/plans";
+import { SessionBuilder } from "../components/SessionBuilder";
 import { ActivityLog } from "../components/ActivityLog";
 import { FormDemo } from "../components/FormDemo";
 import { SuccessBurst } from "../components/SuccessBurst";
@@ -160,12 +161,23 @@ export function Training({ state, profile, update, notify }: PageAPI) {
     setRestEnd(Date.now() + seconds * 1000);
   };
 
-  const startPlan = (plan: TrainingPlan) => {
-    const next = nextPlanDay(plan, state.workouts);
-    if (!next) {
-      notify("This plan has no days yet.", "warn");
+  /**
+   * Starts a plan day. Without a day index it follows what the split recommends
+   * for today: the weekday schedule, or the rotation for older splits without one.
+   */
+  const startPlan = (plan: TrainingPlan, dayIndex?: number) => {
+    if (plan.days.length === 0) {
+      notify("This split has no days yet.", "warn");
       return;
     }
+    const todayChoice = planToday(plan, state.workouts);
+    const index = dayIndex ?? todayChoice?.index ?? null;
+    if (index === null) {
+      notify("Rest day today — recover, or start the next workout early.", "warn");
+      return;
+    }
+    const day = plan.days[index];
+    if (!day) return;
     if (active) {
       notify("Finish or discard the current session before starting a plan day.", "warn");
       return;
@@ -173,23 +185,28 @@ export function Training({ state, profile, update, notify }: PageAPI) {
     update((s) => ({
       ...s,
       active: {
-        title: `${plan.name} · ${next.day.label}`,
+        title: `${plan.name} · ${day.label}`,
         startedAt: Date.now(),
         rest: 90,
         planId: plan.id,
-        planDayId: next.day.id,
-        exercises: next.day.exercises.map((e) => ({ exerciseId: e.exerciseId, sets: [] })),
+        planDayId: day.id,
+        exercises: day.exercises.map((e) => ({ exerciseId: e.exerciseId, sets: [] })),
       },
     }));
-    setSelected(next.day.exercises[0]?.exerciseId ?? "");
+    setSelected(day.exercises[0]?.exerciseId ?? "");
     setRestEnd(null);
-    notify(`“${next.day.label}” started from ${plan.name}.`);
+    notify(`“${day.label}” started from ${plan.name}.`);
   };
 
   const createPlan = (plan: TrainingPlan) => {
-    update((s) => ({ ...s, plans: [plan, ...s.plans] }));
+    update((s) => ({ ...s, plans: [plan, ...s.plans.filter((p) => p.id !== plan.id)] }));
     setPlanSaved(plan.name);
-    notify(`“${plan.name}” saved. Start it whenever you are ready.`);
+    notify(`“${plan.name}” saved.`);
+  };
+
+  const updatePlan = (plan: TrainingPlan) => {
+    update((s) => ({ ...s, plans: s.plans.map((p) => (p.id === plan.id ? plan : p)) }));
+    notify(`“${plan.name}” updated.`);
   };
 
   const removePlan = async (plan: TrainingPlan) => {
@@ -197,12 +214,12 @@ export function Training({ state, profile, update, notify }: PageAPI) {
       title: `Delete “${plan.name}”?`,
       body: `${plan.days.length} day${plan.days.length === 1 ? "" : "s"} of planned work will be removed.`,
       detail: "Sessions you already logged stay in your history.",
-      confirmLabel: "Delete plan",
+      confirmLabel: "Delete split",
       destructive: true,
     });
     if (!ok) return;
     update((s) => ({ ...s, plans: s.plans.filter((p) => p.id !== plan.id) }));
-    notify("Plan deleted.", "warn");
+    notify("Split deleted.", "warn");
   };
 
   const startWithExercise = (exerciseId: string) => {
@@ -425,7 +442,10 @@ export function Training({ state, profile, update, notify }: PageAPI) {
             <span><strong>{todaySets}</strong> sets today</span>
           </div>
           {!sessionStarted && (division === "gym" || division === "yoga") && (
-            <button className="btn btn--ink" onClick={startEmpty}>
+            <button
+              className="btn btn--ink"
+              onClick={() => (division === "yoga" ? startEmpty() : setPlanOpen(true))}
+            >
               {division === "yoga" ? <Flower2 size={16} /> : <Dumbbell size={16} />}{" "}
               {division === "yoga" ? "Custom flow" : "Custom session"}
             </button>
@@ -626,34 +646,41 @@ export function Training({ state, profile, update, notify }: PageAPI) {
       {division === "gym" && (
         <section className="panel plan-panel">
           <SectionHead
-            title="Your plans"
-            hint="A split or your own days. Each finished session moves the plan to its next day."
+            title="Custom session + split"
+            hint="Pick a split, set which weekdays you train and rest, and your card says what to do today."
           />
           {state.plans.length === 0 ? (
             <div className="plan-empty">
               <div>
-                <strong>No plan yet.</strong>
+                <strong>No split saved yet.</strong>
                 <p>
-                  Start with push/pull/legs, upper/lower or full body — or build your own days from the exercise
-                  library.
+                  Open a custom session, pick push/pull/legs, upper/lower or full body — or build your own days — then
+                  choose the weekdays you train and rest.
                 </p>
               </div>
               <button className="btn btn--primary" onClick={() => setPlanOpen(true)}>
-                <Plus size={16} /> Create a plan
+                <Plus size={16} /> Custom session
               </button>
             </div>
           ) : (
             <>
               <div className="plan-grid">
                 {state.plans.map((plan) => {
-                  const next = nextPlanDay(plan, state.workouts);
+                  const todayChoice = planToday(plan, state.workouts);
+                  const week = validWeek(plan.week, plan.days.length);
+                  const scheduled = Boolean(todayChoice?.scheduled);
+                  const index = todayChoice?.index ?? null;
+                  const todayLabel = index === null ? null : (plan.days[index]?.label ?? "Workout");
+                  const earlyIndex = index === null ? (todayChoice?.nextIndex ?? null) : null;
+                  const earlyLabel = earlyIndex === null ? null : (plan.days[earlyIndex]?.label ?? "workout");
                   const done = planDaysDone(plan, state.workouts);
-                  const splitName = plan.split ? (SPLITS.find((s) => s.key === plan.split)?.name ?? "Split") : "Custom";
                   return (
                     <article className="plan-card" key={plan.id}>
                       <div className="plan-card__top">
                         <div>
-                          <span className="plan-card__badge">{splitName}</span>
+                          <span className="plan-card__badge">
+                            {plan.split ? "Ready-made split" : "Custom split"} · {week ? "weekly" : "rotating"}
+                          </span>
                           <h3>{plan.name}</h3>
                         </div>
                         <button
@@ -665,34 +692,71 @@ export function Training({ state, profile, update, notify }: PageAPI) {
                           <Trash2 size={15} />
                         </button>
                       </div>
-                      <div className="plan-card__days">
-                        {plan.days.map((day, i) => (
-                          <span key={day.id} className={next?.index === i ? "is-next" : ""}>
-                            {day.label}
-                            <em>{day.exercises.length}</em>
-                          </span>
-                        ))}
-                      </div>
+                      {week ? (
+                        <ol className="plan-week" aria-label={`${plan.name} week`}>
+                          {week.map((slot, i) => (
+                            <li
+                              key={WEEKDAYS[i]}
+                              className={`${slot === null ? "is-rest" : ""} ${
+                                scheduled && todayChoice?.weekday === i ? "is-today" : ""
+                              }`}
+                            >
+                              <span>{WEEKDAYS[i]}</span>
+                              <strong>{slot === null ? "Rest" : (plan.days[slot]?.label ?? "—")}</strong>
+                            </li>
+                          ))}
+                        </ol>
+                      ) : (
+                        <div className="plan-card__days">
+                          {plan.days.map((day, i) => (
+                            <span key={day.id} className={!scheduled && index === i ? "is-next" : ""}>
+                              {day.label}
+                              <em>{day.exercises.length}</em>
+                            </span>
+                          ))}
+                        </div>
+                      )}
                       <p className="plan-card__meta">
                         {done === 0 ? "Not started" : `${done} session${done === 1 ? "" : "s"} done`}
-                        {next ? ` · next: ${next.day.label}` : ""}
+                        {todayLabel
+                          ? scheduled
+                            ? ` · today: ${todayLabel}`
+                            : ` · next: ${todayLabel}`
+                          : todayChoice
+                            ? " · rest day today"
+                            : ""}
                       </p>
-                      <button
-                        className="btn btn--ink btn--block"
-                        onClick={() => startPlan(plan)}
-                        disabled={Boolean(active) || !next}
-                      >
-                        <Play size={15} /> Start {next?.day.label ?? "plan"}
-                      </button>
+                      {todayLabel ? (
+                        <button
+                          className="btn btn--ink btn--block"
+                          onClick={() => startPlan(plan)}
+                          disabled={Boolean(active)}
+                        >
+                          <Play size={15} /> {scheduled ? `Start today · ${todayLabel}` : `Start ${todayLabel}`}
+                        </button>
+                      ) : (
+                        <button className="btn btn--ink btn--block" disabled>
+                          <Moon size={15} /> Rest day today
+                        </button>
+                      )}
+                      {earlyIndex !== null && earlyLabel && (
+                        <button
+                          className="btn btn--ghost btn--block plan-card__early"
+                          onClick={() => startPlan(plan, earlyIndex)}
+                          disabled={Boolean(active)}
+                        >
+                          Start {earlyLabel} early
+                        </button>
+                      )}
                     </article>
                   );
                 })}
               </div>
               <div className="plan-panel__actions">
                 <button className="btn btn--ghost" onClick={() => setPlanOpen(true)}>
-                  <Plus size={15} /> New plan
+                  <Plus size={15} /> Custom session
                 </button>
-                <span>{state.plans.length} saved · split changes apply to new plans only</span>
+                <span>{state.plans.length} saved · schedules stay on this device</span>
               </div>
             </>
           )}
@@ -896,11 +960,18 @@ export function Training({ state, profile, update, notify }: PageAPI) {
         {demo && <FormDemo exercise={demo} />}
       </Modal>
 
-      <PlanBuilder open={planOpen} onClose={() => setPlanOpen(false)} onCreate={createPlan} />
+      <SessionBuilder
+        open={planOpen}
+        onClose={() => setPlanOpen(false)}
+        plans={state.plans}
+        onCreate={createPlan}
+        onUpdate={updatePlan}
+        onStart={startPlan}
+      />
       <SuccessBurst
         show={planSaved !== null}
-        title="Plan saved"
-        note={planSaved ? `${planSaved} is ready in Your plans.` : undefined}
+        title="Split saved"
+        note={planSaved ? `${planSaved} is ready in Custom session + split.` : undefined}
         onDone={() => setPlanSaved(null)}
       />
     </div>

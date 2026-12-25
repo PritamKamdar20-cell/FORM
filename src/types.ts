@@ -89,6 +89,12 @@ export interface PlanDay {
   exercises: PlanExercise[];
 }
 
+/**
+ * A Mon–Sun week for a plan. Each slot is the index of the day to train that
+ * weekday (Monday first), or null for a rest day.
+ */
+export type PlanWeek = (number | null)[];
+
 /** A user-owned training plan: a split template they can start, or one built by hand. */
 export interface TrainingPlan {
   id: string;
@@ -96,6 +102,8 @@ export interface TrainingPlan {
   split: SplitKey | null;
   days: PlanDay[];
   createdAt: number;
+  /** When set (7 slots, Monday first) the plan follows the calendar week instead of rotating. */
+  week?: PlanWeek;
 }
 
 export interface SplitTemplate {
@@ -104,6 +112,8 @@ export interface SplitTemplate {
   blurb: string;
   cadence: string;
   days: { label: string; templateId: string }[];
+  /** Recommended Mon–Sun week (index into `days`, or null to rest). */
+  week: PlanWeek;
 }
 
 export type ActivityKind = "field" | "racket" | "outdoor" | "water" | "wheels" | "winter" | "fitness";
