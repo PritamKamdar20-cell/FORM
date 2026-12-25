@@ -3,9 +3,10 @@
  * address in a GitHub repository, so signing in on a new device brings the
  * profile and logs back.
  *
- * It runs as a Cloudflare Pages Function: `functions/api/[[path]].ts` passes
- * every `/api/*` request to `handle()` below, while Pages serves the rest of
- * the site from `dist/`.
+ * It runs as a Cloudflare Worker with static assets (see `wrangler.jsonc`): the
+ * default export at the bottom of this file is the Worker entry, and
+ * `assets.run_worker_first` sends `/api/*` to it first. Every other request is
+ * served straight from `dist/` by Cloudflare, without running this code.
  *
  * - Identity comes from the Clerk session token the browser sends as
  *   `Authorization: Bearer <token>`. The API verifies it against the
@@ -20,9 +21,9 @@
  *   running the same code as a plain Worker).
  *
  * `handle()` takes its `fetch` and clock as arguments so the check suite can
- * run it against a fake Clerk and a fake GitHub. The wrangler config
- * (`wrangler.jsonc`) is the Pages project config, so this file is never a
- * Worker entry point in deployment.
+ * run it against a fake Clerk and a fake GitHub. It also hands non-/api
+ * requests to `env.ASSETS` when that binding is present, so the same code
+ * still serves the site if it is ever called as a plain Worker entry.
  */
 import { decodeProtectedHeader, importJWK, jwtVerify, type JWK, type JWTPayload } from "jose";
 
@@ -425,3 +426,14 @@ export async function handle(request: Request, env: Env, deps: Partial<WorkerDep
   if (env.ASSETS) return env.ASSETS.fetch(request);
   return new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
 }
+
+/**
+ * Worker entry (see `wrangler.jsonc`). Cloudflare runs this for `/api/*` first
+ * and serves everything else from `dist/` itself; `handle()` answers the API
+ * and falls back to `env.ASSETS` for any other request that reaches it.
+ */
+export default {
+  fetch(request: Request, env: Env): Promise<Response> {
+    return handle(request, env);
+  },
+};

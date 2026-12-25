@@ -9,7 +9,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "verify": "bun scripts/verify.ts && bun scripts/verify-backup.ts",
-    "dev:pages": "bun run build && wrangler pages dev --port 8787"
+    "dev:worker": "bun run build && bunx wrangler dev --port 8787"
   },
   "dependencies": {
     "@clerk/react": "^6.22.4",

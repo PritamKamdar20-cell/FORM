@@ -1,8 +1,8 @@
 /**
  * Checks for the email-keyed backup: the API (`worker/index.ts`) run against
  * a fake Clerk (own RSA key, JWKS and /v1/me) and a fake GitHub Contents API,
- * plus the client helpers in `src/lib/backup.ts`, the Pages config, the
- * Function entry, the copy and the README.
+ * plus the client helpers in `src/lib/backup.ts`, the Worker config
+ * (`wrangler.jsonc`), the Worker entry, the copy and the README.
  * No network needed.  Run: `bun scripts/verify-backup.ts`
  */
 import { existsSync, readFileSync } from "node:fs";
@@ -376,15 +376,14 @@ const flat = (s: string) => s.replace(/\s+/g, " ");
   const cfg = JSON.parse(wranglerNoComments) as {
     name: string;
     main?: string;
-    assets?: unknown;
+    assets?: { directory?: string; binding?: string; run_worker_first?: string[] | boolean };
     secrets?: unknown;
     pages_build_output_dir?: string;
     compatibility_date?: string;
     vars: Record<string, string>;
-    env: Record<string, { vars?: Record<string, string> }>;
+    env?: unknown;
   };
-  const fn = read("functions/api/[[path]].ts");
-  const routes = JSON.parse(read("public/_routes.json")) as { version: number; include: string[]; exclude: string[] };
+  const workerSrc = read("worker/index.ts");
 
   check("CloudBridge: a fresh device (no local data) loads the backup without asking", bridge.includes("if (!hasLocalData(local)) {") && bridge.includes("applyDownload(backup.data, backup.updatedAt);") && bridge.includes("Welcome back — your data was restored from your backup."));
   check("CloudBridge: a device with different data is asked before anything is replaced", bridge.includes('title: "Load your saved data?"') && bridge.includes('cancelLabel: "Keep this device\'s data"') && bridge.includes('setCloud({ kind: "paused", email, updatedAt: backup.updatedAt })') && bridge.includes('title: "Back up this device\'s data?"') && bridge.includes('confirmLabel: "Overwrite backup"'));
@@ -398,12 +397,12 @@ const flat = (s: string) => s.replace(/\s+/g, " ");
   check("Account card hint: signing in backs up under your email", accountCard.includes("Signing in backs up your profile and logs under your email, so they come back when you sign in on a new device."));
   check("About explains the optional sign-in and the email backup", flat(about).includes("Signed out, your profile and logs stay in this browser on this device and are never uploaded.") && flat(about).includes("When you sign in, FORM backs up your profile and logs under your email address in the site owner&rsquo;s private GitHub repository, so signing in on a new device brings everything back.") && about.includes("Sign-in is optional.") && flat(about).includes("Clerk handles it with Google, Apple or Microsoft") && flat(about).includes("You can change your email, username, phone number or password — or delete your account — from Profile."));
   check("Footer and onboarding privacy line mention the backup", app.includes("Saved in this browser, backed up under your email when you sign in.") && onboarding.includes("Saved in this browser; sign in to back it up under your email."));
-  check("wrangler.jsonc: Pages project config (no Worker main/assets/secrets), dist output, same public vars for production + preview", cfg.name === "form-fuel" && cfg.pages_build_output_dir === "./dist" && /^\d{4}-\d{2}-\d{2}$/.test(cfg.compatibility_date ?? "") && cfg.main === undefined && cfg.assets === undefined && cfg.secrets === undefined && Object.keys(cfg.env).join(",") === "preview" && JSON.stringify(cfg.env.preview.vars) === JSON.stringify(cfg.vars) && cfg.vars.CLERK_ISSUER === "https://sought-molly-7194.clerk.accounts.dev" && cfg.vars.GITHUB_BRANCH === "main" && cfg.vars.GITHUB_REPO === "" && !("GITHUB_TOKEN" in cfg.vars), JSON.stringify(cfg).slice(0, 200));
-  check("Pages Function entry hands /api/* to worker/index.ts; _routes.json limits Functions to /api/*; no _redirects rewrite that could catch assets", fn.includes('import { handle, type Env } from "../../worker/index";') && fn.includes("export const onRequest = (context: PagesContext): Promise<Response> => handle(context.request, context.env);") && routes.version === 1 && JSON.stringify(routes.include) === JSON.stringify(["/api/*"]) && routes.exclude.length === 0 && !existsSync("public/_redirects") && !existsSync("dist/_redirects"));
-  check("the Pages config explains that GITHUB_TOKEN is a dashboard secret, not a var", wrangler.includes("GITHUB_TOKEN") && wrangler.includes("Pages dashboard") && wrangler.includes("NOT set here"));
-  check("the old Worker-only config fields are gone from wrangler.jsonc", !/"main"\s*:|"assets"\s*:|run_worker_first|"secrets"\s*:|"observability"|"development"\s*:/.test(wranglerNoComments));
-  check("jose is a runtime dependency, verify runs both suites, dev:pages runs wrangler pages dev", /^\^?\d/.test(pkg.dependencies.jose ?? "") && pkg.scripts.verify === "bun scripts/verify.ts && bun scripts/verify-backup.ts" && pkg.scripts["dev:pages"] === "bun run build && wrangler pages dev --port 8787");
-  check("README documents the email backup, Cloudflare Pages setup, build settings and the GITHUB_TOKEN secret", readme.includes("## Backup under your email (Cloudflare Pages + GitHub repo)") && readme.includes("users/<email>.json") && readme.includes("GITHUB_TOKEN") && readme.includes("Contents: Read and write") && readme.includes("GITHUB_REPO") && readme.includes("CLERK_ISSUER") && readme.includes("`bun install && bun run build`") && readme.includes("output\n     directory: `dist`") && readme.includes("Connect to Git") && readme.includes("`VITE_CLERK_PUBLISHABLE_KEY` — plain variable") && readme.includes("## Deploy (GitHub → Cloudflare Pages)") && readme.includes("bun run dev:pages") && readme.includes("functions/api/[[path]].ts") && readme.includes("public/_routes.json") && !readme.includes("dev:worker") && !readme.includes("wrangler dev`") && !readme.includes("secrets.required") && !readme.includes("Project Secrets"));
+  check("wrangler.jsonc: Worker config (main + static assets from dist, /api/* runs the Worker first, no Pages or preview fields), same public vars, no GITHUB_TOKEN", cfg.name === "form-fuel" && cfg.main === "worker/index.ts" && cfg.pages_build_output_dir === undefined && cfg.secrets === undefined && cfg.env === undefined && cfg.assets !== undefined && cfg.assets.directory === "./dist" && cfg.assets.binding === "ASSETS" && JSON.stringify(cfg.assets.run_worker_first) === JSON.stringify(["/api/*"]) && /^\d{4}-\d{2}-\d{2}$/.test(cfg.compatibility_date ?? "") && Object.keys(cfg.vars).join(",") === "CLERK_ISSUER,GITHUB_REPO,GITHUB_BRANCH" && cfg.vars.CLERK_ISSUER === "https://sought-molly-7194.clerk.accounts.dev" && cfg.vars.GITHUB_BRANCH === "main" && cfg.vars.GITHUB_REPO === "" && !("GITHUB_TOKEN" in cfg.vars), JSON.stringify(cfg).slice(0, 200));
+  check("worker/index.ts is the Worker entry (default export hands requests to handle(), ASSETS fallback kept); the Pages Function and _routes.json are gone; no _redirects rewrite that could catch assets", workerSrc.includes("export default {") && /fetch\(request: Request, env: Env\): Promise<Response> \{\s*return handle\(request, env\);/.test(workerSrc) && workerSrc.includes("if (env.ASSETS) return env.ASSETS.fetch(request);") && !existsSync("functions") && !existsSync("public/_routes.json") && !existsSync("public/_redirects") && !existsSync("dist/_redirects"));
+  check("the Worker config explains that name must match the dashboard and GITHUB_TOKEN is a dashboard secret, not a var", flat(wrangler).includes("GITHUB_TOKEN") && flat(wrangler).includes("must match the Worker") && /Settings → Variables\s*\/\/\s*and Secrets/.test(wrangler) && flat(wrangler).includes("NOT set here"));
+  check("the old Pages-only config fields are gone from wrangler.jsonc", !/pages_build_output_dir|"env"\s*:|preview|"secrets"\s*:|"observability"|"development"\s*:/.test(wranglerNoComments));
+  check("jose is a runtime dependency, verify runs both suites, dev:worker runs wrangler dev", /^\^?\d/.test(pkg.dependencies.jose ?? "") && pkg.scripts.verify === "bun scripts/verify.ts && bun scripts/verify-backup.ts" && pkg.scripts["dev:worker"] === "bun run build && bunx wrangler dev --port 8787" && pkg.scripts["dev:pages"] === undefined);
+  check("README documents the email backup, Cloudflare Worker setup, build settings and the GITHUB_TOKEN secret", readme.includes("## Backup under your email (Cloudflare Worker + GitHub repo)") && readme.includes("users/<email>.json") && readme.includes("GITHUB_TOKEN") && readme.includes("Contents: Read and write") && readme.includes("GITHUB_REPO") && readme.includes("CLERK_ISSUER") && flat(readme).includes("Build command: `bun run build`; deploy command: `npx wrangler deploy`") && flat(readme).includes("Settings → Build → Build variables and secrets") && flat(readme).includes("`VITE_CLERK_PUBLISHABLE_KEY` — plain build variable") && flat(readme).includes("**Settings → Variables and Secrets**") && readme.includes("## Deploy (GitHub → Cloudflare Workers)") && readme.includes("bun run dev:worker") && readme.includes("worker/index.ts") && readme.includes("`assets` serves `./dist` and sends `/api/*` to the Worker first") && !readme.includes("dev:pages") && !readme.includes("functions/api/[[path]].ts") && !readme.includes("public/_routes.json") && !readme.includes("Cloudflare Pages") && !readme.includes("pages.dev") && !readme.includes("secrets.required") && !readme.includes("Project Secrets"));
   check("no secret token shapes in the backup API, config or backup code", !/ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk_(test|live)_[A-Za-z0-9]/.test(read("worker/index.ts") + wrangler + read("src/lib/backup.ts") + bridge));
 }
 

@@ -6,8 +6,8 @@ logger with form demos and custom plans, and activity logs for games, yoga and o
 Everything is saved in the browser (`localStorage`). Signing in with Clerk (Google, Apple,
 Microsoft, email and more) is optional; while you are signed in, your profile and logs are also
 backed up under your email address in a private GitHub repository, so they come back on a new
-device. The app is hosted on Cloudflare Pages straight from GitHub, and the only server code is
-one small Pages Function that handles that backup. Signed out, nothing leaves the browser.
+device. The app is hosted on Cloudflare Workers straight from GitHub — the built files plus one
+small Worker script that handles that backup. Signed out, nothing leaves the browser.
 
 Built with React 19, TypeScript and Vite.
 
@@ -91,8 +91,9 @@ frame that cannot read FORM's data or navigate the page.
 
 To turn ads on:
 
-1. In the Adsterra publisher panel, add the site (your Pages domain) and create two **Banner**
-   zones: a 728×90 one for desktop and a 320×50 one for mobile. Copy each zone's key.
+1. In the Adsterra publisher panel, add the site (your Worker's address, for example
+   `form-fuel.your-name.workers.dev`) and create two **Banner** zones: a 728×90 one for desktop
+   and a 320×50 one for mobile. Copy each zone's key.
 2. Put the keys in `.env.local` for local development:
 
    ```
@@ -100,9 +101,9 @@ To turn ads on:
    VITE_ADSTERRA_BANNER_MOBILE=your_320x50_zone_key
    ```
 
-3. In Cloudflare Pages → your project → Settings → Variables and Secrets, add the same two
-   names for both Production and Preview as plain text variables (a zone key is public — it is
-   sent to every browser — so it is not a secret), then redeploy so the build picks them up.
+3. In the Cloudflare dashboard open your Worker → Settings → Build → Build variables and
+   secrets, add the same two names as plain text (a zone key is public — it is sent to every
+   browser — so it is not a secret), then redeploy so the build picks them up.
 
 Leave a key out and that size simply shows no ad (no empty box). With neither key set the app
 behaves exactly as before and the "Ads" card is not shown on Profile.
@@ -118,7 +119,7 @@ the Adsterra panel.
 bun install
 bun run dev        # http://localhost:3000
 bun run verify     # calculation, content, backup API and simple-site checks (no network needed)
-bun run dev:pages  # built site + /api/backup on http://localhost:8787 (bunx wrangler pages dev)
+bun run dev:worker # built site + /api/backup on http://localhost:8787 (bunx wrangler dev)
 bun run lint       # oxlint
 bun run build      # type-check + production build into dist/
 ```
@@ -194,18 +195,18 @@ Clearing browser data also signs you out.
   **Restrict changes**). If deletions are switched off, the card shows a message and nothing is
   deleted.
 
-## Backup under your email (Cloudflare Pages + GitHub repo)
+## Backup under your email (Cloudflare Worker + GitHub repo)
 
 When someone is signed in, FORM backs up their profile and logs (food, water, workouts, split
 plans, activities, pinned activities, custom yoga flows, and a session in progress) under their **email address**, so signing in on a
 new device brings everything back. Signed out, nothing leaves the browser.
 
-- The site is hosted on **Cloudflare Pages** from the project's GitHub repository. Pages serves
-  the built site from `dist/` and runs the Pages Function in `functions/api/[[path]].ts` for
-  `/api/*` only (see `public/_routes.json`); that function hands the request to the backup code in
-  `worker/index.ts`. Every other path is a normal static file, and paths that do not exist fall
-  back to `index.html` (Pages' built-in single-page-app fallback), so reloading any page works.
-- The browser sends the Clerk session token as `Authorization: Bearer …`. The function verifies
+- The site is hosted on **Cloudflare Workers** with static assets, built from the project's
+  GitHub repository. Cloudflare serves the built files in `dist/` itself, and `worker/index.ts`
+  (the Worker entry named in `wrangler.jsonc`) runs only for `/api/*`: `/api/backup` talks to
+  GitHub and any other `/api/*` path answers 404 JSON. The app uses hash routing (`#/training`),
+  so every page is the same `index.html` and reloading any page works.
+- The browser sends the Clerk session token as `Authorization: Bearer …`. The Worker verifies
   it against the Clerk instance's public keys (`${CLERK_ISSUER}/.well-known/jwks.json`) and takes
   the email from the token's `email` claim or, when the instance does not include one, from
   Clerk's `/v1/me` for the same token. No Clerk secret key is used.
@@ -224,31 +225,34 @@ new device brings everything back. Signed out, nothing leaves the browser.
    - the project repository, for example `form`, which holds this code;
    - the backup repository, for example `form-backups`, where each signed-in user gets one file.
 2. **In `wrangler.jsonc`:** set `GITHUB_REPO` to `owner/name` of the backup repository, for
-   example `"yourname/form-backups"`, in both `vars` (local + production) and `env.preview.vars`
-   (other branches), and set `GITHUB_BRANCH` if its default branch is not `main`. Commit and push
-   that change. `CLERK_ISSUER` is already set to the Clerk instance URL
+   example `"yourname/form-backups"`, and set `GITHUB_BRANCH` if its default branch is not `main`.
+   Commit and push that change. `CLERK_ISSUER` is already set to the Clerk instance URL
    (`https://…clerk.accounts.dev`; use the custom domain for a production instance). This file is
-   the source of truth for these variables — the Pages dashboard shows them read-only.
+   the source of truth for these runtime variables — the dashboard shows them read-only. The
+   top-level `name` (`form-fuel`) must match the Worker's name in the Cloudflare dashboard.
 3. **Backup token:** create a **fine-grained personal access token** limited to the backup
    repository with **Contents: Read and write** (GitHub → Settings → Developer settings →
    Fine-grained tokens). It is stored only as a secret in Cloudflare (step 4).
-4. **On Cloudflare:** open **Workers & Pages → Create → Pages → Connect to Git** (or, in the
-   dashboard, **Compute (Workers) → Workers & Pages → Create → Pages → Connect to Git**), choose
-   the project repository, and use these build settings:
-   - Framework preset: none (or Vite); build command: `bun install && bun run build`; output
-     directory: `dist`. The Pages build image already includes Bun.
-   - Project name: `form-fuel` (same `name` as in `wrangler.jsonc`).
-   - Under **Settings → Variables and Secrets**, add these for both Production and Preview:
-     - `VITE_CLERK_PUBLISHABLE_KEY` — plain variable, the Clerk publishable key (`pk_test_…` or
-       `pk_live_…`). It is baked into the browser bundle at build time and is public.
-     - `GITHUB_TOKEN` — secret, the token from step 3. Never put it in `.env.local`, a `VITE_`
-       variable or any file in the repository.
-5. Push to the production branch (usually `main`). Pages builds and deploys the site and the
-   function together. Without `GITHUB_REPO` or `GITHUB_TOKEN` the site still runs, and the Profile
-   backup card says what is missing.
+4. **On Cloudflare:** connect the project repository to a **Worker** (Workers Builds): in the
+   dashboard open **Workers & Pages → Create**, choose the Git import option and pick the
+   repository. Workers Builds already knows Bun and `.lock` files, so the settings are:
+   - Build command: `bun run build`; deploy command: `npx wrangler deploy` (the default).
+   - Worker name: `form-fuel` — it must be the same as `name` in `wrangler.jsonc`, otherwise
+     the deploy stops with "The name in your Wrangler configuration file … must match the name
+     of your Worker".
+   - Under **Settings → Build → Build variables and secrets**, add:
+     - `VITE_CLERK_PUBLISHABLE_KEY` — plain build variable, the Clerk publishable key
+       (`pk_test_…` or `pk_live_…`). It is baked into the browser bundle at build time and is
+       public. (The two `VITE_ADSTERRA_BANNER_*` keys from the Ads section go here too.)
+   - Under **Settings → Variables and Secrets**, add:
+     - `GITHUB_TOKEN` — secret, the token from step 3. The Worker reads it at runtime. Never put
+       it in `.env.local`, a `VITE_` variable or any file in the repository.
+5. Push to `main`. Workers Builds runs `bun run build` and then `npx wrangler deploy`, which
+   uploads the Worker and the files in `dist/`. Without `GITHUB_REPO` or `GITHUB_TOKEN` the site
+   still runs, and the Profile backup card says what is missing.
 
-Local check without GitHub or Cloudflare: `bun run build`, then `bun run dev:pages` (runs
-`bunx wrangler pages dev`, serving the built site and `/api/backup` on `http://localhost:8787`
+Local check without GitHub or Cloudflare: `bun run build`, then `bun run dev:worker` (runs
+`bunx wrangler dev`, serving the built site and `/api/backup` on `http://localhost:8787`
 with the variables from `wrangler.jsonc`; add `--binding GITHUB_TOKEN=…` to try real backups). The
 Vite dev server proxies `/api` to `http://127.0.0.1:8787` while that is running; otherwise the app
 notices there is no backup API and behaves as before.
@@ -259,21 +263,24 @@ Things to know:
   file stays in the repository until you delete it there.
 - Backups are last-write-wins: if two devices are both signed in and in step, the later save
   replaces the earlier one.
-- The files are plain JSON in your backup repository; only the repository owner and the Pages
-  function's token can read them.
+- The files are plain JSON in your backup repository; only the repository owner and the Worker's
+  token can read them.
 
-## Deploy (GitHub → Cloudflare Pages)
+## Deploy (GitHub → Cloudflare Workers)
 
-`bun run build` produces the site in `dist/`, and `functions/` holds the Pages Function that
-serves `/api/backup`. Cloudflare Pages builds from GitHub on every push to the production branch
-using the settings from step 4 above, and gives preview URLs for other branches.
+`bun run build` produces the site in `dist/`, and `worker/index.ts` is the Worker that serves
+`/api/backup`. Cloudflare Workers Builds builds and deploys from GitHub on every push to `main`,
+using the settings from step 4 above. The site is then at `https://form-fuel.<your-subdomain>.workers.dev`
+(or your custom domain).
 
-- The Pages project needs access to the project repository: allow it in the Cloudflare Pages
-  GitHub App prompt when you connect the repository.
-- `wrangler.jsonc` in the repository is the Pages project configuration: output `./dist`, and
-  `CLERK_ISSUER`, `GITHUB_REPO`, `GITHUB_BRANCH` for production (`vars`) and preview
-  (`env.preview.vars`). Secrets (`GITHUB_TOKEN`) and the build-time `VITE_CLERK_PUBLISHABLE_KEY`
-  are set in the Pages dashboard, not in the file.
+- The Worker needs access to the project repository: allow it in the Cloudflare GitHub App prompt
+  when you connect the repository.
+- `wrangler.jsonc` in the repository is the Worker configuration: `main` is `worker/index.ts`,
+  `assets` serves `./dist` and sends `/api/*` to the Worker first, and `vars` holds
+  `CLERK_ISSUER`, `GITHUB_REPO`, `GITHUB_BRANCH`. The secret `GITHUB_TOKEN` and the build-time
+  `VITE_*` values are set in the Cloudflare dashboard, not in the file.
+- If you create the Worker by hand with a different name, either rename it or change `name` in
+  `wrangler.jsonc` to match, then push again.
 - Any static host (or a plain folder upload of `dist/`) still works for the app and sign-in, but
   `/api` does not exist there, so nothing is backed up and the app quietly skips the backup card.
 

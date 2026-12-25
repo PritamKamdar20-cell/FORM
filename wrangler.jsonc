@@ -1,37 +1,36 @@
 {
-  // Cloudflare Pages project settings. Pages reads this file on every Git build
-  // (and `bun run dev:pages` uses it locally). `pages_build_output_dir` marks it
-  // as a Pages config: Pages serves the built site from `dist/`, runs the
-  // Functions in `functions/` for `/api/*` only (see `public/_routes.json`), and
-  // `functions/api/[[path]].ts` hands those requests to `worker/index.ts`.
+  // Cloudflare Worker + static assets settings for FORM. Workers Builds (the
+  // Git integration) runs `bun run build`, then `npx wrangler deploy` with this
+  // file. `name` must match the Worker's name in the Cloudflare dashboard —
+  // Workers Builds refuses to deploy when the two differ.
   //
-  // This file is the source of truth for the public `vars` below — the Pages
+  // `main` is the Worker script. `assets.run_worker_first` sends only `/api/*`
+  // to it: `/api/backup` talks to GitHub, other `/api/*` paths answer 404 JSON.
+  // Every other request is served straight from `dist/` by Cloudflare's
+  // static-asset layer, without running the Worker.
+  //
+  // This file is the source of truth for the public runtime `vars` below — the
   // dashboard shows them read-only. The secret `GITHUB_TOKEN` (fine-grained
   // GitHub token with Contents: read and write on the backups repository) is
-  // NOT set here: add it in the Pages dashboard under Settings → Variables and
-  // Secrets, for both Production and Preview. Never commit it or put it in a
-  // `VITE_` variable.
+  // NOT set here: add it in the Worker's dashboard under Settings → Variables
+  // and Secrets. Never commit it or put it in a `VITE_` variable.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "form-fuel",
-  "pages_build_output_dir": "./dist",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
-  // Top-level vars apply to local development and production deployments;
-  // `env.preview` overrides them for preview deployments (other branch pushes).
-  // Set GITHUB_REPO to `owner/name` of the private repository that stores the
-  // backups (for example "pritam/form-backups"); leave `main` as GITHUB_BRANCH
-  // unless that repository's default branch is different.
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  // Public runtime variables. Set GITHUB_REPO to `owner/name` of the private
+  // repository that stores the backups (for example "pritam/form-backups");
+  // leave `main` as GITHUB_BRANCH unless that repository's default branch is
+  // different. Build-time values such as VITE_CLERK_PUBLISHABLE_KEY are not
+  // here: they go in the dashboard's Build variables and secrets.
   "vars": {
     "CLERK_ISSUER": "https://sought-molly-7194.clerk.accounts.dev",
     "GITHUB_REPO": "",
     "GITHUB_BRANCH": "main"
-  },
-  "env": {
-    "preview": {
-      "vars": {
-        "CLERK_ISSUER": "https://sought-molly-7194.clerk.accounts.dev",
-        "GITHUB_REPO": "",
-        "GITHUB_BRANCH": "main"
-      }
-    }
   }
 }
