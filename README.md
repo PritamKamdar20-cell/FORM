@@ -148,22 +148,37 @@ runs and the Sign in button is simply switched off.
    production. Phone sign-up needs a paid Clerk plan in production and only accepts numbers from
    countries on the **SMS allowlist** (US and Canada by default).
 4. Copy the **Publishable Key** (`pk_test_…` for a development instance, `pk_live_…` for
-   production) from the Clerk dashboard, put it in a `.env.local` file in the project root (it is
-   gitignored) and restart the dev server:
+   production) from the Clerk dashboard. It goes in two places:
+
+   - `.env.production` in the repository root — **tracked in git**. Vite loads it for every
+     `bun run build`, so Cloudflare builds (and anyone who clones the repo) get sign-in without
+     extra setup. It holds only this one public value; the file is the one exception to the
+     ignored `.env.*` pattern in `.gitignore`.
+   - `.env.local` — gitignored, overrides `.env.production` on your own machine. Restart the dev
+     server after changing it.
+
+   Both use the same line:
 
    ```sh
    VITE_CLERK_PUBLISHABLE_KEY=pk_test_your_key_here
    ```
 
-5. Never put the **Secret Key** (`sk_test_…` / `sk_live_…`) in `.env.local`, in a `VITE_`
-   variable or anywhere in this project. Vite bakes `VITE_` values into the public bundle, and
-   FORM does not need Clerk's secret key at all: the backup API checks session tokens against
-   Clerk's public keys (`/.well-known/jwks.json`).
+   Keep the key in step with the Clerk instance in `wrangler.jsonc` (`CLERK_ISSUER`): the
+   publishable key names the same instance, and the backup API checks session tokens against it.
+5. Never put the **Secret Key** (`sk_test_…` / `sk_live_…`) in `.env.production`, `.env.local`,
+   in a `VITE_` variable or anywhere in this project. Vite bakes `VITE_` values into the public
+   bundle, and FORM does not need Clerk's secret key at all: the backup API checks session tokens
+   against Clerk's public keys (`/.well-known/jwks.json`). The same goes for GitHub tokens.
 
-Vite bakes the publishable key into the static bundle at build time, so set the same variable in
-your host's build environment before the production build. A development key (`pk_test_…`) works
-on `localhost` and preview hosts; a production key (`pk_live_…`) only works on the production
-domain you configured for the Clerk instance in its dashboard (**Domains**).
+Vite bakes the publishable key into the static bundle at build time. The key is public by design —
+every visitor's browser downloads it — so tracking it in `.env.production` gives nothing away.
+To change it without a commit (rotating the key, or moving to a production Clerk instance), set
+a `VITE_CLERK_PUBLISHABLE_KEY` build variable on the host; it overrides `.env.production`. A
+development key (`pk_test_…`) works on `localhost` and preview hosts; a production key
+(`pk_live_…`) only works on the production domain you configured for the Clerk instance in its
+dashboard (**Domains**). If sign-in is off on a deployed site (Profile shows "Sign-in switches on
+once a Clerk publishable key is set for this site"), the build ran without the key: check that
+`.env.production` is in the repository at the build's root directory.
 
 The Sign in button opens Clerk's sign-in window, which lets people sign in **or sign up** with any
 method enabled above. Which methods appear there is decided in the Clerk dashboard, not in the app.
@@ -240,10 +255,12 @@ new device brings everything back. Signed out, nothing leaves the browser.
    - Worker name: `form-fuel` — it must be the same as `name` in `wrangler.jsonc`, otherwise
      the deploy stops with "The name in your Wrangler configuration file … must match the name
      of your Worker".
-   - Under **Settings → Build → Build variables and secrets**, add:
+   - Under **Settings → Build → Build variables and secrets**, add (optional):
      - `VITE_CLERK_PUBLISHABLE_KEY` — plain build variable, the Clerk publishable key
-       (`pk_test_…` or `pk_live_…`). It is baked into the browser bundle at build time and is
-       public. (The two `VITE_ADSTERRA_BANNER_*` keys from the Ads section go here too.)
+       (`pk_test_…` or `pk_live_…`). The repository already tracks it in `.env.production`, so set
+       this only to override that key (for example after switching to a production Clerk
+       instance). It is baked into the browser bundle at build time and is public. (The two
+       `VITE_ADSTERRA_BANNER_*` keys from the Ads section go here too.)
    - Under **Settings → Variables and Secrets**, add:
      - `GITHUB_TOKEN` — secret, the token from step 3. The Worker reads it at runtime. Never put
        it in `.env.local`, a `VITE_` variable or any file in the repository.

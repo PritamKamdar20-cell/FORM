@@ -36,5 +36,8 @@ uploads/
 # Secrets and local env files (keys belong in the host's secret settings)
 .env
 .env.*
+# Exception: the production build reads the PUBLIC Clerk publishable key from this tracked file
+# (it ships in the browser bundle anyway). It must only ever hold VITE_CLERK_PUBLISHABLE_KEY.
+!.env.production
 .dev.vars
 *.pem
