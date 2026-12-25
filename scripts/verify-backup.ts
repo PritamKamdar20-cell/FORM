@@ -127,6 +127,7 @@ function sampleState(over: Partial<AppState> = {}): AppState {
     plans: [{ id: "p1", name: "My split", split: null, createdAt: 1, days: [{ id: "d1", label: "Upper", exercises: [{ exerciseId: "squat", sets: 3, reps: "8–10" }] }] }],
     activities: [{ id: "a1", date: "2026-12-23", activityId: "football", name: "Football", kind: "field", minutes: 40, intensity: "hard", kcal: 320, met: 7 }],
     pins: ["football", "walk"],
+    flows: [{ id: "flow1", name: "Morning stretch", rest: 15, minutes: 6, exercises: ["yoga-mountain", "cat-cow", "yoga-fold"], createdAt: 1700000000000 }],
     ...over,
   };
 }
@@ -143,15 +144,30 @@ const req = (method: string, path: string, token?: string, body?: unknown) =>
 
 check("cleanEmail lower-cases and trims, and rejects junk", cleanEmail("  Asha@Example.COM ") === "asha@example.com" && cleanEmail("not-an-email") === "" && cleanEmail("a b@c.d") === "" && cleanEmail("") === "" && cleanEmail(null) === "");
 check("backupPath stores one file per email under users/", backupPath("Asha@Example.com") === "users/asha%40example.com.json" && backupPath("a+b@x.com") === "users/a%2Bb%40x.com.json", backupPath("Asha@Example.com"));
-check("cleanData keeps the nine data fields only (never the Clerk account snapshot)", (() => {
+check("cleanData keeps the ten data fields only (never the Clerk account snapshot)", (() => {
   const d = cleanData({ ...backupData(sampleState()), account: { userId: "user_1" }, extra: 1 }) as Record<string, unknown> | null;
-  return !!d && JSON.stringify(Object.keys(d)) === JSON.stringify(["profile", "onboarded", "food", "water", "workouts", "active", "plans", "activities", "pins"]) && JSON.stringify(d.pins) === JSON.stringify(["football", "walk"]) && !("account" in d) && !("extra" in d);
+  return !!d && JSON.stringify(Object.keys(d)) === JSON.stringify(["profile", "onboarded", "food", "water", "workouts", "active", "plans", "activities", "pins", "flows"]) && JSON.stringify(d.pins) === JSON.stringify(["football", "walk"]) && JSON.stringify(d.flows) === JSON.stringify(sampleState().flows) && !("account" in d) && !("extra" in d);
 })());
-check("cleanData: an older backup without pins loads with an empty pin list, and junk pins are dropped", (() => {
-  const { pins: _pins, ...legacy } = backupData(sampleState());
+check("cleanData: an older backup without pins or flows loads with empty lists, and junk pins are dropped", (() => {
+  const { pins: _pins, flows: _flows, ...legacy } = backupData(sampleState());
   const old = cleanData(legacy) as Record<string, unknown> | null;
   const junk = cleanData({ ...backupData(sampleState()), pins: ["walk", 4, null, "swim"] }) as Record<string, unknown> | null;
-  return !!old && JSON.stringify(old.pins) === "[]" && !!junk && JSON.stringify(junk.pins) === JSON.stringify(["walk", "swim"]);
+  return !!old && JSON.stringify(old.pins) === "[]" && JSON.stringify(old.flows) === "[]" && !!junk && JSON.stringify(junk.pins) === JSON.stringify(["walk", "swim"]);
+})());
+check("cleanData keeps only well-formed custom flows, drops junk ones and normalises missing numbers", (() => {
+  const d = cleanData({
+    ...backupData(sampleState()),
+    flows: [
+      { id: "f1", name: "Evening", rest: 20, minutes: 8, exercises: ["yoga-child", "yoga-fold"], createdAt: 5 },
+      { id: "f2", name: "No poses", rest: 15, minutes: 1, exercises: [] },
+      { id: "", name: "No id", rest: 15, minutes: 1, exercises: ["yoga-child"] },
+      { id: "f3", name: "Junk poses", rest: "x", minutes: "y", exercises: ["yoga-child", 4, null, "cat-cow"] },
+      "nope",
+      null,
+    ],
+  }) as { flows?: Record<string, unknown>[] } | null;
+  const flows = d?.flows ?? [];
+  return flows.length === 2 && flows[0].id === "f1" && flows[1].id === "f3" && JSON.stringify(flows[1].exercises) === JSON.stringify(["yoga-child", "cat-cow"]) && flows[1].rest === 15 && flows[1].minutes === 1 && flows[1].createdAt === 0;
 })());
 check("cleanData rejects missing or misshapen fields", cleanData(null) === null && cleanData([]) === null && cleanData({ food: [] }) === null && cleanData({ ...backupData(sampleState()), food: "nope" }) === null && cleanData({ ...backupData(sampleState()), water: [] }) === null && cleanData({ ...backupData(sampleState()), active: "x" }) === null && cleanData({ ...backupData(sampleState()), onboarded: "yes" })?.onboarded === false);
 
@@ -194,7 +210,7 @@ check("cleanData rejects missing or misshapen fields", cleanData(null) === null 
   const stored = f.repo.get("users/asha%40example.com.json");
   const doc = stored ? (JSON.parse(stored.text) as BackupFile) : null;
   check("PUT saves the backup under users/<email>.json", put.status === 200 && !!doc && doc.app === "form" && doc.version === 1 && doc.email === "asha@example.com" && doc.userId === "user_2abc" && doc.updatedAt === NOW, JSON.stringify(saved).slice(0, 120));
-  check("the file holds the profile and all logs, but not the Clerk snapshot", !!doc && doc.data.profile?.name === "Asha Rao" && doc.data.food.length === 1 && doc.data.water["2026-12-25"] === 750 && doc.data.workouts.length === 1 && doc.data.plans.length === 1 && doc.data.activities.length === 1 && JSON.stringify(doc.data.pins) === JSON.stringify(["football", "walk"]) && !("account" in (doc.data as Record<string, unknown>)) && JSON.stringify(Object.keys(doc.data)) === JSON.stringify(["profile", "onboarded", "food", "water", "workouts", "active", "plans", "activities", "pins"]));
+  check("the file holds the profile and all logs, but not the Clerk snapshot", !!doc && doc.data.profile?.name === "Asha Rao" && doc.data.food.length === 1 && doc.data.water["2026-12-25"] === 750 && doc.data.workouts.length === 1 && doc.data.plans.length === 1 && doc.data.activities.length === 1 && JSON.stringify(doc.data.pins) === JSON.stringify(["football", "walk"]) && doc.data.flows.length === 1 && doc.data.flows[0].name === "Morning stretch" && JSON.stringify(doc.data.flows[0].exercises) === JSON.stringify(["yoga-mountain", "cat-cow", "yoga-fold"]) && !("account" in (doc.data as Record<string, unknown>)) && JSON.stringify(Object.keys(doc.data)) === JSON.stringify(["profile", "onboarded", "food", "water", "workouts", "active", "plans", "activities", "pins", "flows"]));
   check("the Worker response carries the saved backup", saved.backup.updatedAt === NOW && saved.backup.email === "asha@example.com");
 
   const get = await handle(req("GET", "/api/backup", token), envFor(), deps(f));
@@ -277,14 +293,28 @@ check("cleanData rejects missing or misshapen fields", cleanData(null) === null 
   const acc: SyncedAccount = sanitizeAccount({ userId: "user_2abc", name: "Asha Rao", email: "asha@example.com", methods: ["email"], signedInAt: 5 })!;
   const state = { ...sampleState(), active: { title: "Push", startedAt: 99, exercises: [] }, account: acc };
   const data = backupData(state);
-  check("backupData carries profile, onboarding, food, water, workouts, active, plans, activities and pins — no account/version",
-    JSON.stringify(Object.keys(data)) === JSON.stringify(["profile", "onboarded", "food", "water", "workouts", "active", "plans", "activities", "pins"]) && JSON.stringify(data.pins) === JSON.stringify(["football", "walk"]) && !("account" in (data as Record<string, unknown>)) && !("version" in (data as Record<string, unknown>)));
+  check("backupData carries profile, onboarding, food, water, workouts, active, plans, activities, pins and flows — no account/version",
+    JSON.stringify(Object.keys(data)) === JSON.stringify(["profile", "onboarded", "food", "water", "workouts", "active", "plans", "activities", "pins", "flows"]) && JSON.stringify(data.pins) === JSON.stringify(["football", "walk"]) && JSON.stringify(data.flows) === JSON.stringify(sampleState().flows) && !("account" in (data as Record<string, unknown>)) && !("version" in (data as Record<string, unknown>)));
   check("hasLocalData is false only on a truly fresh device", hasLocalData(emptyState) === false && hasLocalData({ ...emptyState, water: { "2026-12-25": 250 } }) === true && hasLocalData({ ...emptyState, plans: sampleState().plans }) === true && hasLocalData(sampleState()) === true);
   check("canonicalJson ignores key order but not values", canonicalJson({ b: 1, a: [2, { d: 4, c: 3 }] }) === canonicalJson({ a: [2, { c: 3, d: 4 }], b: 1 }) && canonicalJson({ a: 1 }) !== canonicalJson({ a: 2 }));
   const restored = stateFromBackup(data as BackupData, emptyState);
-  check("stateFromBackup restores every log and the profile", restored.profile?.name === "Asha Rao" && restored.onboarded && restored.food.length === 1 && restored.water["2026-12-25"] === 750 && restored.workouts.length === 1 && restored.plans.length === 1 && restored.activities.length === 1 && JSON.stringify(restored.pins) === JSON.stringify(["football", "walk"]) && restored.active?.title === "Push" && restored.version === 6);
+  check("stateFromBackup restores every log and the profile", restored.profile?.name === "Asha Rao" && restored.onboarded && restored.food.length === 1 && restored.water["2026-12-25"] === 750 && restored.workouts.length === 1 && restored.plans.length === 1 && restored.activities.length === 1 && JSON.stringify(restored.pins) === JSON.stringify(["football", "walk"]) && restored.flows.length === 1 && restored.flows[0].name === "Morning stretch" && JSON.stringify(restored.flows[0].exercises) === JSON.stringify(["yoga-mountain", "cat-cow", "yoga-fold"]) && restored.active?.title === "Push" && restored.version === 6);
   check("pins are cleaned on load: only real, pin-able activities survive (no yoga, no junk)", JSON.stringify(normalizeState({ pins: ["walk", "yoga", "nope", 3, "walk", "football"] }).pins) === JSON.stringify(["walk", "football"]) && JSON.stringify(normalizeState({}).pins) === "[]" && JSON.stringify(stateFromBackup({ ...(data as BackupData), pins: ["yoga", "swim"] }, emptyState).pins) === JSON.stringify(["swim"]));
   check("pins alone count as local data, so a pins-only device is never overwritten silently", hasLocalData({ ...emptyState, pins: ["walk"] }) === true);
+  check("custom flows are cleaned on load: flow poses only (yoga + cat–cow, never gym moves), named flows only, length re-estimated", (() => {
+    const clean = normalizeState({
+      flows: [
+        { id: "f1", name: "  Morning   stretch ", rest: 999, minutes: 99, exercises: ["yoga-child", "squat", "cat-cow", "yoga-child", "nope"], createdAt: 7 },
+        { id: "f2", name: "X", exercises: ["yoga-child"] },
+        { id: "f3", name: "No poses", exercises: ["squat"] },
+        { id: "f4", name: "Tiny rest", rest: 1, exercises: ["yoga-fold"] },
+        { id: "f1", name: "Duplicate id", exercises: ["cat-cow"] },
+        "junk",
+      ],
+    }).flows;
+    return clean.length === 2 && clean[0].id === "f1" && clean[0].name === "Morning stretch" && clean[0].rest === 60 && clean[0].minutes === 4 && JSON.stringify(clean[0].exercises) === JSON.stringify(["yoga-child", "cat-cow"]) && clean[0].createdAt === 7 && clean[1].id === "f4" && clean[1].rest === 5 && clean[1].minutes === 2 && JSON.stringify(normalizeState({}).flows) === "[]";
+  })());
+  check("flows alone count as local data, so a flows-only device is never overwritten silently", hasLocalData({ ...emptyState, flows: sampleState().flows }) === true);
   const restoredWithAccount = stateFromBackup(data as BackupData, state);
   check("loading a backup on a signed-in device keeps that device's Clerk snapshot", restoredWithAccount.account?.userId === "user_2abc" && stateFromBackup(data as BackupData, emptyState).account === undefined);
   const { diet: _diet, birthDate: _birthDate, ...oldProfile } = data.profile!;

@@ -8,6 +8,7 @@ import {
   Flame,
   Flower2,
   Moon,
+  Pencil,
   Play,
   Plus,
   RotateCcw,
@@ -18,7 +19,7 @@ import {
   Trophy,
   X,
 } from "lucide-react";
-import type { Exercise, ExerciseGroup, SessionTemplate, TrainingDivision, TrainingPlan } from "../types";
+import type { CustomFlow, Exercise, ExerciseGroup, SessionTemplate, TrainingDivision, TrainingPlan } from "../types";
 import type { PageAPI } from "../lib/pageTypes";
 import {
   dayKey,
@@ -33,7 +34,9 @@ import {
 } from "../lib/calc";
 import { EXERCISES, EXERCISE_MAP, GROUP_LABEL, TEMPLATES, filterExercises } from "../data/exercises";
 import { WEEKDAYS, planDaysDone, planToday, validWeek } from "../data/plans";
+import { flowToTemplate } from "../data/flows";
 import { SessionBuilder } from "../components/SessionBuilder";
+import { FlowBuilder } from "../components/FlowBuilder";
 import { ActivityLog } from "../components/ActivityLog";
 import { FormDemo } from "../components/FormDemo";
 import { SuccessBurst } from "../components/SuccessBurst";
@@ -98,6 +101,9 @@ export function Training({ state, profile, update, notify }: PageAPI) {
   const [confirm, setConfirm] = useState<null | "finish" | "discard">(null);
   const [planOpen, setPlanOpen] = useState(false);
   const [planSaved, setPlanSaved] = useState<string | null>(null);
+  const [flowOpen, setFlowOpen] = useState(false);
+  const [flowEdit, setFlowEdit] = useState<CustomFlow | null>(null);
+  const [flowSaved, setFlowSaved] = useState<string | null>(null);
   const [demo, setDemo] = useState<Exercise | null>(null);
 
   const inSession = active?.exercises.map((e) => e.exerciseId) ?? [];
@@ -222,6 +228,37 @@ export function Training({ state, profile, update, notify }: PageAPI) {
     notify("Split deleted.", "warn");
   };
 
+  /* ---------- custom yoga flows (no split, no weekdays) ---------- */
+
+  const openFlow = (flow: CustomFlow | null) => {
+    setFlowEdit(flow);
+    setFlowOpen(true);
+  };
+
+  const createFlow = (flow: CustomFlow) => {
+    update((s) => ({ ...s, flows: [flow, ...s.flows.filter((f) => f.id !== flow.id)] }));
+    setFlowSaved(flow.name);
+    notify(`“${flow.name}” saved to Yoga flows.`);
+  };
+
+  const updateFlow = (flow: CustomFlow) => {
+    update((s) => ({ ...s, flows: s.flows.map((f) => (f.id === flow.id ? flow : f)) }));
+    notify(`“${flow.name}” updated.`);
+  };
+
+  const removeFlow = async (flow: CustomFlow) => {
+    const ok = await askConfirm({
+      title: `Delete “${flow.name}”?`,
+      body: `${flow.exercises.length} pose${flow.exercises.length === 1 ? "" : "s"} in this flow will be removed.`,
+      detail: "Sessions you already logged stay in your history.",
+      confirmLabel: "Delete flow",
+      destructive: true,
+    });
+    if (!ok) return;
+    update((s) => ({ ...s, flows: s.flows.filter((f) => f.id !== flow.id) }));
+    notify("Flow deleted.", "warn");
+  };
+
   const startWithExercise = (exerciseId: string) => {
     const yoga = EXERCISE_MAP[exerciseId]?.group === "yoga";
     update((s) => ({
@@ -235,22 +272,6 @@ export function Training({ state, profile, update, notify }: PageAPI) {
     }));
     setSelected(exerciseId);
     notify(yoga ? "Yoga session started. Log each pose as you hold it." : "Custom session started. Add sets as you go.");
-  };
-
-  const startEmpty = () => {
-    const first = division === "yoga" ? "yoga-mountain" : "squat";
-    const yoga = division === "yoga";
-    update((s) => ({
-      ...s,
-      active: {
-        title: yoga ? "Custom yoga session" : "Custom session",
-        startedAt: Date.now(),
-        rest: yoga ? 20 : 90,
-        exercises: [{ exerciseId: first, sets: [] }],
-      },
-    }));
-    setSelected(first);
-    notify(yoga ? "Yoga session ready. Swap the pose in the logger." : "Custom session ready. Swap the exercise in the logger.");
   };
 
   const startFlow = (template: SessionTemplate) => {
@@ -271,6 +292,9 @@ export function Training({ state, profile, update, notify }: PageAPI) {
     setRestEnd(null);
     notify(`“${template.title}” started — ${template.exercises.length} poses, about ${template.minutes} minutes.`);
   };
+
+  /** Starts a saved custom flow in the same logger the ready-made flows use. */
+  const startCustomFlow = (flow: CustomFlow) => startFlow(flowToTemplate(flow));
 
   const chooseExercise = (value: string) => {
     if (!active) return;
@@ -444,7 +468,7 @@ export function Training({ state, profile, update, notify }: PageAPI) {
           {!sessionStarted && (division === "gym" || division === "yoga") && (
             <button
               className="btn btn--ink"
-              onClick={() => (division === "yoga" ? startEmpty() : setPlanOpen(true))}
+              onClick={() => (division === "yoga" ? openFlow(null) : setPlanOpen(true))}
             >
               {division === "yoga" ? <Flower2 size={16} /> : <Dumbbell size={16} />}{" "}
               {division === "yoga" ? "Custom flow" : "Custom session"}
@@ -613,8 +637,56 @@ export function Training({ state, profile, update, notify }: PageAPI) {
         <section className="panel yoga-panel">
           <SectionHead
             title="Yoga flows"
-            hint="Ready-made sequences you can start right away. Log each pose as you hold it, with a form demo for every move."
+            hint="Start a ready-made sequence, or use Custom flow above to pick your own poses and order. Log each pose as you hold it, with a form demo for every move."
           />
+          {state.flows.length > 0 && (
+            <>
+              <p className="plan-step__label">Your flows</p>
+              <div className="flow-grid">
+                {state.flows.map((flow) => (
+                  <article className="flow-card flow-card--custom" key={flow.id}>
+                    <div className="flow-card__top">
+                      <span className="flow-card__focus">Your flow</span>
+                      <span className="flow-card__meta">
+                        {flow.minutes} min · {flow.exercises.length} poses
+                      </span>
+                    </div>
+                    <h3>{flow.name}</h3>
+                    <p className="flow-card__poses">
+                      {flow.exercises.map((id) => EXERCISE_MAP[id]?.name ?? id).join(" · ")}
+                    </p>
+                    <div className="flow-card__foot">
+                      <span>rest {flow.rest}s</span>
+                      <span className="flow-card__actions">
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          aria-label={`Edit ${flow.name}`}
+                          title="Edit flow"
+                          onClick={() => openFlow(flow)}
+                        >
+                          <Pencil size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          aria-label={`Delete ${flow.name}`}
+                          title="Delete flow"
+                          onClick={() => void removeFlow(flow)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                        <button className="btn btn--ink" onClick={() => startCustomFlow(flow)} disabled={Boolean(active)}>
+                          <Play size={14} /> Start flow
+                        </button>
+                      </span>
+                    </div>
+                  </article>
+                ))}
+              </div>
+              <p className="plan-step__label flow-grid__label">Ready-made flows</p>
+            </>
+          )}
           <div className="flow-grid">
             {YOGA_TEMPLATES.map((t) => (
               <article className="flow-card" key={t.id}>
@@ -639,6 +711,12 @@ export function Training({ state, profile, update, notify }: PageAPI) {
               </article>
             ))}
           </div>
+          {state.flows.length === 0 && (
+            <p className="flow-note">
+              Want your own sequence? Choose <strong>Custom flow</strong> above, add your poses and save it — it will
+              show up here.
+            </p>
+          )}
           {active && <p className="flow-note">Finish or discard the live session above before starting a flow.</p>}
         </section>
       )}
@@ -1001,11 +1079,26 @@ export function Training({ state, profile, update, notify }: PageAPI) {
         onUpdate={updatePlan}
         onStart={startPlan}
       />
+      {flowOpen && (
+        <FlowBuilder
+          editing={flowEdit}
+          onClose={() => setFlowOpen(false)}
+          onCreate={createFlow}
+          onUpdate={updateFlow}
+          onStart={startCustomFlow}
+        />
+      )}
       <SuccessBurst
         show={planSaved !== null}
         title="Split saved"
         note={planSaved ? `${planSaved} is ready in Custom session + split.` : undefined}
         onDone={() => setPlanSaved(null)}
+      />
+      <SuccessBurst
+        show={flowSaved !== null}
+        title="Flow saved"
+        note={flowSaved ? `${flowSaved} is ready in Yoga flows.` : undefined}
+        onDone={() => setFlowSaved(null)}
       />
     </div>
   );

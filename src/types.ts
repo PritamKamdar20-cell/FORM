@@ -196,6 +196,8 @@ export interface AppState {
   activities: ActivityEntry[];
   /** Activity ids pinned to the top of the Games and Other activity lists, in pin order. */
   pins: string[];
+  /** User-built yoga sequences ("Custom flow"), newest first. Poses only — no split, no weekdays. */
+  flows: CustomFlow[];
   /** Signed-in Clerk account synced into this browser, if any. */
   account?: SyncedAccount;
 }
@@ -247,6 +249,19 @@ export interface Exercise {
   muscles: MuscleKey[];
   /** Optional short form key point shown under the animation. */
   keyPoint?: string;
+}
+
+/** A user-built yoga sequence: a named, ordered list of yoga poses with a rest between them. */
+export interface CustomFlow {
+  id: string;
+  name: string;
+  /** Seconds of rest between poses. */
+  rest: number;
+  /** Estimated length in minutes, from the number of poses. */
+  minutes: number;
+  /** Yoga pose ids in order (each pose appears once). */
+  exercises: string[];
+  createdAt: number;
 }
 
 export interface SessionTemplate {

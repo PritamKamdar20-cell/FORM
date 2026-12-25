@@ -117,11 +117,21 @@ export function ActivityLog({
     setPicked(null);
   };
 
-  const pin = (activity: ActivityPreset) => {
+  const pin = async (activity: ActivityPreset) => {
     const on = !pins.includes(activity.id);
     if (on && pins.length >= MAX_PINS) {
       notify(`You can pin up to ${MAX_PINS} activities. Unpin one first.`);
       return;
+    }
+    if (!on) {
+      // Pinning is instant; unpinning asks first so a stray tap never reorders the list.
+      const ok = await askConfirm({
+        title: `Unpin ${activity.name}?`,
+        body: `${activity.name} will go back to its usual place in the list.`,
+        detail: "You can pin it again whenever you like.",
+        confirmLabel: "Unpin",
+      });
+      if (!ok) return;
     }
     update((s) => ({ ...s, pins: sanitizePins(togglePin(s.pins, activity.id)) }));
     notify(on ? `Pinned “${activity.name}”.` : `Unpinned “${activity.name}”.`);
@@ -205,7 +215,7 @@ export function ActivityLog({
                   aria-pressed={isPinned}
                   aria-label={isPinned ? `Unpin ${a.name}` : `Pin ${a.name} to the top`}
                   title={isPinned ? "Unpin" : "Pin to the top"}
-                  onClick={() => pin(a)}
+                  onClick={() => void pin(a)}
                 >
                   <Pin size={13} fill={isPinned ? "currentColor" : "none"} />
                 </button>

@@ -297,10 +297,10 @@ async function writeBackup(
 /* ------------------------------------------------------------------ routes */
 
 /**
- * Keeps only the nine data fields of a backup, in a fixed order, or returns
+ * Keeps only the ten data fields of a backup, in a fixed order, or returns
  * null when the shape is wrong (the browser's Clerk snapshot is never stored).
- * Backups saved before pinned activities existed have no `pins` and load with
- * an empty list.
+ * Backups saved before pinned activities or custom flows existed have no `pins`
+ * / `flows` and load with empty lists.
  */
 export function cleanData(raw: unknown): Record<string, unknown> | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -312,6 +312,20 @@ export function cleanData(raw: unknown): Record<string, unknown> | null {
   if (!Array.isArray(src.food) || !Array.isArray(src.workouts) || !Array.isArray(src.plans) || !Array.isArray(src.activities)) return null;
   if (!isRecord(src.water)) return null;
   const pins = Array.isArray(src.pins) ? src.pins.filter((v): v is string => typeof v === "string").slice(0, 50) : [];
+  const flows = Array.isArray(src.flows)
+    ? src.flows
+        .filter((v): v is Record<string, unknown> => isRecord(v))
+        .map((f) => ({
+          id: typeof f.id === "string" ? f.id : "",
+          name: typeof f.name === "string" ? f.name : "",
+          rest: typeof f.rest === "number" && Number.isFinite(f.rest) ? f.rest : 15,
+          minutes: typeof f.minutes === "number" && Number.isFinite(f.minutes) ? f.minutes : 1,
+          exercises: Array.isArray(f.exercises) ? f.exercises.filter((v): v is string => typeof v === "string").slice(0, 50) : [],
+          createdAt: typeof f.createdAt === "number" && Number.isFinite(f.createdAt) ? f.createdAt : 0,
+        }))
+        .filter((f) => f.id !== "" && f.name !== "" && f.exercises.length > 0)
+        .slice(0, 50)
+    : [];
   return {
     profile,
     onboarded: src.onboarded === true,
@@ -322,6 +336,7 @@ export function cleanData(raw: unknown): Record<string, unknown> | null {
     plans: src.plans,
     activities: src.activities,
     pins,
+    flows,
   };
 }
 
