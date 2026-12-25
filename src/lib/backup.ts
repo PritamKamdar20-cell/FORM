@@ -14,13 +14,13 @@ export type BackupData = Pick<
   "profile" | "onboarded" | "food" | "water" | "workouts" | "active" | "plans" | "activities"
 >;
 
-/** The file the Worker keeps at `users/<email>.json`. */
+/** The file the backup API keeps at `users/<email>.json`. */
 export type BackupFile = {
   app: "form";
   version: 1;
   email: string;
   userId: string;
-  /** When the Worker saved it (epoch ms). */
+  /** When the backup API saved it (epoch ms). */
   updatedAt: number;
   data: BackupData;
 };
@@ -128,7 +128,7 @@ export type FetchBackupResult =
   | { status: "unavailable" }
   | { status: "error"; message: string };
 
-/** Reads the signed-in user's backup. `unavailable` means this site has no backup Worker. */
+/** Reads the signed-in user's backup. `unavailable` means this site has no backup API. */
 export async function fetchBackup(token: string, fetchImpl: typeof fetch = fetch): Promise<FetchBackupResult> {
   let res: Response;
   try {

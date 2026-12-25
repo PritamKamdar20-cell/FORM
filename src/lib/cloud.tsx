@@ -37,7 +37,7 @@ export const CLOUD_OFF: CloudAPI = {
 
 export const CloudContext = createContext<CloudAPI>(CLOUD_OFF);
 
-/** Backup status and actions; `{ kind: "off" }` when there is no backup Worker or no sign-in. */
+/** Backup status and actions; `{ kind: "off" }` when there is no backup API or no sign-in. */
 export function useCloud(): CloudAPI {
   return useContext(CloudContext);
 }

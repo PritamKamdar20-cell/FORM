@@ -1,20 +1,28 @@
 /**
- * FORM's backup Worker: `/api/backup` keeps one JSON file per signed-in email
+ * FORM's backup API: `/api/backup` keeps one JSON file per signed-in email
  * address in a GitHub repository, so signing in on a new device brings the
  * profile and logs back.
  *
+ * It runs as a Cloudflare Pages Function: `functions/api/[[path]].ts` passes
+ * every `/api/*` request to `handle()` below, while Pages serves the rest of
+ * the site from `dist/`.
+ *
  * - Identity comes from the Clerk session token the browser sends as
- *   `Authorization: Bearer <token>`. The Worker verifies it against the
+ *   `Authorization: Bearer <token>`. The API verifies it against the
  *   instance's public keys (`${CLERK_ISSUER}/.well-known/jwks.json`) and reads
  *   the email from the token's `email` claim, or from Clerk's `/v1/me` when the
  *   instance does not put the email in the token. No Clerk secret key is used.
  * - Storage goes through the GitHub Contents API with the `GITHUB_TOKEN`
  *   secret (fine-grained token with Contents: read and write) into
  *   `users/<email>.json` on `GITHUB_BRANCH` of `GITHUB_REPO`.
- * - Every other request is handed to the static site (`env.ASSETS`).
+ * - Any other `/api/...` path answers 404 JSON. `handle()` still hands
+ *   non-/api requests to `env.ASSETS` when that binding is present (kept for
+ *   running the same code as a plain Worker).
  *
  * `handle()` takes its `fetch` and clock as arguments so the check suite can
- * run it against a fake Clerk and a fake GitHub.
+ * run it against a fake Clerk and a fake GitHub. The wrangler config
+ * (`wrangler.jsonc`) is the Pages project config, so this file is never a
+ * Worker entry point in deployment.
  */
 import { decodeProtectedHeader, importJWK, jwtVerify, type JWK, type JWTPayload } from "jose";
 
@@ -29,8 +37,8 @@ export interface Env {
   /** Secret: fine-grained GitHub token with Contents: read and write. */
   GITHUB_TOKEN?: string;
   /**
-   * Only for local testing: point the Worker at a fake GitHub (`wrangler dev`
-   * + a loopback server). Accepts https URLs and http on 127.0.0.1/localhost;
+   * Only for local testing: point the API at a fake GitHub (`wrangler pages
+   * dev` + a loopback server). Accepts https URLs and http on 127.0.0.1/localhost;
    * anything else falls back to https://api.github.com.
    */
   GITHUB_API_BASE?: string;
@@ -360,7 +368,7 @@ export async function handleBackup(request: Request, env: Env, deps: WorkerDeps)
     return json({ deleted: true });
   }
 
-  // PUT: the browser sends { data } and the Worker stamps who and when.
+  // PUT: the browser sends { data } and the API stamps who and when.
   const raw = await request.text();
   if (new TextEncoder().encode(raw).length > MAX_BODY_BYTES) {
     return fail(413, "too_large", "This backup is too large to save (the limit is 512 KB).");
@@ -398,9 +406,3 @@ export async function handle(request: Request, env: Env, deps: Partial<WorkerDep
   if (env.ASSETS) return env.ASSETS.fetch(request);
   return new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
 }
-
-export default {
-  fetch(request: Request, env: Env): Promise<Response> {
-    return handle(request, env);
-  },
-};

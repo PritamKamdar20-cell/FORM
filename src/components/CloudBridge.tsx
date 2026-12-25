@@ -30,7 +30,7 @@ const SIGN_IN_AGAIN = "Your sign-in needs a refresh. Sign in again to sync your 
  *    straight away, while a device that already has different data is asked
  *    first. Once in step, every change is pushed after a short pause.
  *
- * Without a backup Worker (static hosting, local dev without `wrangler dev`)
+ * Without the backup API (static hosting only, local dev without `dev:pages`)
  * the status stays `off` and the app behaves exactly as before.
  */
 export function CloudBridge({

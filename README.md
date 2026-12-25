@@ -3,9 +3,11 @@
 A simple personal fitness web app: BMI, calorie & macro targets, water, a food log, a training
 logger with form demos and custom plans, and activity logs for games, yoga and other activity.
 
-Everything is saved in the browser (`localStorage`). There is no server of our own, no AI and no
-backend secrets: build the app and host the `dist/` folder on any static host. Signing in with
-Google or Apple through Clerk is optional, and your profile and logs never leave the browser.
+Everything is saved in the browser (`localStorage`). Signing in with Clerk (Google, Apple,
+Microsoft, email and more) is optional; while you are signed in, your profile and logs are also
+backed up under your email address in a private GitHub repository, so they come back on a new
+device. The app is hosted on Cloudflare Pages straight from GitHub, and the only server code is
+one small Pages Function that handles that backup. Signed out, nothing leaves the browser.
 
 Built with React 19, TypeScript and Vite.
 
@@ -51,8 +53,8 @@ Finishing a scheduled session does not move the plan on — the weekday decides.
 ```sh
 bun install
 bun run dev        # http://localhost:3000
-bun run verify     # calculation, content, Worker backup and simple-site checks (no network needed)
-bun run dev:worker # built site + /api/backup on http://localhost:8787 (bunx wrangler dev)
+bun run verify     # calculation, content, backup API and simple-site checks (no network needed)
+bun run dev:pages  # built site + /api/backup on http://localhost:8787 (bunx wrangler pages dev)
 bun run lint       # oxlint
 bun run build      # type-check + production build into dist/
 ```
@@ -90,7 +92,7 @@ runs and the Sign in button is simply switched off.
 
 5. Never put the **Secret Key** (`sk_test_…` / `sk_live_…`) in `.env.local`, in a `VITE_`
    variable or anywhere in this project. Vite bakes `VITE_` values into the public bundle, and
-   FORM does not need Clerk's secret key at all: the backup Worker checks session tokens against
+   FORM does not need Clerk's secret key at all: the backup API checks session tokens against
    Clerk's public keys (`/.well-known/jwks.json`).
 
 Vite bakes the publishable key into the static bundle at build time, so set the same variable in
@@ -119,7 +121,7 @@ Clearing browser data also signs you out.
   verified by Clerk — and manage their connected sign-in methods. The card's rows update by
   themselves when they come back.
 - **Delete account** asks for confirmation, deletes the backup file saved under the email (when
-  the backup Worker is set up) and then deletes the Clerk user (username, email, phone number and
+  the backup API is set up) and then deletes the Clerk user (username, email, phone number and
   password). The profile and logs on this device are left exactly as they are, and the saved
   account snapshot is removed.
 - Dashboard settings behind these: under **User & Authentication → User model**, switch on
@@ -128,47 +130,64 @@ Clearing browser data also signs you out.
   **Restrict changes**). If deletions are switched off, the card shows a message and nothing is
   deleted.
 
-## Backup under your email (Worker + GitHub repo)
+## Backup under your email (Cloudflare Pages + GitHub repo)
 
 When someone is signed in, FORM backs up their profile and logs (food, water, workouts, split
 plans, activities, and a session in progress) under their **email address**, so signing in on a
 new device brings everything back. Signed out, nothing leaves the browser.
 
-- The site is served by the small Worker in `worker/index.ts` (configured in `wrangler.jsonc`):
-  static files come from `dist/`, and only `/api/*` reaches the Worker.
-- The browser sends the Clerk session token as `Authorization: Bearer …`. The Worker verifies it
-  against the Clerk instance's public keys (`${CLERK_ISSUER}/.well-known/jwks.json`) and takes the
-  email from the token's `email` claim or, when the instance does not include one, from Clerk's
-  `/v1/me` for the same token. No Clerk secret key is used.
+- The site is hosted on **Cloudflare Pages** from the project's GitHub repository. Pages serves
+  the built site from `dist/` and runs the Pages Function in `functions/api/[[path]].ts` for
+  `/api/*` only (see `public/_routes.json`); that function hands the request to the backup code in
+  `worker/index.ts`. Every other path is a normal static file, and paths that do not exist fall
+  back to `index.html` (Pages' built-in single-page-app fallback), so reloading any page works.
+- The browser sends the Clerk session token as `Authorization: Bearer …`. The function verifies
+  it against the Clerk instance's public keys (`${CLERK_ISSUER}/.well-known/jwks.json`) and takes
+  the email from the token's `email` claim or, when the instance does not include one, from
+  Clerk's `/v1/me` for the same token. No Clerk secret key is used.
 - The backup is one JSON file per email: `users/<email>.json` (for example
-  `users/asha%40example.com.json`) in the GitHub repository, read and written through the GitHub
-  Contents API.
+  `users/asha%40example.com.json`) in the backup GitHub repository, read and written through the
+  GitHub Contents API.
 - On sign-in the app reads the backup. A device with nothing saved yet loads it straight away. A
   device that already has its own data is asked **Load your saved data?** first; Cancel keeps the
   device's data and the Profile card then offers **Back up this device** and **Load saved data**.
   Once in step, every change is pushed automatically after a short pause. The Profile card shows
   the status, and **Delete account** deletes the backup file too.
 
-To switch it on:
+### One-time setup
 
-1. Create a **private** GitHub repository for backups (any name, any branch — set `GITHUB_BRANCH`
-   to the branch name if it is not `main`). It can be empty: the Worker creates `users/` and the
-   file itself.
-2. Create a **fine-grained personal access token** limited to that repository with
-   **Contents: Read and write** (GitHub → Settings → Developer settings → Fine-grained tokens).
-3. Save the token as `GITHUB_TOKEN` in this workspace's Project Secrets form. It is a Worker
-   secret — never put it in `.env.local`, a `VITE_` variable or any file in the repository.
-4. In `wrangler.jsonc`, set `GITHUB_REPO` to `owner/name` (in `vars`, `env.development.vars` and
-   `env.production.vars`) and `GITHUB_BRANCH` if needed. `CLERK_ISSUER` is already set to the Clerk
-   instance URL (`https://…clerk.accounts.dev`; use the custom domain for a production instance).
-   `GITHUB_TOKEN` is listed in `secrets.required` for the root and both environments.
-5. Run `bun run build`, then press **Publish** in the workspace panel. Without `GITHUB_REPO` or
-   `GITHUB_TOKEN` the site still runs and the Profile card says what is missing.
+1. **On GitHub:** create two repositories (both can be private; the backup one can be empty):
+   - the project repository, for example `form`, which holds this code;
+   - the backup repository, for example `form-backups`, where each signed-in user gets one file.
+2. **In `wrangler.jsonc`:** set `GITHUB_REPO` to `owner/name` of the backup repository, for
+   example `"yourname/form-backups"`, in both `vars` (local + production) and `env.preview.vars`
+   (other branches), and set `GITHUB_BRANCH` if its default branch is not `main`. Commit and push
+   that change. `CLERK_ISSUER` is already set to the Clerk instance URL
+   (`https://…clerk.accounts.dev`; use the custom domain for a production instance). This file is
+   the source of truth for these variables — the Pages dashboard shows them read-only.
+3. **Backup token:** create a **fine-grained personal access token** limited to the backup
+   repository with **Contents: Read and write** (GitHub → Settings → Developer settings →
+   Fine-grained tokens). It is stored only as a secret in Cloudflare (step 4).
+4. **On Cloudflare:** open **Workers & Pages → Create → Pages → Connect to Git** (or, in the
+   dashboard, **Compute (Workers) → Workers & Pages → Create → Pages → Connect to Git**), choose
+   the project repository, and use these build settings:
+   - Framework preset: none (or Vite); build command: `bun install && bun run build`; output
+     directory: `dist`. The Pages build image already includes Bun.
+   - Project name: `form-fuel` (same `name` as in `wrangler.jsonc`).
+   - Under **Settings → Variables and Secrets**, add these for both Production and Preview:
+     - `VITE_CLERK_PUBLISHABLE_KEY` — plain variable, the Clerk publishable key (`pk_test_…` or
+       `pk_live_…`). It is baked into the browser bundle at build time and is public.
+     - `GITHUB_TOKEN` — secret, the token from step 3. Never put it in `.env.local`, a `VITE_`
+       variable or any file in the repository.
+5. Push to the production branch (usually `main`). Pages builds and deploys the site and the
+   function together. Without `GITHUB_REPO` or `GITHUB_TOKEN` the site still runs, and the Profile
+   backup card says what is missing.
 
-Local check without a GitHub repository: `bun run build`, then `bun run dev:worker` (runs
-`bunx wrangler dev`, serving the built site and `/api/backup` on `http://localhost:8787`). The Vite
-dev server proxies `/api` to `http://127.0.0.1:8787` while that is running; otherwise the app
-notices there is no backup Worker and behaves as before.
+Local check without GitHub or Cloudflare: `bun run build`, then `bun run dev:pages` (runs
+`bunx wrangler pages dev`, serving the built site and `/api/backup` on `http://localhost:8787`
+with the variables from `wrangler.jsonc`; add `--binding GITHUB_TOKEN=…` to try real backups). The
+Vite dev server proxies `/api` to `http://127.0.0.1:8787` while that is running; otherwise the app
+notices there is no backup API and behaves as before.
 
 Things to know:
 
@@ -176,19 +195,23 @@ Things to know:
   file stays in the repository until you delete it there.
 - Backups are last-write-wins: if two devices are both signed in and in step, the later save
   replaces the earlier one.
-- The files are plain JSON in your repository; only the repository owner and the Worker's token
-  can read them.
+- The files are plain JSON in your backup repository; only the repository owner and the Pages
+  function's token can read them.
 
-## Deploy
+## Deploy (GitHub → Cloudflare Pages)
 
-`bun run build` produces the site in `dist/`. The Worker (`wrangler.jsonc`, entry
-`worker/index.ts`) serves `dist/` and `/api/backup`, so deploy the project as a Worker — Freecode
-Publish does this from the workspace panel. If you want sign-in switched on, set
-`VITE_CLERK_PUBLISHABLE_KEY` in the host's build settings before building, and make sure the backup
-steps above are done.
+`bun run build` produces the site in `dist/`, and `functions/` holds the Pages Function that
+serves `/api/backup`. Cloudflare Pages builds from GitHub on every push to the production branch
+using the settings from step 4 above, and gives preview URLs for other branches.
 
-Static-only hosts (any folder upload of `dist/`) still work for the app and sign-in, but `/api`
-does not exist there, so nothing is backed up and the app quietly skips the backup card.
+- The Pages project needs access to the project repository: allow it in the Cloudflare Pages
+  GitHub App prompt when you connect the repository.
+- `wrangler.jsonc` in the repository is the Pages project configuration: output `./dist`, and
+  `CLERK_ISSUER`, `GITHUB_REPO`, `GITHUB_BRANCH` for production (`vars`) and preview
+  (`env.preview.vars`). Secrets (`GITHUB_TOKEN`) and the build-time `VITE_CLERK_PUBLISHABLE_KEY`
+  are set in the Pages dashboard, not in the file.
+- Any static host (or a plain folder upload of `dist/`) still works for the app and sign-in, but
+  `/api` does not exist there, so nothing is backed up and the app quietly skips the backup card.
 
 ## Notes
 

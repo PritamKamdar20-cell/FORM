@@ -1,46 +1,37 @@
 {
-  // FORM is a Vite single-page app whose only server code is the email-keyed
-  // backup Worker (`worker/index.ts`, `/api/backup`). Static files come from
-  // `dist/` (run `bun run build` first); every other request is served by the
-  // assets binding, only `/api/*` reaches the Worker.
+  // Cloudflare Pages project settings. Pages reads this file on every Git build
+  // (and `bun run dev:pages` uses it locally). `pages_build_output_dir` marks it
+  // as a Pages config: Pages serves the built site from `dist/`, runs the
+  // Functions in `functions/` for `/api/*` only (see `public/_routes.json`), and
+  // `functions/api/[[path]].ts` hands those requests to `worker/index.ts`.
+  //
+  // This file is the source of truth for the public `vars` below — the Pages
+  // dashboard shows them read-only. The secret `GITHUB_TOKEN` (fine-grained
+  // GitHub token with Contents: read and write on the backups repository) is
+  // NOT set here: add it in the Pages dashboard under Settings → Variables and
+  // Secrets, for both Production and Preview. Never commit it or put it in a
+  // `VITE_` variable.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "form-fuel",
-  "main": "worker/index.ts",
+  "pages_build_output_dir": "./dist",
   "compatibility_date": "2026-12-01",
-  "assets": {
-    "directory": "./dist",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
-  },
-  "observability": { "enabled": true },
-  // Public settings (not secrets). Backups are saved as users/<email>.json in
-  // GITHUB_REPO on GITHUB_BRANCH by the Worker, using the GITHUB_TOKEN secret
-  // (fine-grained GitHub token with Contents: read and write on that repo).
-  // Leave GITHUB_REPO empty until the repository exists: the app still works
-  // and the backup card says what is missing.
+  // Top-level vars apply to local development and production deployments;
+  // `env.preview` overrides them for preview deployments (other branch pushes).
+  // Set GITHUB_REPO to `owner/name` of the private repository that stores the
+  // backups (for example "pritam/form-backups"); leave `main` as GITHUB_BRANCH
+  // unless that repository's default branch is different.
   "vars": {
     "CLERK_ISSUER": "https://sought-molly-7194.clerk.accounts.dev",
     "GITHUB_REPO": "",
     "GITHUB_BRANCH": "main"
   },
-  "secrets": { "required": ["GITHUB_TOKEN"] },
   "env": {
-    "development": {
+    "preview": {
       "vars": {
         "CLERK_ISSUER": "https://sought-molly-7194.clerk.accounts.dev",
         "GITHUB_REPO": "",
         "GITHUB_BRANCH": "main"
-      },
-      "secrets": { "required": ["GITHUB_TOKEN"] }
-    },
-    "production": {
-      "vars": {
-        "CLERK_ISSUER": "https://sought-molly-7194.clerk.accounts.dev",
-        "GITHUB_REPO": "",
-        "GITHUB_BRANCH": "main"
-      },
-      "secrets": { "required": ["GITHUB_TOKEN"] }
+      }
     }
   }
 }
