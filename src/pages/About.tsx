@@ -202,7 +202,8 @@ export function About({ notify }: PageAPI) {
         <span>
           <strong>Sign-in is optional.</strong> Clerk handles it with Google, Apple or Microsoft, or your email,
           phone number or username, so FORM knows who you are on this screen. Your profile and logs stay in this
-          browser on this device and are never uploaded.
+          browser on this device and are never uploaded. You can change your email, username, phone number or
+          password — or delete your account — from Profile.
         </span>
       </p>
     </div>

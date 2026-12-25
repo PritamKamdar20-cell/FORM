@@ -248,6 +248,19 @@
   gap: 14px;
 }
 
+.account-card__actions {
+  display: grid;
+  gap: 8px;
+}
+
+.account-card__danger {
+  color: var(--danger);
+}
+
+.account-card__danger:hover:not(:disabled) {
+  background: rgba(190, 40, 20, 0.06);
+}
+
 .account-card__who {
   display: flex;
   align-items: center;

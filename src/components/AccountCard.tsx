@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, LogIn, LogOut, ShieldCheck } from "lucide-react";
+import { Check, LogIn, LogOut, ShieldCheck, Trash2, UserCog } from "lucide-react";
 import { SignInButton, useClerk, useSession, useUser } from "@clerk/react";
 import type { SignInMethod, SyncedAccount } from "../types";
 import {
@@ -99,9 +99,9 @@ function ClerkBody({
 }) {
   const { isLoaded, isSignedIn, user } = useUser();
   const { session } = useSession();
-  const { signOut } = useClerk();
+  const { signOut, openUserProfile } = useClerk();
   const askConfirm = useConfirm();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"signout" | "delete" | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
   const snapshot = isLoaded && isSignedIn && user ? buildAccountSnapshot(user, session ?? null, account) : null;
@@ -169,13 +169,38 @@ function ClerkBody({
     });
     if (!ok) return;
     setNote(null);
-    setBusy(true);
+    setBusy("signout");
     try {
       // Sends the browser back to Profile once Clerk has ended the session.
       await signOut({ redirectUrl: profileUrl() });
     } catch {
-      setBusy(false);
+      setBusy(null);
       const message = "Could not sign out. Check your connection and try again.";
+      setNote(message);
+      notify(message, "warn");
+    }
+  };
+
+  /** Deletes the Clerk account itself. Profile and logs on this device are left alone. */
+  const onDelete = async () => {
+    if (busy || !user) return;
+    const ok = await askConfirm({
+      title: "Delete your account?",
+      body: "This permanently deletes your Clerk account — username, email, phone number and password.",
+      detail: "It cannot be undone. Your profile and logs on this device stay exactly as they are.",
+      confirmLabel: "Delete account",
+      destructive: true,
+    });
+    if (!ok) return;
+    setNote(null);
+    setBusy("delete");
+    try {
+      await user.delete();
+      onSync?.(null);
+      notify("Your account was deleted.");
+    } catch {
+      setBusy(null);
+      const message = "Could not delete the account. Try again, or use Manage account to delete it.";
       setNote(message);
       notify(message, "warn");
     }
@@ -218,9 +243,35 @@ function ClerkBody({
         <p className="account-card__setup">
           Synced from Clerk and saved with your data in this browser. Clearing browser data signs you out here.
         </p>
-        <button type="button" className="btn btn--ghost btn--block" onClick={() => void onSignOut()} disabled={busy}>
-          <LogOut size={15} aria-hidden="true" /> {busy ? "Signing out…" : "Sign out"}
-        </button>
+        <div className="account-card__actions">
+          <button
+            type="button"
+            className="btn btn--ghost btn--block"
+            onClick={() => openUserProfile()}
+            disabled={busy !== null}
+          >
+            <UserCog size={15} aria-hidden="true" /> Manage account
+          </button>
+          <button
+            type="button"
+            className="btn btn--ghost btn--block account-card__danger"
+            onClick={() => void onDelete()}
+            disabled={busy !== null}
+          >
+            <Trash2 size={15} aria-hidden="true" /> {busy === "delete" ? "Deleting…" : "Delete account"}
+          </button>
+          <button
+            type="button"
+            className="btn btn--ghost btn--block"
+            onClick={() => void onSignOut()}
+            disabled={busy !== null}
+          >
+            <LogOut size={15} aria-hidden="true" /> {busy === "signout" ? "Signing out…" : "Sign out"}
+          </button>
+        </div>
+        <p className="account-card__setup">
+          Manage account opens Clerk&rsquo;s window to change your email, username (user ID), phone number or password.
+        </p>
       </div>
       {note && (
         <p className="account-card__note" role="status">

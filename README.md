@@ -87,6 +87,21 @@ credential and nothing is sent anywhere). **Sign out** on the card ends the Cler
 removes the snapshot after a confirmation; your profile and logs stay exactly as they are.
 Clearing browser data also signs you out.
 
+**Changing or deleting the account**
+
+- **Manage account** on the card opens Clerk's own account window. There a signed-in person can
+  change their email address, username (their user ID), phone number and password — each change is
+  verified by Clerk — and manage their connected sign-in methods. The card's rows update by
+  themselves when they come back.
+- **Delete account** asks for confirmation, then deletes the Clerk user (username, email, phone
+  number and password). The profile and logs on this device are left exactly as they are, and the
+  saved account snapshot is removed.
+- Dashboard settings behind these: under **User & Authentication → User model**, switch on
+  **Allow users to delete their accounts** (needed for deleting from Clerk's window too) and make
+  sure email address, phone number and username are editable (not restricted under
+  **Restrict changes**). If deletions are switched off, the card shows a message and nothing is
+  deleted.
+
 ## Deploy
 
 `bun run build` produces a static site in `dist/`. Upload that folder to any static host
