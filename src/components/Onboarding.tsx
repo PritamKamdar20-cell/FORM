@@ -34,7 +34,7 @@ const GOAL_KEYS: Goal[] = ["lose", "maintain", "gain"];
  * signs the person in, and this screen is replaced by the app with their data.
  */
 function OnboardCloud() {
-  const { state, retry } = useCloud();
+  const { state, retry, loadSaved } = useCloud();
   if (!clerkPublishableKey()) return null;
 
   if (state.kind === "checking") {
@@ -47,14 +47,37 @@ function OnboardCloud() {
   }
   if (state.kind === "off") {
     return (
-      <div className="onboard__cloud">
-        <CloudUpload size={16} aria-hidden="true" />
-        <span>Already have an account? Sign in to bring back your profile and logs on this device.</span>
+      <section className="onboard__cloud onboard__cloud--account" aria-labelledby="onboard-cloud-title">
+        <span className="onboard__cloud-icon" aria-hidden="true">
+          <CloudUpload size={18} />
+        </span>
+        <div className="onboard__cloud-copy">
+          <p className="onboard__cloud-title" id="onboard-cloud-title">
+            Already have an account?
+          </p>
+          <p className="onboard__cloud-text">
+            Sign in and your profile, logs and plans from your other device come back on this one.
+          </p>
+        </div>
         <SignInButton mode="modal" fallbackRedirectUrl={profileUrl()} signUpFallbackRedirectUrl={profileUrl()}>
-          <button type="button" className="btn btn--ghost onboard__cloud-btn">
+          <button type="button" className="btn btn--ink onboard__cloud-btn">
             <LogIn size={14} aria-hidden="true" /> Sign in
           </button>
         </SignInButton>
+      </section>
+    );
+  }
+  if (state.kind === "paused") {
+    return (
+      <div className="onboard__cloud onboard__cloud--warn" role="status">
+        <CloudUpload size={16} aria-hidden="true" />
+        <span>
+          Signed in as <strong>{state.email}</strong>, but this device already has its own data. Load your saved data to
+          replace it.
+        </span>
+        <button type="button" className="btn btn--ghost onboard__cloud-btn" onClick={() => void loadSaved()}>
+          Load saved data
+        </button>
       </div>
     );
   }

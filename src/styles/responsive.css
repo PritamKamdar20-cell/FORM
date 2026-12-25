@@ -626,6 +626,11 @@
     padding: 18px 16px 38px;
   }
 
+  .onboard__cloud--account .onboard__cloud-btn {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+
   .onboard__top {
     gap: 8px;
     padding-bottom: 14px;

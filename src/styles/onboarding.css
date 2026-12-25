@@ -609,3 +609,61 @@
   border-color: rgba(193, 70, 47, 0.35);
   color: var(--danger);
 }
+
+/* The signed-out "Already have an account?" choice: a little more presence than
+   the status bars, since on a new device it is the shortcut to the saved data. */
+.onboard__cloud--account {
+  align-items: center;
+  gap: 12px 14px;
+  padding: 14px 16px;
+  border-color: var(--line-strong);
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  font-size: 13px;
+}
+
+.onboard__cloud--account > .onboard__cloud-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--orange-soft);
+  color: var(--orange-2);
+  overflow-wrap: normal;
+}
+
+.onboard__cloud-copy {
+  display: flex;
+  flex: 1 1 200px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.onboard__cloud-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.onboard__cloud-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.onboard__cloud--account .onboard__cloud-btn {
+  flex: 0 0 auto;
+  margin-left: auto;
+  min-height: 38px;
+  padding: 8px 16px;
+  font-size: 13px;
+}
