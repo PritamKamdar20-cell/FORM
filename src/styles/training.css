@@ -927,6 +927,48 @@
   margin-top: -4px;
   font-size: 0.82rem;
 }
+.plan-days {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.plan-days li {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--bone) 55%, #fff);
+}
+.plan-days__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.plan-days__head strong {
+  min-width: 0;
+  font-size: 0.8rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.plan-days__head span {
+  flex-shrink: 0;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.plan-days p {
+  margin: 3px 0 0;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
 
 /* ---------- custom session + split: the modal ---------- */
 .plan-flow {
@@ -985,6 +1027,20 @@
   font-size: 0.72rem;
   line-height: 1.45;
   color: var(--ink-soft);
+}
+.split-card__days b {
+  margin-left: 4px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  opacity: 0.55;
+}
+.plan-step__label--days {
+  margin-top: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.plan-add-day {
+  justify-self: start;
 }
 .split-card--custom .split-card__top strong {
   display: inline-flex;
@@ -1388,6 +1444,59 @@
     padding: 18px;
   }
   .plan-empty .btn {
+    max-width: 100%;
+  }
+}
+
+/* Narrow phones: exercise rows in the split editor put their controls under the name */
+@media (max-width: 560px) {
+  .plan-day {
+    padding: 11px;
+  }
+  .plan-ex-list li {
+    grid-template-columns: auto minmax(46px, 66px) 28px;
+    grid-template-areas:
+      "name name name"
+      "stepper reps remove";
+    gap: 8px 6px;
+    padding: 7px 8px;
+  }
+  .plan-ex-list__name {
+    grid-area: name;
+  }
+  .plan-ex-list li > .stepper {
+    grid-area: stepper;
+    min-width: 0;
+    justify-self: start;
+    padding: 3px;
+  }
+  .plan-ex-list .stepper button {
+    width: 28px;
+    height: 28px;
+  }
+  .plan-ex-list .stepper__value {
+    font-size: 15px;
+    padding: 0 2px;
+  }
+  .plan-ex-list__reps {
+    grid-area: reps;
+    min-width: 0;
+  }
+  .plan-ex-list li > .icon-btn {
+    grid-area: remove;
+    justify-self: end;
+  }
+  .plan-day__add {
+    display: flex;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+  .plan-day__add select {
+    flex: 1 1 0;
+    width: 100%;
+    min-width: 0;
     max-width: 100%;
   }
 }

@@ -36,7 +36,7 @@ const DESK_ROWS = [
   {
     term: "Plans",
     icon: ListChecks,
-    text: "Custom session + split: pick push / pull / legs, upper / lower, full body + intervals or your own days, choose which weekdays you train and which you rest, and the card recommends today's session — or a rest day.",
+    text: "Custom session + split: pick push / pull / legs, upper / lower, full body + intervals or your own days; every day keeps its own exercises, you choose which weekdays you train and which you rest, and the card recommends today's session — or a rest day.",
   },
 ];
 

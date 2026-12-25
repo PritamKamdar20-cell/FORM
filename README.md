@@ -26,21 +26,25 @@ Built with React 19, TypeScript and Vite.
 
 ## Custom session + split
 
-The **Custom session** button on Training (gym) opens one flow that merges sessions, splits and their week:
+The **Custom session** button on Training (gym) opens one flow that merges sessions, splits, the
+week and each day's exercises:
 
 1. **Pick a split** — a split you already saved, one of the ready-made splits (Push / Pull / Legs,
    Upper / Lower, Full body + intervals — each with a recommended week), or **Build a custom split**
-   from scratch. Building lets you name the split, add days, pick exercises from the library with
-   sets and reps.
-2. **Plan your week** — choose what you do on each weekday, Monday to Sunday: a session or **Rest**.
-   A suggested week spreads the days evenly and you can change any weekday. Save the split, or
-   **Save & start today** when today is a training day.
+   from scratch.
+2. **Plan your week & exercises** — name the split and choose what you do on each weekday, Monday
+   to Sunday: a session or **Rest**. Then edit each day's own exercise list: ready-made and saved
+   splits come prefilled, and for every day you can add several exercises, change sets and reps,
+   remove exercises, rename the day or add and delete days. Every day's exercises are saved
+   separately with the split. Save the split, or **Save & start today** when today is a training
+   day.
 
-Each saved split is stored on this device and shown as a card with its seven-day week, what today
-recommends (`Start today · Push`), or **Rest day today** with a **Start … early** button for the
-next session. Splits saved before weekdays existed keep rotating through their days after each
-finished session; pick one and save it to give it a weekday schedule. Finishing a scheduled session
-does not move the plan on — the weekday decides.
+Each saved split is stored on this device and shown as a card with its seven-day week, each day and
+its exercises (next to the weekdays that train it), what today recommends (`Start today · Push`),
+or **Rest day today** with a **Start … early** button for the next session. Starting a day loads
+that day's exercises into the session logger. Splits saved before weekdays existed keep rotating
+through their days after each finished session; pick one and save it to give it a weekday schedule.
+Finishing a scheduled session does not move the plan on — the weekday decides.
 
 ## Run locally
 

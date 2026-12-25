@@ -679,7 +679,7 @@ export function Training({ state, profile, update, notify }: PageAPI) {
                       <div className="plan-card__top">
                         <div>
                           <span className="plan-card__badge">
-                            {plan.split ? "Ready-made split" : "Custom split"} · {week ? "weekly" : "rotating"}
+                            {plan.split ? "Split" : "Custom split"} · {week ? "weekly" : "rotating"}
                           </span>
                           <h3>{plan.name}</h3>
                         </div>
@@ -716,6 +716,39 @@ export function Training({ state, profile, update, notify }: PageAPI) {
                           ))}
                         </div>
                       )}
+                      <ul className="plan-days" aria-label={`Exercises in ${plan.name}`}>
+                        {plan.days.map((day, i) => {
+                          const weekdays = week
+                            ? week
+                                .map((slot, wd) => (slot === i ? WEEKDAYS[wd] : null))
+                                .filter((d): d is (typeof WEEKDAYS)[number] => d !== null)
+                            : [];
+                          return (
+                            <li key={day.id}>
+                              <div className="plan-days__head">
+                                <strong>{day.label}</strong>
+                                <span>
+                                  {week
+                                    ? weekdays.length > 0
+                                      ? weekdays.join(" · ")
+                                      : "Not scheduled"
+                                    : `${day.exercises.length} exercise${day.exercises.length === 1 ? "" : "s"}`}
+                                </span>
+                              </div>
+                              <p>
+                                {day.exercises.length === 0
+                                  ? "No exercises yet"
+                                  : day.exercises
+                                      .map(
+                                        (ex) =>
+                                          `${EXERCISE_MAP[ex.exerciseId]?.name ?? ex.exerciseId} ${ex.sets} × ${ex.reps}`,
+                                      )
+                                      .join(" · ")}
+                              </p>
+                            </li>
+                          );
+                        })}
+                      </ul>
                       <p className="plan-card__meta">
                         {done === 0 ? "Not started" : `${done} session${done === 1 ? "" : "s"} done`}
                         {todayLabel
