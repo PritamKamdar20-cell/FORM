@@ -194,6 +194,8 @@ export interface AppState {
   plans: TrainingPlan[];
   /** Outdoor games, walks, swims — anything that is not a gym session. */
   activities: ActivityEntry[];
+  /** Activity ids pinned to the top of the Games and Other activity lists, in pin order. */
+  pins: string[];
   /** Signed-in Clerk account synced into this browser, if any. */
   account?: SyncedAccount;
 }

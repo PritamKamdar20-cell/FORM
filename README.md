@@ -19,8 +19,10 @@ Built with React 19, TypeScript and Vite.
 - **Training** — split into four divisions:
   - **Gym / calisthenics** — live session logger and **Custom session + split** (below), plus the exercise library with a reference photo and an anatomy plate showing the worked muscles (red = primary, yellow = supporting).
   - **Games** — team and racket sports such as football, cricket, basketball, badminton and tennis.
+    Pin a game (the pin on its card) to keep it at the top of the list.
   - **Yoga** — ready-made yoga flows, the yoga pose library, and a log for yoga and pilates classes.
-  - **Other activity** — walks, runs, swims, rides, winter days and studio classes.
+  - **Other activity** — walks, runs, swims, rides, winter days and studio classes. Pin your usual
+    ones to keep them at the top, just like games.
 
   Every division counts toward the same week, today's log and session history.
 - **Profile** — optional Clerk sign-in or sign-up (Google, Apple, Microsoft, email, phone number, username), name, date of birth, body numbers, goal, units and diet.
@@ -133,7 +135,7 @@ Clearing browser data also signs you out.
 ## Backup under your email (Cloudflare Pages + GitHub repo)
 
 When someone is signed in, FORM backs up their profile and logs (food, water, workouts, split
-plans, activities, and a session in progress) under their **email address**, so signing in on a
+plans, activities, pinned activities, and a session in progress) under their **email address**, so signing in on a
 new device brings everything back. Signed out, nothing leaves the browser.
 
 - The site is hosted on **Cloudflare Pages** from the project's GitHub repository. Pages serves

@@ -297,8 +297,10 @@ async function writeBackup(
 /* ------------------------------------------------------------------ routes */
 
 /**
- * Keeps only the eight data fields of a backup, in a fixed order, or returns
+ * Keeps only the nine data fields of a backup, in a fixed order, or returns
  * null when the shape is wrong (the browser's Clerk snapshot is never stored).
+ * Backups saved before pinned activities existed have no `pins` and load with
+ * an empty list.
  */
 export function cleanData(raw: unknown): Record<string, unknown> | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -309,6 +311,7 @@ export function cleanData(raw: unknown): Record<string, unknown> | null {
   if (profile === undefined || active === undefined) return null;
   if (!Array.isArray(src.food) || !Array.isArray(src.workouts) || !Array.isArray(src.plans) || !Array.isArray(src.activities)) return null;
   if (!isRecord(src.water)) return null;
+  const pins = Array.isArray(src.pins) ? src.pins.filter((v): v is string => typeof v === "string").slice(0, 50) : [];
   return {
     profile,
     onboarded: src.onboarded === true,
@@ -318,6 +321,7 @@ export function cleanData(raw: unknown): Record<string, unknown> | null {
     active,
     plans: src.plans,
     activities: src.activities,
+    pins,
   };
 }
 

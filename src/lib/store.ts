@@ -1,6 +1,7 @@
 import type { AppState, Profile, SignInMethod, SyncedAccount } from "../types";
 import { useState, useEffect } from "react";
 import { birthDateFromAge } from "./age";
+import { sanitizePins } from "../data/activities";
 
 const KEY = "form.state.v1";
 
@@ -14,6 +15,7 @@ export const emptyState: AppState = {
   active: null,
   plans: [],
   activities: [],
+  pins: [],
 };
 
 type LegacyState = {
@@ -59,6 +61,7 @@ function normalize(parsed: StoredState): AppState {
     profile: upgradeProfile(base.profile),
     plans: Array.isArray(parsed.plans) ? parsed.plans : [],
     activities: Array.isArray(parsed.activities) ? parsed.activities.filter((a) => a && typeof a.kcal === "number") : [],
+    pins: sanitizePins(parsed.pins),
     workouts: Array.isArray(parsed.workouts) ? parsed.workouts : [],
     food: Array.isArray(parsed.food) ? parsed.food : [],
     water: parsed.water && typeof parsed.water === "object" ? parsed.water : {},

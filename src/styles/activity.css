@@ -71,6 +71,21 @@
   gap: 10px;
 }
 
+/* A tile and its pin control share one wrapper, so the pin rides along on hover. */
+.activity-tile-wrap {
+  position: relative;
+  display: grid;
+  transition: transform 0.16s ease;
+}
+
+.activity-tile-wrap:hover {
+  transform: translateY(-2px);
+}
+
+.activity-tile-wrap .activity-tile {
+  height: 100%;
+}
+
 .activity-tile {
   position: relative;
   display: grid;
@@ -81,13 +96,59 @@
   background: rgba(255, 255, 255, 0.45);
   text-align: left;
   cursor: pointer;
-  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+  transition: border-color 0.16s ease, background 0.16s ease;
 }
 
 .activity-tile:hover {
-  transform: translateY(-2px);
   border-color: var(--line-strong);
   background: #fff;
+}
+
+.activity-tile-wrap.is-pinned .activity-tile {
+  border-color: var(--ink);
+  background: #fff;
+}
+
+.activity-pin {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.activity-pin:hover {
+  background: var(--bone-2);
+  color: var(--ink);
+}
+
+.activity-pin:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 2px;
+}
+
+.activity-pin[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--bone);
+}
+
+.activity-pin-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-3);
 }
 
 .activity-tile:focus-visible {
@@ -125,23 +186,6 @@
   gap: 4px;
   font-size: 12px;
   color: var(--ink-3);
-}
-
-.activity-tile__add {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--bone-2);
-  color: var(--ink);
-}
-
-.activity-tile:hover .activity-tile__add {
-  background: var(--orange);
 }
 
 .activity-empty {

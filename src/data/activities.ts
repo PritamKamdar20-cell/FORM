@@ -131,3 +131,47 @@ export function activityDivision(preset: Pick<ActivityPreset, "id" | "kind">): A
 export function activitiesForDivision(division: ActivityDivision): ActivityPreset[] {
   return ACTIVITIES.filter((a) => activityDivision(a) === division);
 }
+
+/** Most activities one person can pin. */
+export const MAX_PINS = 12;
+
+/**
+ * Pinning keeps someone's usual games and other activities at the top of the
+ * list. Yoga has only two presets, so pins are offered for the Games and Other
+ * activity divisions only.
+ */
+export function canPinDivision(division: ActivityDivision): boolean {
+  return division === "games" || division === "other";
+}
+
+/** Keeps only real, pin-able activity ids, in order and without duplicates. */
+export function sanitizePins(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const value of raw) {
+    if (typeof value !== "string" || out.includes(value)) continue;
+    const preset = ACTIVITY_MAP[value];
+    if (!preset || !canPinDivision(activityDivision(preset))) continue;
+    out.push(value);
+    if (out.length >= MAX_PINS) break;
+  }
+  return out;
+}
+
+/** Adds an activity to the pin list, or takes it out when it is already pinned. */
+export function togglePin(pins: string[], id: string): string[] {
+  if (pins.includes(id)) return pins.filter((p) => p !== id);
+  return pins.length >= MAX_PINS ? pins : [...pins, id];
+}
+
+/** Pinned items first (in pin order), everything else in its original order. */
+export function orderByPins<T extends { id: string }>(list: T[], pins: string[]): T[] {
+  const rank = (id: string) => {
+    const i = pins.indexOf(id);
+    return i === -1 ? pins.length + 1 : i;
+  };
+  return list
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => rank(a.item.id) - rank(b.item.id) || a.index - b.index)
+    .map((x) => x.item);
+}

@@ -1,15 +1,20 @@
 import { useMemo, useState } from "react";
-import { Flame, Plus, Search, Timer, Trash2 } from "lucide-react";
+import { Flame, Pin, Plus, Search, Timer, Trash2 } from "lucide-react";
 import type { ActivityDivision, ActivityKind, ActivityPreset, IntensityKey } from "../types";
 import type { PageAPI } from "../lib/pageTypes";
 import {
   ACTIVITY_KINDS,
   INTENSITY,
   KIND_LABEL,
+  MAX_PINS,
   activityDivision,
   activityKcal,
   activitiesForDivision,
+  canPinDivision,
   effectiveMet,
+  orderByPins,
+  sanitizePins,
+  togglePin,
 } from "../data/activities";
 import { dayKey, lastNDays, uid } from "../lib/calc";
 import { SectionHead, Stepper, Chip, EmptyState, Modal } from "./ui";
@@ -59,6 +64,8 @@ export function ActivityLog({
   const [intensity, setIntensity] = useState<IntensityKey>("steady");
 
   const copy = COPY[division];
+  const canPin = canPinDivision(division);
+  const pins = useMemo(() => sanitizePins(state.pins), [state.pins]);
   const presets = useMemo(() => activitiesForDivision(division), [division]);
   // Only offer the kind chips this division actually has (yoga has a single kind).
   const kinds = useMemo(() => {
@@ -80,6 +87,9 @@ export function ActivityLog({
     const q = query.trim().toLowerCase();
     return presets.filter((a) => (kind === "all" || a.kind === kind) && (!q || a.name.toLowerCase().includes(q)));
   }, [presets, kind, query]);
+  // Pinned games / activities come first, in the order they were pinned.
+  const ordered = useMemo(() => (canPin ? orderByPins(list, pins) : list), [list, pins, canPin]);
+  const pinnedHere = canPin ? presets.filter((a) => pins.includes(a.id)).length : 0;
 
   const previewKcal = picked ? activityKcal(picked.met, profile.weightKg, minutes, intensity) : 0;
 
@@ -105,6 +115,16 @@ export function ActivityLog({
     update((s) => ({ ...s, activities: [...s.activities, entry] }));
     notify(`${picked.name} logged — about ${entry.kcal} kcal.`);
     setPicked(null);
+  };
+
+  const pin = (activity: ActivityPreset) => {
+    const on = !pins.includes(activity.id);
+    if (on && pins.length >= MAX_PINS) {
+      notify(`You can pin up to ${MAX_PINS} activities. Unpin one first.`);
+      return;
+    }
+    update((s) => ({ ...s, pins: sanitizePins(togglePin(s.pins, activity.id)) }));
+    notify(on ? `Pinned “${activity.name}”.` : `Unpinned “${activity.name}”.`);
   };
 
   const remove = async (id: string, name: string) => {
@@ -160,19 +180,39 @@ export function ActivityLog({
         )}
       </div>
 
+      {canPin && pinnedHere === 0 && (
+        <p className="activity-pin-hint">
+          <Pin size={12} /> Pin your usual {division === "games" ? "games" : "activities"} to keep them at the top.
+        </p>
+      )}
+
       <div className="activity-grid">
-        {list.map((a) => (
-          <button type="button" className="activity-tile" key={a.id} onClick={() => open(a)}>
-            <span className={`activity-tile__kind is-${a.kind}`}>{KIND_LABEL[a.kind]}</span>
-            <strong>{a.name}</strong>
-            <span className="activity-tile__meta">
-              <Timer size={12} /> ~{activityKcal(a.met, profile.weightKg, 60)} kcal / hour
-            </span>
-            <span className="activity-tile__add" aria-hidden="true">
-              <Plus size={14} />
-            </span>
-          </button>
-        ))}
+        {ordered.map((a) => {
+          const isPinned = canPin && pins.includes(a.id);
+          return (
+            <div className={`activity-tile-wrap${isPinned ? " is-pinned" : ""}`} key={a.id}>
+              <button type="button" className="activity-tile" onClick={() => open(a)}>
+                <span className={`activity-tile__kind is-${a.kind}`}>{KIND_LABEL[a.kind]}</span>
+                <strong>{a.name}</strong>
+                <span className="activity-tile__meta">
+                  <Timer size={12} /> ~{activityKcal(a.met, profile.weightKg, 60)} kcal / hour
+                </span>
+              </button>
+              {canPin && (
+                <button
+                  type="button"
+                  className="activity-pin"
+                  aria-pressed={isPinned}
+                  aria-label={isPinned ? `Unpin ${a.name}` : `Pin ${a.name} to the top`}
+                  title={isPinned ? "Unpin" : "Pin to the top"}
+                  onClick={() => pin(a)}
+                >
+                  <Pin size={13} fill={isPinned ? "currentColor" : "none"} />
+                </button>
+              )}
+            </div>
+          );
+        })}
         {list.length === 0 && <p className="activity-empty">Nothing matches “{query}”. Try a broader word.</p>}
       </div>
 
