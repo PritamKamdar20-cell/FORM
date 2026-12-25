@@ -27,6 +27,8 @@
  */
 import { decodeProtectedHeader, importJWK, jwtVerify, type JWK, type JWTPayload } from "jose";
 
+import { SCOUT_LIMITS, SCOUT_MONTHS, scoutYouTube, type ScoutMonth } from "./scout";
+
 export interface Env {
   ASSETS?: { fetch: (request: Request) => Promise<Response> };
   /** Clerk instance URL, e.g. https://your-app.clerk.accounts.dev */
@@ -37,6 +39,11 @@ export interface Env {
   GITHUB_BRANCH?: string;
   /** Secret: fine-grained GitHub token with Contents: read and write. */
   GITHUB_TOKEN?: string;
+  /**
+   * Optional secret: YouTube Data API v3 key for Arc Scout. Without it the
+   * scout reads YouTube's public search results page instead.
+   */
+  YOUTUBE_API_KEY?: string;
   /**
    * Only for local testing: point the API at a fake GitHub (`wrangler pages
    * dev` + a loopback server). Accepts https URLs and http on 127.0.0.1/localhost;
@@ -298,11 +305,15 @@ async function writeBackup(
 /* ------------------------------------------------------------------ routes */
 
 /**
- * Keeps only the ten data fields of a backup, in a fixed order, or returns
+ * Keeps only the twelve data fields of a backup, in a fixed order, or returns
  * null when the shape is wrong (the browser's Clerk snapshot is never stored).
- * Backups saved before pinned activities or custom flows existed have no `pins`
- * / `flows` and load with empty lists.
+ * Backups saved before pinned activities, custom flows or Winter Arc progress
+ * existed have no `pins` / `flows` / `arcChallenges` / `arcPicks` and load with
+ * empty ones.
  */
+/** Shape of a saved Winter Arc tick: "<season>:<challenge slug>" or "<season>:<month>:pick:<videoId>". */
+const ARC_TICK = /^\d{4}–\d{2}:(?:[a-z0-9-]{1,40}|(?:november|december|january|february):pick:[A-Za-z0-9_-]{11})$/;
+
 export function cleanData(raw: unknown): Record<string, unknown> | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const src = raw as Record<string, unknown>;
@@ -313,6 +324,30 @@ export function cleanData(raw: unknown): Record<string, unknown> | null {
   if (!Array.isArray(src.food) || !Array.isArray(src.workouts) || !Array.isArray(src.plans) || !Array.isArray(src.activities)) return null;
   if (!isRecord(src.water)) return null;
   const pins = Array.isArray(src.pins) ? src.pins.filter((v): v is string => typeof v === "string").slice(0, 50) : [];
+  const arcPicks = Array.isArray(src.arcPicks)
+    ? src.arcPicks
+        .filter((v): v is Record<string, unknown> => isRecord(v))
+        .map((p) => ({
+          monthKey: typeof p.monthKey === "string" ? p.monthKey : "",
+          videoId: typeof p.videoId === "string" ? p.videoId : "",
+          title: typeof p.title === "string" ? p.title.slice(0, 140) : "",
+          channel: typeof p.channel === "string" ? p.channel.slice(0, 80) : "",
+          task: typeof p.task === "string" ? p.task.slice(0, 160) : "",
+          addedAt: typeof p.addedAt === "number" && Number.isFinite(p.addedAt) && p.addedAt > 0 ? Math.round(p.addedAt) : 0,
+        }))
+        .filter((p) => /^\d{4}–\d{2}:(november|december|january|february)$/.test(p.monthKey) && /^[A-Za-z0-9_-]{11}$/.test(p.videoId) && p.title.trim() !== "" && p.channel.trim() !== "" && p.task.trim() !== "")
+        .slice(-24)
+    : [];
+  const rawTicks: Record<string, unknown> | null = src.arcChallenges && typeof src.arcChallenges === "object" && !Array.isArray(src.arcChallenges) ? (src.arcChallenges as Record<string, unknown>) : null;
+  const arcChallenges: Record<string, true> = {};
+  if (rawTicks) {
+    let kept = 0;
+    for (const [key, value] of Object.entries(rawTicks)) {
+      if (value !== true || !ARC_TICK.test(key)) continue;
+      arcChallenges[key] = true;
+      if ((kept += 1) >= 400) break;
+    }
+  }
   const flows = Array.isArray(src.flows)
     ? src.flows
         .filter((v): v is Record<string, unknown> => isRecord(v))
@@ -338,6 +373,8 @@ export function cleanData(raw: unknown): Record<string, unknown> | null {
     activities: src.activities,
     pins,
     flows,
+    arcChallenges,
+    arcPicks,
   };
 }
 
@@ -415,6 +452,53 @@ export async function handleBackup(request: Request, env: Env, deps: WorkerDeps)
   return fail(409, "conflict", "The backup changed at the same moment. Try again.");
 }
 
+/**
+ * Arc Scout: `GET /api/winter-arc/scout?month=december&season=2026–27&exclude=<ids>&limit=4`.
+ * Read-only and needs no sign-in. Answers `{ month, season, source, picks }`
+ * with the ranked YouTube picks (see worker/scout.ts), or 502 when YouTube
+ * cannot be reached at all.
+ */
+export async function handleScout(request: Request, env: Env, deps: WorkerDeps): Promise<Response> {
+  const method = request.method.toUpperCase();
+  if (method !== "GET" && method !== "HEAD") return fail(405, "method_not_allowed", "Use GET.");
+  const url = new URL(request.url);
+  const q = url.searchParams;
+  const month = q.get("month") ?? "";
+  if (!SCOUT_MONTHS.includes(month as ScoutMonth)) {
+    return fail(400, "bad_request", "Send ?month=november, december, january or february.");
+  }
+  const rawSeason = q.get("season") ?? "";
+  const season = /^\d{4}–\d{2}$/.test(rawSeason) ? rawSeason : "";
+  const exclude = (q.get("exclude") ?? "")
+    .split(",")
+    .map((v) => v.trim())
+    .filter((v) => /^[A-Za-z0-9_-]{11}$/.test(v))
+    .slice(0, SCOUT_LIMITS.maxExclude);
+  const rawLimit = Number(q.get("limit") ?? SCOUT_LIMITS.defaultLimit);
+  const limit = Number.isFinite(rawLimit) ? Math.min(SCOUT_LIMITS.maxLimit, Math.max(1, Math.floor(rawLimit))) : SCOUT_LIMITS.defaultLimit;
+
+  const outcome = await scoutYouTube({
+    month: month as ScoutMonth,
+    now: new Date(deps.now()),
+    exclude,
+    limit,
+    apiKey: env.YOUTUBE_API_KEY?.trim() || undefined,
+    // WorkerDeps.fetch takes a URL string; widen it back to the standard fetch shape for the scout.
+    fetchImpl: ((input: RequestInfo | URL, init?: RequestInit) =>
+      deps.fetch(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url, init)) as typeof fetch,
+  });
+  if (!outcome.ok) {
+    return json({ error: "youtube_unreachable", message: "Arc Scout couldn't reach YouTube just now. Try again in a minute." }, 502);
+  }
+  return json({
+    month,
+    season,
+    source: outcome.source,
+    queries: outcome.queries,
+    picks: outcome.picks,
+  });
+}
+
 export async function handle(request: Request, env: Env, deps: Partial<WorkerDeps> = {}): Promise<Response> {
   const d: WorkerDeps = {
     fetch: deps.fetch ?? ((input, init) => fetch(input, init)),
@@ -422,6 +506,7 @@ export async function handle(request: Request, env: Env, deps: Partial<WorkerDep
   };
   const url = new URL(request.url);
   if (url.pathname === "/api/backup") return handleBackup(request, env, d);
+  if (url.pathname === "/api/winter-arc/scout") return handleScout(request, env, d);
   if (url.pathname.startsWith("/api/")) return fail(404, "not_found", "Unknown API route.");
   if (env.ASSETS) return env.ASSETS.fetch(request);
   return new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });

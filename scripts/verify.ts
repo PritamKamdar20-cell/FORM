@@ -37,6 +37,9 @@ import { FLOW_REST, FLOW_RESTS, MAX_FLOW_POSES, MAX_FLOWS, YOGA_POSES, flowMinut
 import { MAX_HOLD, MIN_HOLD, TIMED_SECONDS, clampHold, clockText, durationText, holdSeconds, holdStep, isTimedExercise, timedExerciseIds } from "../src/data/timed";
 import { MOVE_BASICS, SAFETY_OVERRIDES, avoidFor, hasOwnSafety, safetyFor } from "../src/data/safety";
 import { ACTIVITIES, ACTIVITY_KINDS, MAX_PINS, activitiesForDivision, activityDivision, activityKcal, canPinDivision, effectiveMet, orderByPins, sanitizePins, togglePin } from "../src/data/activities";
+import { MAX_ARC_PICKS, WINTER_ARC_EDITIONS, WINTER_ARC_MONTHS, YOUTUBE_ID, arcChallengeKey, arcDateKey, arcDaysBetween, arcMonthKey, arcPickTickKey, challengeSearchUrl, challengeUrl, challengesForMonth, latestWinterArcEdition, sanitizeArcChallenges, sanitizeArcPicks, winterArcEdition, winterArcEditionFor, winterArcKey, winterArcSeasonStarting, winterArcStatus } from "../src/data/winterArc";
+import { addArcPick, isPickAdded, toggleArcChallenge, winterArcView } from "../src/lib/winterArc";
+import { WinterArcCard } from "../src/components/WinterArcCard";
 import { MOTION, MUSCLE_SPOTS } from "../src/data/motion";
 import { COMMONS_PHOTOS, DB_PHOTOS, EXTRA_PHOTOS, FREE_EXERCISE_DB_BASE, mediaFor } from "../src/data/formMedia";
 import { ageHint, ageOf, ageOn, birthDateFromAge, parseBirthDate } from "../src/lib/age";
@@ -166,7 +169,7 @@ check("Every kind has activities", ACTIVITY_KINDS.every((k) => ACTIVITIES.some((
 check("Outdoor games are covered", ["Football / soccer", "Basketball, game", "Cricket, match", "Badminton, singles"].every((n) => ACTIVITIES.some((a) => a.name === n)), `${ACTIVITIES.length} activities`);
 check("Activity totals add up", sumActivity([{ minutes: 30, kcal: 200 }, { minutes: 15, kcal: 90 }]).kcal === 290 && sumActivity([{ minutes: 30, kcal: 200 }]).minutes === 30);
 
-// Removed for good: the step counter and the Winter Arc season
+// Removed for good: the step counter (Winter Arc is back as a YouTube challenge list)
 {
   const types = readFileSync("src/types.ts", "utf8");
   const indexCss = readFileSync("src/index.css", "utf8");
@@ -180,38 +183,132 @@ check("Activity totals add up", sumActivity([{ minutes: 30, kcal: 200 }, { minut
   const exercisesSrc = readFileSync("src/data/exercises.ts", "utf8");
   const htmlSrc = readFileSync("index.html", "utf8");
 
-  check("Winter Arc modules, card and styles are deleted", ["src/components/WinterArcCard.tsx", "src/data/winterArc.ts", "src/lib/winterArc.ts", "src/styles/winter-arc.css"].every((p) => !existsSync(join(process.cwd(), p))));
   check("Step counter card, library and styles are deleted", ["src/components/StepsCard.tsx", "src/lib/steps.ts", "src/styles/steps.css"].every((p) => !existsSync(join(process.cwd(), p))));
-  check("Stylesheets no longer import the removed features", !/steps\.css|winter-arc\.css/.test(indexCss));
-  check("Types no longer carry steps, step length or arc challenges", !/StepEntry|StepDay|stepLengthCm|arcChallenges|winterArc/.test(types) && !/\bsteps\s*[?:]/.test(types));
-  check("Fresh state has no steps, arc or account fields", !("steps" in emptyState) && !("arcChallenges" in emptyState) && !("account" in emptyState) && emptyState.version === 6);
-  check("Old saves lose steps, arc challenges and chat but keep the profile", (() => {
+  check("Stylesheets import the Winter Arc styles before responsive.css and never the removed step styles", indexCss.includes('@import "./styles/winter-arc.css";') && !/steps\.css/.test(indexCss) && indexCss.indexOf("winter-arc.css") > 0 && indexCss.indexOf("winter-arc.css") < indexCss.indexOf("responsive.css"));
+  check("Types have no step counter fields and carry Winter Arc ticks and scout picks", !/StepEntry|StepDay|stepLengthCm/.test(types) && !/\bsteps\s*[?:]/.test(types) && types.includes("arcChallenges: Record<string, true>;") && types.includes("arcPicks: ArcPick[];"));
+  check("Fresh state has empty Winter Arc ticks and picks, no steps or account fields", JSON.stringify(emptyState.arcChallenges) === "{}" && JSON.stringify(emptyState.arcPicks) === "[]" && !("steps" in emptyState) && !("account" in emptyState) && emptyState.version === 6);
+  const firstEdition = WINTER_ARC_EDITIONS[0];
+  const firstTick = arcChallengeKey(firstEdition, firstEdition.challenges[0]);
+  check("Old saves lose steps, chat and unknown arc ticks but keep real Winter Arc ticks and the profile", (() => {
+    const dirty: Record<string, unknown> = { junk: true, "2025–26:no-sugar-30": true };
+    dirty[firstTick + "-old"] = true;
+    dirty[firstTick] = true;
     const restored = normalizeState({
       version: 6,
       onboarded: true,
       profile: { ...base, stepLengthCm: 74 } as never,
       steps: { "2026-12-14": { meters: 5000, at: 1 } },
-      arcChallenges: { squats: true },
+      arcChallenges: dirty,
       chat: [{ role: "user", text: "hi" }],
       threads: [],
     } as never) as unknown as Record<string, unknown>;
     const prof = restored.profile as unknown as Record<string, unknown>;
     const kept = normalizeState({ version: 5, onboarded: true, profile: { ...base, age: 30, diet: undefined, stepLengthCm: 74 } as never } as never);
     return (
-      !("steps" in restored) && !("arcChallenges" in restored) && !("chat" in restored) && !("threads" in restored) &&
+      !("steps" in restored) && !("chat" in restored) && !("threads" in restored) &&
+      JSON.stringify(restored.arcChallenges) === JSON.stringify({ [firstTick]: true }) && JSON.stringify(restored.arcPicks) === "[]" &&
       prof.name === base.name && prof.diet === "nonveg" && !("stepLengthCm" in prof) &&
       kept.profile?.diet === "nonveg" && Boolean(kept.profile?.birthDate) && ageOf(kept.profile as Profile) === 30 && !("stepLengthCm" in (kept.profile as unknown as Record<string, unknown>))
     );
   })());
-  check("Today has no Winter Arc card, step card or outdoor activity strip", !/WinterArcCard|StepsCard|Winter Arc|activity-strip|Outdoor & (amp; )?activity|stepLength|stepsForDay|sumActivity/.test(todaySrc) && todaySrc.includes('className="stat-strip"') && todaySrc.includes('className="panel intake-panel"'));
-  check("Plans no longer include a Winter Arc plan", !/winter|WINTER_ARC|arcChallenges/i.test(plansSrc) && SPLITS.length >= 3);
+  check("Today renders the Winter Arc card and has no step card or outdoor activity strip", todaySrc.includes("<WinterArcCard state={state} update={update} notify={notify} />") && !/StepsCard|activity-strip|Outdoor & (amp; )?activity|stepLength|stepsForDay|sumActivity/.test(todaySrc) && todaySrc.includes('className="stat-strip"') && todaySrc.includes('className="panel intake-panel"'));
+  check("Plans no longer include a Winter Arc plan or missions", !/winter|WINTER_ARC|arcChallenges/i.test(plansSrc) && !/WINTER_ARC_MISSIONS|winterArcPlan/i.test(todaySrc + trainingSrc + plansSrc) && !/missions/i.test(readFileSync("src/components/WinterArcCard.tsx", "utf8")) && SPLITS.length >= 3);
   check("Profile has no step-length field", !/stepLength|step length/i.test(profileSrc));
   check("About has no Steps row, step glyph or step-length copy", !/Footprints|>Steps<|"Steps"|step length/i.test(aboutSrc));
   check("Onboarding no longer asks for a step length", !/stepLength|step length/i.test(onboardingSrc));
   check("The outdoor activity strip styles are gone", !activityCss.includes("activity-strip") && !readFileSync("src/styles/responsive.css", "utf8").includes("activity-strip"));
-  check("Winter Arc and steps are gone from training, exercise data and page metadata", !/Winter Arc|winterArc|StepsCard|stepsForDay/.test(trainingSrc) && !/winterArc|WINTER_ARC|stepsForDay/.test(exercisesSrc) && !/Winter Arc|steps from|step length/i.test(htmlSrc));
+  check("Steps are gone from training, exercise data and page metadata", !/StepsCard|stepsForDay/.test(trainingSrc) && !/stepsForDay/.test(exercisesSrc) && !/Winter Arc|steps from|step length/i.test(htmlSrc));
 }
 
+// Winter Arc: November–February YouTube challenges (yearly editions, monthly lists, Arc Scout)
+{
+  const now = (y: number, m: number, d: number) => new Date(y, m - 1, d, 12);
+  const s2627 = winterArcSeasonStarting(2026);
+  const s2728 = winterArcSeasonStarting(2027);
+  check("Winter Arc season runs 1 November to the last day of February (29 in a leap year)", s2627.key === "2026–27" && s2627.start === "2026-11-01" && s2627.end === "2027-02-28" && s2627.totalDays === 120 && s2627.months.map((m) => m.id).join(",") === "november,december,january,february" && s2627.months.map((m) => m.days).join(",") === "30,31,31,28" && s2627.months[3].start === "2027-02-01" && s2728.end === "2028-02-29" && s2728.totalDays === 121 && s2728.key === "2027–28" && winterArcKey(2026) === "2026–27" && winterArcKey(2099) === "2099–00");
+
+  const st = winterArcStatus;
+  check("Winter Arc is off on 31 October and opens on 1 November", !st(now(2026, 10, 31)).inSeason && st(now(2026, 10, 31)).daysToStart === 1 && st(now(2026, 10, 31)).next.key === "2026–27" && st(now(2026, 10, 31)).monthIndex === -1 && st(now(2026, 11, 1)).inSeason && st(now(2026, 11, 1)).day === 1 && st(now(2026, 11, 1)).daysLeft === 119 && st(now(2026, 11, 1)).monthIndex === 0 && st(now(2026, 11, 1)).season.key === "2026–27");
+  check("Winter Arc runs through February and closes on 1 March", st(now(2026, 12, 25)).day === 55 && st(now(2026, 12, 25)).daysLeft === 65 && st(now(2026, 12, 25)).monthIndex === 1 && st(now(2027, 1, 1)).monthIndex === 2 && st(now(2027, 1, 1)).day === 62 && st(now(2027, 2, 28)).inSeason && st(now(2027, 2, 28)).day === 120 && st(now(2027, 2, 28)).daysLeft === 0 && st(now(2027, 2, 28)).monthIndex === 3 && !st(now(2027, 3, 1)).inSeason && st(now(2027, 3, 1)).season.key === "2026–27" && st(now(2027, 3, 1)).next.key === "2027–28" && st(now(2027, 3, 1)).daysToStart === 245 && st(now(2028, 2, 29)).day === 121 && st(now(2028, 2, 29)).daysLeft === 0 && st(now(2027, 11, 1)).day === 1 && st(now(2027, 11, 1)).season.totalDays === 121);
+  check("A leap-year February is the last month of the season and the off-season countdown is exact at both ends of the year", st(now(2026, 2, 28)).inSeason === true && st(now(2026, 2, 28)).season.key === "2025–26" && st(now(2026, 3, 1)).inSeason === false && st(now(2026, 3, 1)).next.key === "2026–27" && st(now(2026, 3, 1)).daysToStart === 245 && st(now(2026, 10, 31)).daysToStart === 1 && st(now(2026, 11, 1)).daysToStart === 0 && arcDaysBetween("2026-11-01", "2027-02-28") === 119 && arcDateKey(now(2027, 1, 5)) === "2027-01-05");
+
+  check("Every Winter Arc edition has four months, 4+ challenges each, unique slugs and ids, and real 11-character YouTube ids", WINTER_ARC_EDITIONS.length >= 1 && WINTER_ARC_EDITIONS.every((e) => {
+    const ids = e.challenges.map((c) => c.id);
+    const vids = e.challenges.map((c) => c.videoId);
+    return e.season === winterArcKey(e.startYear) && e.endYear === e.startYear + 1 && e.theme.trim().length > 2 && e.trend.length > 40 && /^\d{4}-\d{2}-\d{2}$/.test(e.refreshed)
+      && WINTER_ARC_MONTHS.every((m) => challengesForMonth(e, m.id).length >= 4)
+      && new Set(ids).size === ids.length && new Set(vids).size === vids.length
+      && e.challenges.every((c) => YOUTUBE_ID.test(c.videoId) && /^[a-z0-9-]+$/.test(c.id) && c.title.trim().length > 8 && c.channel.trim().length > 1 && c.task.trim().length > 8);
+  }) && WINTER_ARC_EDITIONS.every((e, i) => i === 0 || e.startYear > WINTER_ARC_EDITIONS[i - 1].startYear));
+  const edition = WINTER_ARC_EDITIONS[0];
+  check("The Winter Arc edition on the card follows a year-specific trend and every challenge has a YouTube watch link plus a search fallback", edition.theme.includes(String(edition.endYear)) && challengeUrl(edition.challenges[0]) === `https://www.youtube.com/watch?v=${edition.challenges[0].videoId}` && challengeSearchUrl(edition.challenges[0]).startsWith("https://www.youtube.com/results?search_query=") && challengeSearchUrl(edition.challenges[0]).includes(encodeURIComponent(edition.challenges[0].channel)) && edition.challenges.some((c) => c.videoId === "1FOYc2rZIA0" && c.channel === "Chris Bumstead"));
+
+  // Yearly refresh: this season's edition wins, otherwise the latest one is shown and flagged as not current.
+  const current = winterArcEditionFor(s2627.key);
+  const future = winterArcEditionFor("2099–00");
+  check("Winter Arc shows this season's edition, else falls back to the latest edition flagged as not current", current.current && current.edition?.season === s2627.key && !future.current && future.edition?.season === latestWinterArcEdition()?.season && winterArcEdition("1999–00") === undefined);
+
+  // Ticks and the view model
+  const nov = challengesForMonth(edition, "november");
+  const dec = challengesForMonth(edition, "december");
+  const novKey = arcChallengeKey(edition, nov[0]);
+  const decKey = arcChallengeKey(edition, dec[0]);
+  const dec25 = now(2026, 12, 25);
+  const viewIn = winterArcView({ arcChallenges: { [novKey]: true, [decKey]: true }, arcPicks: [] }, dec25);
+  check("Winter Arc view opens on the month in progress, marks past/now/upcoming months and counts ticks", viewIn.current && viewIn.edition?.season === edition.season && viewIn.openMonth === "december" && viewIn.months.map((m) => m.phase).join(",") === "past,now,upcoming,upcoming" && viewIn.months[0].tried === 1 && viewIn.months[1].tried === 1 && viewIn.months[1].pct === Math.round((1 / viewIn.months[1].total) * 100) && viewIn.tried === 2 && viewIn.total === edition.challenges.length && viewIn.months.map((m) => m.days).join(",") === "30,31,31,28");
+  const viewOff = winterArcView({ arcChallenges: {}, arcPicks: [] }, now(2027, 6, 15));
+  check("Winter Arc view off-season opens on November, marks every month as off and is not live", viewOff.current && !viewOff.awaitingEdition && viewOff.status.inSeason === false && !viewOff.months.some((m) => m.phase !== "off") && viewOff.openMonth === "november" && viewOff.months.every((m) => m.phase === "off") && viewOff.edition?.season === latestWinterArcEdition()?.season);
+  const viewAwait = winterArcView({ arcChallenges: {}, arcPicks: [] }, now(2030, 12, 1));
+  check("In a season with no edition yet, the card falls back to the latest edition and says it is awaiting one", !viewAwait.current && viewAwait.awaitingEdition && viewAwait.months.every((m) => m.phase === "off") && viewAwait.openMonth === "november" && viewAwait.edition?.season === latestWinterArcEdition()?.season);
+
+  // Toggling and cleaning ticks
+  const toggled = toggleArcChallenge({}, novKey);
+  const toggledTwice = toggleArcChallenge(toggled, novKey);
+  const unknown = toggleArcChallenge({}, "2026–27:not-a-real-challenge");
+  check("Ticking a Winter Arc challenge is saved under season:slug, reversible, and unknown keys are ignored", toggled[novKey] === true && Object.keys(toggledTwice).length === 0 && Object.keys(unknown).length === 0 && Object.keys(toggleArcChallenge({}, novKey + ":pick:abcdefghijk")).length === 0);
+  const dirtyTicks: Record<string, unknown> = { junk: true, "2025–26:no-sugar-30": true, "2026–27:no-sugar-30": "yes" };
+  dirtyTicks[novKey + "-x"] = true;
+  dirtyTicks[novKey] = true;
+  check("Arc ticks are cleaned on load: only real challenges from the data with value true survive", JSON.stringify(sanitizeArcChallenges(dirtyTicks)) === JSON.stringify({ [novKey]: true }) && JSON.stringify(sanitizeArcChallenges(null)) === "{}" && JSON.stringify(sanitizeArcChallenges([novKey])) === "{}");
+
+  // Arc Scout picks saved by the user
+  const monthKey = arcMonthKey(edition.season, "december");
+  const pick = { monthKey, videoId: "dQw4w9WgXcQ", title: "I did a 30-day winter arc plank challenge", channel: "Some Creator", task: "Plank every day for 30 days.", addedAt: 1700000000000 };
+  const pickKey = arcPickTickKey(pick);
+  const withPick = addArcPick([], pick);
+  const withPickAgain = addArcPick(withPick, pick);
+  const viewPick = winterArcView({ arcChallenges: { [pickKey]: true }, arcPicks: withPick }, dec25);
+  check("Arc Scout picks are added once, show up under their month as a Scout pick row and can be ticked", withPick.length === 1 && withPickAgain.length === 1 && isPickAdded(withPick, monthKey, pick.videoId) && !isPickAdded(withPick, arcMonthKey(edition.season, "january"), pick.videoId) && viewPick.months[1].challenges.some((r) => r.source === "scout" && r.key === pickKey && r.tried && r.challenge.title === pick.title && r.challenge.videoId === pick.videoId) && viewPick.months[1].total === dec.length + 1 && viewPick.tried === 1 && toggleArcChallenge({}, pickKey, withPick)[pickKey] === true);
+  check("Scout picks are cleaned on load: real edition months, valid ids, filled title/channel/task, no repeats, wrong months dropped", (() => {
+    const cleaned = sanitizeArcPicks([
+      pick, pick,
+      { ...pick, videoId: "short" },
+      { ...pick, videoId: "abcdefghijk", monthKey: "2026–27:notamonth" },
+      { ...pick, videoId: "abcdefghijz", title: "   " },
+      { ...pick, videoId: "abcdefghijy", channel: "" },
+      { ...pick, videoId: "abcdefghijx", task: "" },
+      { ...pick, videoId: "abcdefghijw", monthKey: "1999–00:december" },
+      { ...pick, videoId: "abcdefghijv", addedAt: "soon" },
+      "junk",
+    ]);
+    const many = sanitizeArcPicks(Array.from({ length: 40 }, (_, i) => ({ ...pick, videoId: `vid${String(i).padStart(8, "0")}`, addedAt: i + 1 })));
+    return cleaned.length === 2 && cleaned[0].videoId === pick.videoId && cleaned[1].videoId === "abcdefghijv" && cleaned[1].addedAt === 0 && many.length === MAX_ARC_PICKS && many[many.length - 1].addedAt === 40 && JSON.stringify(sanitizeArcPicks("nope")) === "[]" && JSON.stringify(sanitizeArcChallenges({ [pickKey]: true }, [])) === "{}" && JSON.stringify(sanitizeArcChallenges({ [pickKey]: true }, cleaned)) === JSON.stringify({ [pickKey]: true });
+  })());
+
+  // The card itself (server-rendered with fixed dates)
+  const cardApi = { state: emptyState, update: () => undefined, notify: () => undefined };
+  const inSeasonHtml = renderToStaticMarkup(createElement(WinterArcCard, { ...cardApi, now: dec25 }));
+  const offHtml = renderToStaticMarkup(createElement(WinterArcCard, { ...cardApi, now: now(2027, 6, 15) }));
+  const awaitHtml = renderToStaticMarkup(createElement(WinterArcCard, { ...cardApi, now: now(2030, 12, 1) }));
+  const firstDec = dec[0];
+  const selectedDecember = (html: string) => /<button[^>]*id="arc-tab-december"[^>]*aria-selected="true"|<button[^>]*aria-selected="true"[^>]*id="arc-tab-december"/.test(html);
+  const selectedNovember = (html: string) => /<button[^>]*id="arc-tab-november"[^>]*aria-selected="true"|<button[^>]*aria-selected="true"[^>]*id="arc-tab-november"/.test(html);
+  check("Winter Arc card in season: themed headline, edition pill, day counter and the December tab open with its real challenges and YouTube links", inSeasonHtml.includes(`${edition.theme}.`) && inSeasonHtml.includes(`${edition.season} edition`) && inSeasonHtml.includes("/120") && inSeasonHtml.includes("65 days left") && selectedDecember(inSeasonHtml) && inSeasonHtml.includes(firstDec.title.replace(/&/g, "&amp;").replace(/'/g, "&#x27;").slice(0, 16)) && inSeasonHtml.includes(`https://www.youtube.com/watch?v=${firstDec.videoId}`) && (inSeasonHtml.match(/target="_blank"/g) ?? []).length === dec.length * 2 && (inSeasonHtml.match(/rel="noopener noreferrer"/g) ?? []).length === dec.length * 2 && inSeasonHtml.includes("Arc Scout") && inSeasonHtml.includes("Find fresh December picks") && inSeasonHtml.includes(`0/${edition.challenges.length}`) && !inSeasonHtml.includes("<iframe") && !inSeasonHtml.includes("youtube.com/embed"));
+  check("Winter Arc card off-season: countdown to 1 November, opens on November, shows the latest edition and no day counter", offHtml.includes("Winter Arc opens 1 November.") && offHtml.includes("Starts in") && offHtml.includes("1 November · ") && offHtml.includes("Next edition: November") && offHtml.includes(`${latestWinterArcEdition()!.season} edition`) && selectedNovember(offHtml) && !offHtml.includes("days left") && /class="arc arc--offseason"/.test(offHtml));
+  check("Winter Arc card in a season with no list yet: still on, shows the waiting notice and the latest edition's challenges", awaitHtml.includes("Winter Arc is on") && awaitHtml.includes("2030–31") && awaitHtml.includes("New list on the way") && awaitHtml.includes(`${latestWinterArcEdition()!.season} edition`) && awaitHtml.includes("The 2030–31 challenge list has not been added yet") && awaitHtml.includes(`https://www.youtube.com/watch?v=${edition.challenges[0].videoId}`) && /class="arc arc--offseason"/.test(awaitHtml));
+  const tickedHtml = renderToStaticMarkup(createElement(WinterArcCard, { ...cardApi, state: { ...emptyState, arcChallenges: { [decKey]: true } }, now: dec25 }));
+  check("Winter Arc card shows a ticked challenge as tried and updates the month and season counts", tickedHtml.includes('aria-pressed="true"') && tickedHtml.includes(`title="1 of ${dec.length} tried in December"`) && tickedHtml.includes(`1 of ${dec.length} tried`) && tickedHtml.includes(`<strong>1/${edition.challenges.length}</strong>`));
+}
 
 // Exercise library search
 {
@@ -474,7 +571,7 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
   check("Profile hosts the account card above the preview", profileSrc.indexOf("<AccountCard account={state.account} onSync={syncAccount} notify={notify} />") > 0 && profileSrc.indexOf("<AccountCard account={state.account} onSync={syncAccount} notify={notify} />") < profileSrc.indexOf('className="preview-card"'));
   check("Profile has no reset-all-data option or confirm modal", !/Reset all data|Reset everything|resetAll|resetOpen|danger-card|emptyState/.test(profileSrc) && !profileCss.includes("danger-card") && profileCss.includes(".profile-disclaimer") && profileSrc.includes("Revert"));
   check("Profile has no formula card explaining how targets are set", !/How targets are set|formula-card|Under the hood|27% of calories/.test(profileSrc) && !/How targets are set|formula-card|Under the hood/.test(profileCss) && !readFileSync("src/styles/responsive.css", "utf8").includes("formula-card") && profileSrc.includes('className="preview-card"') && profileSrc.includes("Daily calorie target"));
-  check("README drops steps, Winter Arc and the old sign-in and documents the Clerk setup", !/steps from the distance|Winter Arc season|Winter Arc card|step length and a reset|seven-day intake, Winter Arc|and a reset button|resetting Profile|VITE_GOOGLE_CLIENT_ID|VITE_APPLE_SERVICE_ID/i.test(readme) && readme.includes("VITE_CLERK_PUBLISHABLE_KEY") && readme.includes("dashboard.clerk.com") && readme.includes("Social Connections") && readme.includes("pk_test_") && readme.includes("Secret Key") && /never put/i.test(readme) && /four divisions|Gym \/ calisthenics/i.test(readme) && readme.includes("mirrors a snapshot") && readme.includes("session's status and expiry") && readme.includes("Clerk user id"));
+  check("README drops steps, the old sign-in and the old Winter Arc plan, and documents the Clerk setup", !/steps from the distance|step length and a reset|seven-day intake, Winter Arc|and a reset button|resetting Profile|VITE_GOOGLE_CLIENT_ID|VITE_APPLE_SERVICE_ID/i.test(readme) && readme.includes("VITE_CLERK_PUBLISHABLE_KEY") && readme.includes("dashboard.clerk.com") && readme.includes("Social Connections") && readme.includes("pk_test_") && readme.includes("Secret Key") && /never put/i.test(readme) && /four divisions|Gym \/ calisthenics/i.test(readme) && readme.includes("mirrors a snapshot") && readme.includes("session's status and expiry") && readme.includes("Clerk user id"));
 }
 
 // Custom session + split (one flow: split → weekdays → saved card with today's recommendation)

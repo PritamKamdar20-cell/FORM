@@ -1,0 +1,457 @@
+/**
+ * Winter Arc: FORM's November–February challenge list, built from real YouTube
+ * videos. A season runs from 1 November to the last day of February (28, or 29
+ * in a leap year) and has its own edition — "2026–27" — with a fresh list for
+ * each month, following what YouTube is doing that winter.
+ *
+ * Every November a new edition is added at the top of `WINTER_ARC_EDITIONS`
+ * (bun scripts/winter-arc-trends.ts lists the current YouTube candidates to
+ * pick from). Until it exists, the card shows the latest edition and says so.
+ * Everything here is plain data and pure date logic so it can be unit-tested
+ * with fixed dates.
+ */
+
+import type { ArcPick } from "../types";
+
+/** The four arc months, in season order. `month` is the JS month index. */
+export const WINTER_ARC_MONTHS = [
+  { id: "november", name: "November", month: 10 },
+  { id: "december", name: "December", month: 11 },
+  { id: "january", name: "January", month: 0 },
+  { id: "february", name: "February", month: 1 },
+] as const;
+
+export type WinterArcMonthId = (typeof WINTER_ARC_MONTHS)[number]["id"];
+
+export interface WinterArcChallenge {
+  /** Short slug, unique inside its edition. */
+  id: string;
+  month: WinterArcMonthId;
+  /** The video's real YouTube title at the time the edition was put together. */
+  title: string;
+  /** The channel that published the video. */
+  channel: string;
+  /** The 11-character YouTube video id. */
+  videoId: string;
+  /** The real-world thing to do — one line. */
+  task: string;
+}
+
+export interface WinterArcEdition {
+  /** Season key, e.g. "2026–27". Also the prefix of this edition's saved ticks. */
+  season: string;
+  /** Year the season opens (November). */
+  startYear: number;
+  /** Year the season closes (February). */
+  endYear: number;
+  /** The trend or slogan this year's list follows, shown as the card headline. */
+  theme: string;
+  /** A line or two on what this year's list is about. */
+  trend: string;
+  /** Day the list was last checked against YouTube, "YYYY-MM-DD". */
+  refreshed: string;
+  challenges: WinterArcChallenge[];
+}
+
+export const WINTER_ARC_EDITIONS: WinterArcEdition[] = [
+  {
+    season: "2026–27",
+    startYear: 2026,
+    endYear: 2027,
+    theme: "Lock in before 2027",
+    trend:
+      "This winter's arc is about locking in before the new year: early mornings, a sugar reset, 75 Soft, Project 50 and Couch to 5K. Every video below is a real YouTube upload that was trending when this list was refreshed on 25 December 2026.",
+    refreshed: "2026-12-25",
+    challenges: [
+      // November — start the arc
+      {
+        id: "start-arc",
+        month: "november",
+        title: "HOW TO START YOUR WINTER ARC 🎧 change your life before 2027!",
+        channel: "Michaela Bento",
+        videoId: "9afCBgfM10Q",
+        task: "Watch, then write your three winter arc rules and your non-negotiables.",
+      },
+      {
+        id: "come-back-unrecognizable",
+        month: "november",
+        title: "The Ultimate Winter Arc to Come Back Unrecognizable",
+        channel: "Chris Bumstead",
+        videoId: "1FOYc2rZIA0",
+        task: "Pick your training days for the next 90 days and log the first session.",
+      },
+      {
+        id: "90-days-step-by-step",
+        month: "november",
+        title: "WINTER ARC - The ULTIMATE 90 Days Challenge (Complete Step By Step Guide)",
+        channel: "Vaibhav Kadnar",
+        videoId: "4rzxL_eCjaE",
+        task: "Block 30 minutes a day for the arc and put them in your calendar.",
+      },
+      {
+        id: "november-lock-in",
+        month: "november",
+        title: "the WINTER LOCK IN🔒november reset, winter arc plan, healthy habits + routines",
+        channel: "Vanessa Tiiu Diaries",
+        videoId: "OEvbz5Puxxg",
+        task: "Do a November reset: tidy your room, plan your week, set a bedtime.",
+      },
+      // December — habits and discipline
+      {
+        id: "six-am-reset",
+        month: "december",
+        title: "6AM WINTER ARC RESET ROUTINE❄️ resetting my life for winter",
+        channel: "Emily Paulichi",
+        videoId: "UDcv6Fy53Eo",
+        task: "Wake up at 6 AM for seven days straight.",
+      },
+      {
+        id: "no-sugar-30",
+        month: "december",
+        title: "I Quit Sugar for 30 Days & Had to Face the Truth.",
+        channel: "Alina Naza",
+        videoId: "XEUErrncTE4",
+        task: "Skip added sugar — sweets, soda, sugary drinks — for 30 days.",
+      },
+      {
+        id: "dopamine-detox",
+        month: "december",
+        title: "How to Rewire your Brain to Enjoy Discipline (Dopamine Detox Explained)",
+        channel: "Dan Zakaria",
+        videoId: "3NYgcQFhZCI",
+        task: "Take a 48-hour dopamine detox: no short-form video, no endless scrolling.",
+      },
+      {
+        id: "13-habits",
+        month: "december",
+        title: "13 Winter Arc Habits That (Silently) Transform Your Life Forever",
+        channel: "RelentX",
+        videoId: "NQ1ReB-DYts",
+        task: "Pick three of the 13 habits and keep them until the new year.",
+      },
+      // January — the fresh-start challenges
+      {
+        id: "75-soft",
+        month: "january",
+        title: "starting 75 SOFT: the fall motivation you need (habits + routines)",
+        channel: "Michaela Bento",
+        videoId: "cdGXO7TDXGQ",
+        task: "Start 75 Soft: 45 minutes of movement, 3 L of water, 10 pages, no alcohol.",
+      },
+      {
+        id: "project-50",
+        month: "january",
+        title: "changing my life in 50 days 👟 project 50 day 1, building discipline, healthy habits, and new routine",
+        channel: "Charlotte Pratt",
+        videoId: "RZa3dRUy5qk",
+        task: "Try Project 50: up before 8, no phone for the first hour, an hour of movement.",
+      },
+      {
+        id: "dry-january",
+        month: "january",
+        title: "Thinking Of Trying Dry January? Watch This First.",
+        channel: "Dr Alex George",
+        videoId: "PzcCKSxc638",
+        task: "Go alcohol-free for January.",
+      },
+      {
+        id: "journal-daily",
+        month: "january",
+        title: "How to start journaling when you don't know what to write",
+        channel: "Peter McKinnon",
+        videoId: "4Nq99I4ySqw",
+        task: "Write five minutes every night: one win, one lesson, tomorrow's one job.",
+      },
+      {
+        id: "read-every-day",
+        month: "january",
+        title: "What Happens if You Read Every Day?",
+        channel: "Randy Ray",
+        videoId: "5B6WLDYB-ZQ",
+        task: "Read 20 minutes a day — about 10 pages is plenty.",
+      },
+      // February — finish the arc strong
+      {
+        id: "couch-to-5k",
+        month: "february",
+        title: "I Followed Couch to 5K for 9 Weeks. Here’s What Happened",
+        channel: "André Norrils",
+        videoId: "TKkhH34cgZQ",
+        task: "Start Couch to 5K: three short run-walks a week.",
+      },
+      {
+        id: "sleep-8-hours",
+        month: "february",
+        title: "You’ll Sleep 8 Hours Without Interruptions the First Night You Try This",
+        channel: "Thomas DeLauer",
+        videoId: "lHtFdfJ7zb4",
+        task: "Same bedtime every night for two weeks, eight hours in bed.",
+      },
+      {
+        id: "plank-every-day",
+        month: "february",
+        title: "I did plank for 30 days… here's what happened",
+        channel: "Yellow Dude",
+        videoId: "lg6sbVg159k",
+        task: "Plank every day and add 10 seconds whenever it starts to feel easy.",
+      },
+      {
+        id: "ten-thousand-steps",
+        month: "february",
+        title: "I’m Overweight… So I Walked 10,000 Steps a Day",
+        channel: "André Norrils",
+        videoId: "OnVDFholSOE",
+        task: "Walk 10,000 steps a day for the last 28 days of the arc.",
+      },
+      {
+        id: "quit-social-30",
+        month: "february",
+        title: "I quit Social Media for 30 days (self experiment)",
+        channel: "Fitgreenmind",
+        videoId: "5JIMWRWQHHA",
+        task: "Delete the social apps for 30 days — or set a 30-minute daily cap.",
+      },
+    ],
+  },
+];
+
+/** YouTube ids are exactly 11 URL-safe characters. */
+export const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
+
+const DAY_MS = 86_400_000;
+const pad = (n: number) => String(n).padStart(2, "0");
+
+function utcOf(key: string): number {
+  const [y, m, d] = key.split("-").map(Number);
+  return Date.UTC(y, m - 1, d);
+}
+
+/** Date-only key like "2026-11-01" in local time (same shape as dayKey). */
+export function arcDateKey(d: Date): string {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** Whole days from `from` to `to`, both "YYYY-MM-DD" (positive when `to` is later). */
+export function arcDaysBetween(from: string, to: string): number {
+  return Math.round((utcOf(to) - utcOf(from)) / DAY_MS);
+}
+
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+/** "2026–27": the season that opens in November of `startYear`. */
+export function winterArcKey(startYear: number): string {
+  return `${startYear}–${pad((startYear + 1) % 100)}`;
+}
+
+export interface WinterArcSeasonMonth {
+  id: WinterArcMonthId;
+  name: string;
+  /** First and last day of the month inside this season, "YYYY-MM-DD". */
+  start: string;
+  end: string;
+  days: number;
+}
+
+export interface WinterArcSeason {
+  /** "2026–27" — also the prefix of this season's saved ticks. */
+  key: string;
+  startYear: number;
+  endYear: number;
+  /** First day, "2026-11-01", and last day, "2027-02-28" (or "…-02-29"). */
+  start: string;
+  end: string;
+  /** 120 days, or 121 when February has 29. */
+  totalDays: number;
+  months: WinterArcSeasonMonth[];
+}
+
+/** The season from 1 November of `startYear` to the last day of February `startYear + 1`. */
+export function winterArcSeasonStarting(startYear: number): WinterArcSeason {
+  const endYear = startYear + 1;
+  const start = `${startYear}-11-01`;
+  const end = `${endYear}-02-${isLeapYear(endYear) ? "29" : "28"}`;
+  const months: WinterArcSeasonMonth[] = WINTER_ARC_MONTHS.map((m) => {
+    const year = m.month >= 10 ? startYear : endYear;
+    const first = new Date(Date.UTC(year, m.month, 1));
+    const last = new Date(Date.UTC(year, m.month + 1, 0));
+    const startKey = `${year}-${pad(m.month + 1)}-01`;
+    const endKey = `${year}-${pad(m.month + 1)}-${pad(last.getUTCDate())}`;
+    return {
+      id: m.id,
+      name: m.name,
+      start: startKey,
+      end: endKey,
+      days: Math.round((last.getTime() - first.getTime()) / DAY_MS) + 1,
+    };
+  });
+  return { key: winterArcKey(startYear), startYear, endYear, start, end, totalDays: arcDaysBetween(start, end) + 1, months };
+}
+
+export interface WinterArcStatus {
+  /** True from 1 November to the last day of February. */
+  inSeason: boolean;
+  /** In season: this season. Off-season: the season that just ended. */
+  season: WinterArcSeason;
+  /** In season: this season. Off-season: the season that opens next on 1 November. */
+  next: WinterArcSeason;
+  /** Today as "YYYY-MM-DD" in local time. */
+  today: string;
+  /** 1-based day of the season while in season; 0 off-season. */
+  day: number;
+  /** Days still to go in the season, 0 on the last day and off-season. */
+  daysLeft: number;
+  /** November = 0 … February = 3 while in season; -1 off-season. */
+  monthIndex: number;
+  /** Days until 1 November while off-season; 0 in-season. */
+  daysToStart: number;
+}
+
+/** Where `now` sits in the Winter Arc calendar. Pure local-date logic. */
+export function winterArcStatus(now: Date = new Date()): WinterArcStatus {
+  const today = arcDateKey(now);
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const inSeason = month >= 10 || month <= 1;
+  if (inSeason) {
+    const season = winterArcSeasonStarting(month >= 10 ? year : year - 1);
+    const day = arcDaysBetween(season.start, today) + 1;
+    return {
+      inSeason: true,
+      season,
+      next: season,
+      today,
+      day,
+      daysLeft: season.totalDays - day,
+      monthIndex: month >= 10 ? month - 10 : month + 2,
+      daysToStart: 0,
+    };
+  }
+  const season = winterArcSeasonStarting(year - 1);
+  const next = winterArcSeasonStarting(year);
+  return { inSeason: false, season, next, today, day: 0, daysLeft: 0, monthIndex: -1, daysToStart: arcDaysBetween(today, next.start) };
+}
+
+/** The edition for a season key, if it is in the data. */
+export function winterArcEdition(seasonKey: string): WinterArcEdition | undefined {
+  return WINTER_ARC_EDITIONS.find((e) => e.season === seasonKey);
+}
+
+/** The most recent edition in the data. */
+export function latestWinterArcEdition(): WinterArcEdition | undefined {
+  return WINTER_ARC_EDITIONS[WINTER_ARC_EDITIONS.length - 1];
+}
+
+/**
+ * The edition to show for a season: this season's own list when it exists,
+ * otherwise the latest edition, flagged `current: false` so the card can say
+ * a new list is on the way.
+ */
+export function winterArcEditionFor(seasonKey: string): { edition: WinterArcEdition | undefined; current: boolean } {
+  const own = winterArcEdition(seasonKey);
+  if (own) return { edition: own, current: true };
+  return { edition: latestWinterArcEdition(), current: false };
+}
+
+export function challengesForMonth(edition: WinterArcEdition, month: WinterArcMonthId): WinterArcChallenge[] {
+  return edition.challenges.filter((c) => c.month === month);
+}
+
+/** The YouTube watch link for a challenge. */
+export function challengeUrl(challenge: Pick<WinterArcChallenge, "videoId">): string {
+  return `https://www.youtube.com/watch?v=${challenge.videoId}`;
+}
+
+/** Search link on YouTube for the challenge, a fallback if a video is ever removed. */
+export function challengeSearchUrl(challenge: Pick<WinterArcChallenge, "title" | "channel">): string {
+  return `https://www.youtube.com/results?search_query=${encodeURIComponent(`${challenge.title} ${challenge.channel}`)}`;
+}
+
+/** Key an edition's tick under, e.g. "2026–27:no-sugar-30", so next winter starts clean. */
+export function arcChallengeKey(edition: Pick<WinterArcEdition, "season">, challenge: Pick<WinterArcChallenge, "id">): string {
+  return `${edition.season}:${challenge.id}`;
+}
+
+/** Every tick key the data knows about. */
+export function arcChallengeKeys(): string[] {
+  return WINTER_ARC_EDITIONS.flatMap((e) => e.challenges.map((c) => arcChallengeKey(e, c)));
+}
+
+/** The key a month of an edition is saved under: "<season>:<month>". */
+export function arcMonthKey(season: string, month: WinterArcMonthId): string {
+  return `${season}:${month}`;
+}
+
+/** True when `value` is "<season>:<month>" for an edition and month in the data. */
+export function isArcMonthKey(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const cut = value.indexOf(":");
+  if (cut < 0) return false;
+  const season = value.slice(0, cut);
+  const month = value.slice(cut + 1);
+  return Boolean(winterArcEdition(season)) && WINTER_ARC_MONTHS.some((m) => m.id === month);
+}
+
+/** Tick key for a challenge added from Arc Scout: "<season>:<month>:pick:<videoId>". */
+export function arcPickTickKey(pick: Pick<ArcPick, "monthKey" | "videoId">): string {
+  return `${pick.monthKey}:pick:${pick.videoId}`;
+}
+
+export const MAX_ARC_PICKS = 24;
+export const MAX_ARC_TITLE = 140;
+export const MAX_ARC_CHANNEL = 80;
+export const MAX_ARC_TASK = 160;
+
+function cleanText(value: unknown, max: number): string {
+  return typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
+}
+
+/**
+ * Keeps only well-formed Arc Scout picks: a real edition month, a valid
+ * YouTube id, a title, channel and task, no repeats, and at most
+ * MAX_ARC_PICKS (the most recently added win).
+ */
+export function sanitizeArcPicks(raw: unknown): ArcPick[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ArcPick[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const p = item as Record<string, unknown>;
+    const monthKey = isArcMonthKey(p.monthKey) ? p.monthKey : "";
+    const videoId = typeof p.videoId === "string" ? p.videoId.trim() : "";
+    const title = cleanText(p.title, MAX_ARC_TITLE);
+    const channel = cleanText(p.channel, MAX_ARC_CHANNEL);
+    const task = cleanText(p.task, MAX_ARC_TASK);
+    if (!monthKey || !YOUTUBE_ID.test(videoId) || !title || !channel || !task) continue;
+    const key = `${monthKey}:${videoId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      monthKey,
+      videoId,
+      title,
+      channel,
+      task,
+      addedAt: typeof p.addedAt === "number" && Number.isFinite(p.addedAt) && p.addedAt > 0 ? Math.round(p.addedAt) : 0,
+    });
+  }
+  return out.slice(-MAX_ARC_PICKS);
+}
+
+/**
+ * Keeps only real ticks: keys must be a challenge in the data
+ * ("season:challenge"), or the tick key of one of this browser's Arc Scout
+ * picks, and the value must be `true`. Anything else is dropped.
+ */
+export function sanitizeArcChallenges(raw: unknown, picks: ArcPick[] = []): Record<string, true> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const known = new Set(arcChallengeKeys());
+  for (const pick of picks) known.add(arcPickTickKey(pick));
+  const out: Record<string, true> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (value === true && known.has(key)) out[key] = true;
+  }
+  return out;
+}

@@ -19,6 +19,7 @@ import {
   streakOf,
 } from "../lib/calc";
 import { MacroRow, MiniBars } from "../components/ui";
+import { WinterArcCard } from "../components/WinterArcCard";
 
 export function Today({ state, profile, update, notify, go }: PageAPI) {
   const today = dayKey();
@@ -243,6 +244,7 @@ export function Today({ state, profile, update, notify, go }: PageAPI) {
         </div>
       </section>
 
+      <WinterArcCard state={state} update={update} notify={notify} />
     </div>
   );
 }
