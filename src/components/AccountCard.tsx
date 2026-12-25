@@ -10,6 +10,7 @@ import {
   profileUrl,
 } from "../lib/clerk";
 import { useConfirm } from "../lib/confirm";
+import { useCloud } from "../lib/cloud";
 
 type Notify = (message: string, tone?: "good" | "warn") => void;
 
@@ -44,7 +45,7 @@ function dateText(epochMs: number): string {
 }
 
 const HINT =
-  "Optional. Signing in only tells FORM who you are on this screen — your profile and logs stay in this browser.";
+  "Optional. Signing in backs up your profile and logs under your email, so they come back when you sign in on a new device.";
 
 const METHODS_COPY = "Google, Apple, Microsoft, email, phone number or username";
 
@@ -101,6 +102,7 @@ function ClerkBody({
   const { session } = useSession();
   const { signOut, openUserProfile } = useClerk();
   const askConfirm = useConfirm();
+  const cloud = useCloud();
   const [busy, setBusy] = useState<"signout" | "delete" | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
@@ -181,12 +183,12 @@ function ClerkBody({
     }
   };
 
-  /** Deletes the Clerk account itself. Profile and logs on this device are left alone. */
+  /** Deletes the Clerk account and its email backup. Profile and logs on this device are left alone. */
   const onDelete = async () => {
     if (busy || !user) return;
     const ok = await askConfirm({
       title: "Delete your account?",
-      body: "This permanently deletes your Clerk account — username, email, phone number and password.",
+      body: "This permanently deletes your Clerk account — username, email, phone number and password — and the backup saved under your email.",
       detail: "It cannot be undone. Your profile and logs on this device stay exactly as they are.",
       confirmLabel: "Delete account",
       destructive: true,
@@ -195,6 +197,8 @@ function ClerkBody({
     setNote(null);
     setBusy("delete");
     try {
+      // The backup needs the session, so it goes first; a failed delete never blocks the account delete.
+      await cloud.deleteBackup().catch(() => false);
       await user.delete();
       onSync?.(null);
       notify("Your account was deleted.");
@@ -270,7 +274,8 @@ function ClerkBody({
           </button>
         </div>
         <p className="account-card__setup">
-          Manage account opens Clerk&rsquo;s window to change your email, username (user ID), phone number or password.
+          Manage account opens Clerk&rsquo;s window to change your email, username (user ID), phone number or password. If
+          you change your email, backups continue under the new address.
         </p>
       </div>
       {note && (

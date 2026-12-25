@@ -1,0 +1,349 @@
+/**
+ * Checks for the email-keyed backup: the Worker (`worker/index.ts`) run against
+ * a fake Clerk (own RSA key, JWKS and /v1/me) and a fake GitHub Contents API,
+ * plus the client helpers in `src/lib/backup.ts`, the config and the copy.
+ * No network needed.  Run: `bun scripts/verify-backup.ts`
+ */
+import { readFileSync } from "node:fs";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { cleanData, cleanEmail, handle, backupPath, type Env, type WorkerDeps } from "../worker/index";
+import {
+  backupData,
+  backupTimeText,
+  canonicalJson,
+  deleteBackupFile,
+  fetchBackup,
+  hasLocalData,
+  isBackupFile,
+  pushBackup,
+  stateFromBackup,
+  type BackupData,
+  type BackupFile,
+} from "../src/lib/backup";
+import { emptyState, normalizeState, sanitizeAccount } from "../src/lib/store";
+import type { AppState, SyncedAccount } from "../src/types";
+
+let passed = 0;
+const failures: string[] = [];
+function check(name: string, ok: boolean, detail = "") {
+  if (ok) {
+    passed += 1;
+    console.log(`PASS  ${name}`);
+  } else {
+    failures.push(name);
+    console.log(`FAIL  ${name}${detail ? ` — ${detail}` : ""}`);
+  }
+}
+
+const { publicKey, privateKey } = await generateKeyPair("RS256", { extractable: true });
+const publicJwk = { ...(await exportJWK(publicKey)), kid: "test-key", alg: "RS256", use: "sig" };
+const ISSUER = "https://clerk.test";
+const NOW = 1_800_000_000_000;
+
+async function signToken(claims: Record<string, unknown>, opts: { sub?: string; iss?: string; exp?: string } = {}) {
+  return new SignJWT(claims)
+    .setProtectedHeader({ alg: "RS256", kid: "test-key" })
+    .setIssuer(opts.iss ?? ISSUER)
+    .setSubject(opts.sub ?? "user_2abc")
+    .setIssuedAt()
+    .setExpirationTime(opts.exp ?? "5m")
+    .sign(privateKey);
+}
+
+/* --------------------------------------------------- fake GitHub + Clerk */
+
+type Repo = Map<string, { text: string; sha: string }>;
+let shaCounter = 0;
+
+function makeFakes() {
+  const repo: Repo = new Map();
+  const calls: string[] = [];
+  const me = { email_addresses: [{ id: "ema_primary", email_address: "Asha@Example.com" }, { id: "ema_other", email_address: "other@example.com" }], primary_email_address_id: "ema_primary" };
+  const state = { meStatus: 200, me, ghStatus: 0, ghString: "", conflictOnce: false, jwksDown: false, meCalls: 0, ghToken: "gh_test" };
+  const repoPath = (url: string) => url.replace("https://api.github.com/repos/owner/form-backups/contents/", "").replace(/\?ref=.*$/, "");
+  const fetchImpl = async (input: string, init: RequestInit = {}): Promise<Response> => {
+    const method = (init.method ?? "GET").toUpperCase();
+    calls.push(`${method} ${input}`);
+    if (input === `${ISSUER}/.well-known/jwks.json`) {
+      if (state.jwksDown) return new Response("down", { status: 503 });
+      return Response.json({ keys: [publicJwk] });
+    }
+    if (input === `${ISSUER}/v1/me`) {
+      state.meCalls += 1;
+      const auth = new Headers(init.headers).get("authorization") ?? "";
+      if (!auth.startsWith("Bearer ")) return Response.json({ errors: [{ code: "signed_out" }] }, { status: 401 });
+      return Response.json(state.me, { status: state.meStatus });
+    }
+    if (input.startsWith("https://api.github.com/repos/owner/form-backups/contents/")) {
+      const auth = new Headers(init.headers).get("authorization") ?? "";
+      if (state.ghStatus) return new Response(JSON.stringify({ message: "boom" }), { status: state.ghStatus, headers: { "content-type": "application/json" } });
+      if (auth !== `Bearer ${state.ghToken}`) return Response.json({ message: "Bad credentials" }, { status: 401 });
+      const key = repoPath(input);
+      const existing = repo.get(key);
+      if (method === "GET") {
+        if (!existing) return Response.json({ message: "Not Found" }, { status: 404 });
+        const b64 = Buffer.from(existing.text, "utf8").toString("base64");
+        return Response.json({ type: "file", sha: existing.sha, encoding: "base64", content: b64.replace(/(.{60})/g, "$1\n") });
+      }
+      if (method === "PUT") {
+        const body = JSON.parse(String(init.body ?? "{}")) as { content?: string; sha?: string; branch?: string; message?: string };
+        if (state.conflictOnce) {
+          state.conflictOnce = false;
+          return Response.json({ message: "sha mismatch" }, { status: 409 });
+        }
+        if (existing && body.sha !== existing.sha) return Response.json({ message: "sha mismatch" }, { status: 409 });
+        if (!existing && body.sha) return Response.json({ message: "sha given for a new file" }, { status: 422 });
+        shaCounter += 1;
+        const text = Buffer.from(String(body.content ?? ""), "base64").toString("utf8");
+        repo.set(key, { text, sha: `sha${shaCounter}` });
+        return Response.json({ content: { sha: `sha${shaCounter}` } }, { status: existing ? 200 : 201 });
+      }
+      if (method === "DELETE") {
+        const body = JSON.parse(String(init.body ?? "{}")) as { sha?: string };
+        if (!existing) return Response.json({ message: "Not Found" }, { status: 404 });
+        if (body.sha !== existing.sha) return Response.json({ message: "sha mismatch" }, { status: 409 });
+        repo.delete(key);
+        return Response.json({ commit: { sha: "c" } });
+      }
+    }
+    throw new Error(`unexpected fetch ${method} ${input}`);
+  };
+  return { repo, calls, state, fetchImpl };
+}
+
+function envFor(overrides: Partial<Env> = {}): Env {
+  return { CLERK_ISSUER: ISSUER, GITHUB_REPO: "owner/form-backups", GITHUB_BRANCH: "main", GITHUB_TOKEN: "gh_test", ...overrides };
+}
+
+function sampleState(over: Partial<AppState> = {}): AppState {
+  return {
+    ...emptyState,
+    profile: { name: "Asha Rao", sex: "female", birthDate: "1996-05-02", heightCm: 164, weightKg: 62, activity: "moderate", goal: "maintain", units: "metric", diet: "veg" },
+    onboarded: true,
+    food: [{ id: "f1", name: "Poha", kcal: 270, protein: 6, carbs: 48, fat: 7, qty: 1, serving: "plate", meal: "breakfast", date: "2026-12-25" }],
+    water: { "2026-12-25": 750 },
+    workouts: [{ id: "w1", date: "2026-12-24", title: "Push", exercises: [] }],
+    plans: [{ id: "p1", name: "My split", split: null, createdAt: 1, days: [{ id: "d1", label: "Upper", exercises: [{ exerciseId: "squat", sets: 3, reps: "8–10" }] }] }],
+    activities: [{ id: "a1", date: "2026-12-23", activityId: "football", name: "Football", kind: "field", minutes: 40, intensity: "hard", kcal: 320, met: 7 }],
+    ...over,
+  };
+}
+
+const deps = (f: ReturnType<typeof makeFakes>): WorkerDeps => ({ fetch: (input, init) => f.fetchImpl(input, init), now: () => NOW });
+const req = (method: string, path: string, token?: string, body?: unknown) =>
+  new Request(`https://form.example${path}`, {
+    method,
+    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+
+/* ----------------------------------------------- 1. paths and validation */
+
+check("cleanEmail lower-cases and trims, and rejects junk", cleanEmail("  Asha@Example.COM ") === "asha@example.com" && cleanEmail("not-an-email") === "" && cleanEmail("a b@c.d") === "" && cleanEmail("") === "" && cleanEmail(null) === "");
+check("backupPath stores one file per email under users/", backupPath("Asha@Example.com") === "users/asha%40example.com.json" && backupPath("a+b@x.com") === "users/a%2Bb%40x.com.json", backupPath("Asha@Example.com"));
+check("cleanData keeps the eight data fields only (never the Clerk account snapshot)", (() => {
+  const d = cleanData({ ...backupData(sampleState()), account: { userId: "user_1" }, extra: 1 }) as Record<string, unknown> | null;
+  return !!d && JSON.stringify(Object.keys(d)) === JSON.stringify(["profile", "onboarded", "food", "water", "workouts", "active", "plans", "activities"]) && !("account" in d) && !("extra" in d);
+})());
+check("cleanData rejects missing or misshapen fields", cleanData(null) === null && cleanData([]) === null && cleanData({ food: [] }) === null && cleanData({ ...backupData(sampleState()), food: "nope" }) === null && cleanData({ ...backupData(sampleState()), water: [] }) === null && cleanData({ ...backupData(sampleState()), active: "x" }) === null && cleanData({ ...backupData(sampleState()), onboarded: "yes" })?.onboarded === false);
+
+/* ------------------------------------------------------ 2. Clerk identity */
+
+{
+  const f = makeFakes();
+  const r1 = await handle(req("GET", "/api/backup"), envFor(), deps(f));
+  check("no token → 401 JSON", r1.status === 401 && (await r1.json()).error === "unauthorized");
+  const r2 = await handle(req("GET", "/api/backup", "not-a-jwt"), envFor(), deps(f));
+  check("garbage token → 401", r2.status === 401);
+  const expired = await signToken({ email: "asha@example.com" }, { exp: "-1m" });
+  check("expired token → 401", (await handle(req("GET", "/api/backup", expired), envFor(), deps(f))).status === 401);
+  const wrongIssuer = await signToken({ email: "asha@example.com" }, { iss: "https://evil.test" });
+  check("token from another issuer → 401", (await handle(req("GET", "/api/backup", wrongIssuer), envFor(), deps(f))).status === 401);
+  const badSub = await signToken({ email: "asha@example.com" }, { sub: "org_123" });
+  check("token without a Clerk user id → 401", (await handle(req("GET", "/api/backup", badSub), envFor(), deps(f))).status === 401);
+  const good = await signToken({ email: "Asha@Example.com" });
+  const r3 = await handle(req("GET", "/api/backup", good), envFor(), deps(f));
+  const b3 = await r3.json();
+  check("valid token with no saved file → 404 not_found", r3.status === 404 && b3.error === "not_found");
+  check("the email claim is used directly (no /v1/me call)", f.state.meCalls === 0);
+  check("no Clerk secret key anywhere in the Worker", !/sk_(test|live)_|CLERK_SECRET/.test(readFileSync("worker/index.ts", "utf8")));
+}
+
+/* ------------------------------------------------- 3. save, read, delete */
+
+{
+  const f = makeFakes();
+  const token = await signToken({ email: "Asha@Example.com" });
+  const state = sampleState();
+
+  const bad = await handle(req("PUT", "/api/backup", token, { data: { food: "nope" } }), envFor(), deps(f));
+  check("PUT with a bad body → 400 and nothing stored", bad.status === 400 && f.repo.size === 0);
+  const big = await handle(req("PUT", "/api/backup", token, { data: { ...backupData(state), water: { big: "x".repeat(600 * 1024) } } }), envFor(), deps(f));
+  check("PUT over 512 KB → 413", big.status === 413 && (await big.json()).error === "too_large" && f.repo.size === 0);
+
+  const put = await handle(req("PUT", "/api/backup", token, { data: { ...backupData(state), account: { userId: "user_2abc" } } }), envFor(), deps(f));
+  const saved = await put.json();
+  const stored = f.repo.get("users/asha%40example.com.json");
+  const doc = stored ? (JSON.parse(stored.text) as BackupFile) : null;
+  check("PUT saves the backup under users/<email>.json", put.status === 200 && !!doc && doc.app === "form" && doc.version === 1 && doc.email === "asha@example.com" && doc.userId === "user_2abc" && doc.updatedAt === NOW, JSON.stringify(saved).slice(0, 120));
+  check("the file holds the profile and all logs, but not the Clerk snapshot", !!doc && doc.data.profile?.name === "Asha Rao" && doc.data.food.length === 1 && doc.data.water["2026-12-25"] === 750 && doc.data.workouts.length === 1 && doc.data.plans.length === 1 && doc.data.activities.length === 1 && !("account" in (doc.data as Record<string, unknown>)) && JSON.stringify(Object.keys(doc.data)) === JSON.stringify(["profile", "onboarded", "food", "water", "workouts", "active", "plans", "activities"]));
+  check("the Worker response carries the saved backup", saved.backup.updatedAt === NOW && saved.backup.email === "asha@example.com");
+
+  const get = await handle(req("GET", "/api/backup", token), envFor(), deps(f));
+  const got = await get.json();
+  check("a new device GETs the same backup back", get.status === 200 && canonicalJson(got.backup.data) === canonicalJson(doc?.data));
+
+  f.state.conflictOnce = true;
+  const putsBefore = f.calls.filter((c) => c.startsWith("PUT ")).length;
+  const second = sampleState({ water: { "2026-12-25": 1500 } });
+  const put2 = await handle(req("PUT", "/api/backup", token, { data: backupData(second) }), envFor(), deps(f));
+  const putsAfter = f.calls.filter((c) => c.startsWith("PUT ")).length;
+  const doc2 = JSON.parse(f.repo.get("users/asha%40example.com.json")!.text) as BackupFile;
+  check("a 409 from GitHub (file changed mid-save) is retried once with the fresh sha", put2.status === 200 && putsAfter - putsBefore === 2 && doc2.data.water["2026-12-25"] === 1500, `${put2.status} puts=${putsAfter - putsBefore}`);
+
+  const other = await signToken({ email: "someone@else.com" });
+  const otherGet = await handle(req("GET", "/api/backup", other), envFor(), deps(f));
+  check("another email sees no backup (each email has its own file)", otherGet.status === 404 && !f.repo.has("users/someone%40else.com.json"));
+
+  const del = await handle(req("DELETE", "/api/backup", token), envFor(), deps(f));
+  const del2 = await handle(req("DELETE", "/api/backup", token), envFor(), deps(f));
+  check("DELETE removes the file, and again reports nothing to delete", del.status === 200 && (await del.json()).deleted === true && !f.repo.has("users/asha%40example.com.json") && del2.status === 200 && (await del2.json()).deleted === false);
+}
+
+/* ------------------------------------------- 4. email from Clerk /v1/me */
+
+{
+  const f = makeFakes();
+  // A default Clerk session token has no email claim: the Worker asks /v1/me.
+  const token = await signToken({ sid: "sess_1" });
+  const put = await handle(req("PUT", "/api/backup", token, { data: backupData(sampleState()) }), envFor(), deps(f));
+  const meCall = f.calls.find((c) => c.endsWith("/v1/me"));
+  check("token without an email claim → email comes from Clerk's /v1/me (primary address)", put.status === 200 && f.state.meCalls === 1 && !!meCall && f.repo.has("users/asha%40example.com.json"), `${put.status} me=${f.state.meCalls}`);
+  check("…and the backup records that email", put.status === 200 && (await put.json()).backup.email === "asha@example.com");
+
+  f.state.me = { email_addresses: [], primary_email_address_id: "" };
+  const noEmail = await handle(req("GET", "/api/backup", token), envFor(), deps(f));
+  const noEmailBody = await noEmail.json();
+  check("account with no email address → 409 no_email with a clear message", noEmail.status === 409 && noEmailBody.error === "no_email" && /Add an email address/.test(noEmailBody.message));
+}
+
+/* ---------------------------------------------- 5. configuration failuress */
+
+{
+  const f = makeFakes();
+  const token = await signToken({ email: "asha@example.com" });
+  const noRepo = await handle(req("GET", "/api/backup", token), envFor({ GITHUB_REPO: "" }), deps(f));
+  const noRepoBody = await noRepo.json();
+  check("no GITHUB_REPO → 503 not_configured naming GITHUB_REPO", noRepo.status === 503 && noRepoBody.error === "not_configured" && /GITHUB_REPO/.test(noRepoBody.message));
+  const noToken = await handle(req("GET", "/api/backup", token), envFor({ GITHUB_TOKEN: "" }), deps(f));
+  check("no GITHUB_TOKEN → 503 not_configured naming GITHUB_TOKEN", noToken.status === 503 && /GITHUB_TOKEN/.test((await noToken.json()).message));
+  const noClerk = await handle(req("GET", "/api/backup", token), envFor({ CLERK_ISSUER: "" }), deps(f));
+  check("no CLERK_ISSUER → 503 not_configured naming CLERK_ISSUER", noClerk.status === 503 && /CLERK_ISSUER/.test((await noClerk.json()).message));
+  const badToken = await handle(req("GET", "/api/backup", token), envFor({ GITHUB_TOKEN: "wrong" }), deps(f));
+  const badBody = await badToken.json();
+  check("GitHub refusing the token → 502 with a message that names GITHUB_TOKEN", badToken.status === 502 && /GITHUB_TOKEN/.test(badBody.message), badBody.message);
+  f.state.ghStatus = 404;
+  const noBranch = await handle(req("PUT", "/api/backup", token, { data: backupData(sampleState()) }), envFor(), deps(f));
+  const noBranchBody = await noBranch.json();
+  check("missing repository/branch → 502 naming GITHUB_REPO and GITHUB_BRANCH", noBranch.status === 502 && /GITHUB_REPO/.test(noBranchBody.message) && /GITHUB_BRANCH/.test(noBranchBody.message), noBranchBody.message);
+  f.state.ghStatus = 0;
+  f.state.jwksDown = true;
+  const cold = makeFakes();
+  cold.state.jwksDown = true;
+  const unknownKid = await new SignJWT({ email: "x@y.z" }).setProtectedHeader({ alg: "RS256", kid: "other-key" }).setIssuer(ISSUER).setSubject("user_9").setExpirationTime("5m").sign(privateKey);
+  const r = await handle(req("GET", "/api/backup", unknownKid), envFor(), deps(cold));
+  check("Clerk keys unavailable → 502 clerk_unreachable", r.status === 502 && (await r.json()).error === "clerk_unreachable");
+  const wrongMethod = await handle(req("POST", "/api/backup", token, {}), envFor(), deps(f));
+  check("POST → 405 with Allow: GET, PUT, DELETE", wrongMethod.status === 405 && wrongMethod.headers.get("allow") === "GET, PUT, DELETE");
+  const unknownApi = await handle(req("GET", "/api/nope"), envFor(), deps(f));
+  check("unknown /api path → 404 JSON", unknownApi.status === 404 && (await unknownApi.json()).error === "not_found");
+  let assetHit = "";
+  const assets = { fetch: async (request: Request) => { assetHit = new URL(request.url).pathname; return new Response("spa", { status: 200 }); } };
+  const page = await handle(new Request("https://form.example/training"), { ...envFor(), ASSETS: assets }, deps(f));
+  check("non-/api requests go to the static site (ASSETS)", page.status === 200 && assetHit === "/training");
+}
+
+/* ------------------------------------------------ 6. client helpers */
+
+{
+  const acc: SyncedAccount = sanitizeAccount({ userId: "user_2abc", name: "Asha Rao", email: "asha@example.com", methods: ["email"], signedInAt: 5 })!;
+  const state = { ...sampleState(), active: { title: "Push", startedAt: 99, exercises: [] }, account: acc };
+  const data = backupData(state);
+  check("backupData carries profile, onboarding, food, water, workouts, active, plans and activities — no account/version",
+    JSON.stringify(Object.keys(data)) === JSON.stringify(["profile", "onboarded", "food", "water", "workouts", "active", "plans", "activities"]) && !("account" in (data as Record<string, unknown>)) && !("version" in (data as Record<string, unknown>)));
+  check("hasLocalData is false only on a truly fresh device", hasLocalData(emptyState) === false && hasLocalData({ ...emptyState, water: { "2026-12-25": 250 } }) === true && hasLocalData({ ...emptyState, plans: sampleState().plans }) === true && hasLocalData(sampleState()) === true);
+  check("canonicalJson ignores key order but not values", canonicalJson({ b: 1, a: [2, { d: 4, c: 3 }] }) === canonicalJson({ a: [2, { c: 3, d: 4 }], b: 1 }) && canonicalJson({ a: 1 }) !== canonicalJson({ a: 2 }));
+  const restored = stateFromBackup(data as BackupData, emptyState);
+  check("stateFromBackup restores every log and the profile", restored.profile?.name === "Asha Rao" && restored.onboarded && restored.food.length === 1 && restored.water["2026-12-25"] === 750 && restored.workouts.length === 1 && restored.plans.length === 1 && restored.activities.length === 1 && restored.active?.title === "Push" && restored.version === 6);
+  const restoredWithAccount = stateFromBackup(data as BackupData, state);
+  check("loading a backup on a signed-in device keeps that device's Clerk snapshot", restoredWithAccount.account?.userId === "user_2abc" && stateFromBackup(data as BackupData, emptyState).account === undefined);
+  const { diet: _diet, birthDate: _birthDate, ...oldProfile } = data.profile!;
+  const oldBackup = stateFromBackup({ ...(data as BackupData), onboarded: false, profile: oldProfile as typeof data.profile }, emptyState);
+  check("an older backup (no diet or date of birth) is upgraded on load like local data", oldBackup.onboarded === false && oldBackup.profile?.diet === "nonveg" && /^\d{4}-\d{2}-\d{2}$/.test(oldBackup.profile?.birthDate ?? ""), JSON.stringify(oldBackup.profile));
+  const json = (status: number, body: unknown, type = "application/json") => new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers: { "content-type": type } });
+  const fakeFetch = (handler: (url: string, init: RequestInit) => Response | Promise<Response>) =>
+    (async (input: RequestInfo | URL, init?: RequestInit) => handler(String(input), init ?? {})) as typeof fetch;
+
+  const file: BackupFile = { app: "form", version: 1, email: "asha@example.com", userId: "user_2abc", updatedAt: 123, data };
+  check("fetchBackup: static host answering HTML → unavailable", (await fetchBackup("t", fakeFetch(() => new Response("<!doctype html>", { status: 200, headers: { "content-type": "text/html" } })))).status === "unavailable");
+  check("fetchBackup: 404 not_found → none", (await fetchBackup("t", fakeFetch(() => json(404, { error: "not_found" })))).status === "none");
+  check("fetchBackup: 401 → unauthorized", (await fetchBackup("t", fakeFetch(() => json(401, { error: "unauthorized" })))).status === "unauthorized");
+  const okRes = await fetchBackup("tok_1", fakeFetch((url, init) => { check("fetchBackup calls /api/backup with the Clerk bearer token", url === "/api/backup" && new Headers(init.headers).get("authorization") === "Bearer tok_1"); return json(200, { backup: file }); }));
+  check("fetchBackup: 200 → ok with the backup", okRes.status === "ok" && okRes.backup.updatedAt === 123 && okRes.backup.data.profile?.name === "Asha Rao");
+  const errRes = await fetchBackup("t", fakeFetch(() => json(503, { error: "not_configured", message: "Backups are not set up yet: GITHUB_REPO must be set." })));
+  check("fetchBackup: a Worker error keeps its message", errRes.status === "error" && /GITHUB_REPO must be set/.test(errRes.message));
+  check("fetchBackup: network failure → friendly error", /Couldn't reach your backup/.test(((await fetchBackup("t", fakeFetch(() => { throw new TypeError("offline"); }))) as { message?: string }).message ?? ""));
+  let putInit: RequestInit | null = null;
+  const putRes = await pushBackup("tok_2", state, fakeFetch((url, init) => { putInit = init; return json(200, { backup: { ...file, updatedAt: 456 } }); }));
+  const sent = putInit ? (JSON.parse(String((putInit as RequestInit).body)) as { data: BackupData }) : null;
+  check("pushBackup PUTs { data } (no account) with the bearer token", putRes.status === "ok" && putRes.backup.updatedAt === 456 && (putInit as RequestInit | null)?.method === "PUT" && new Headers((putInit as RequestInit).headers).get("authorization") === "Bearer tok_2" && !!sent && canonicalJson(sent.data) === canonicalJson(data) && !("account" in (sent.data as Record<string, unknown>)));
+  check("deleteBackupFile: true when deleted, true when already gone, false on error", (await deleteBackupFile("t", fakeFetch(() => json(200, { deleted: true })))) === true && (await deleteBackupFile("t", fakeFetch(() => json(200, { deleted: false })))) === true && (await deleteBackupFile("t", fakeFetch(() => json(500, { error: "x", message: "no" })))) === false && (await deleteBackupFile("t", fakeFetch(() => new Response("oops", { status: 500, headers: { "content-type": "text/plain" } })))) === false);
+  check("isBackupFile rejects shapes that are not a FORM backup", isBackupFile(null) === false && isBackupFile({ ...file, app: "other" }) === false && isBackupFile({ ...file, data: { ...data, food: "x" } }) === false && isBackupFile(file) === true);
+  check("backupTimeText formats a saved time and is empty for 0", backupTimeText(0) === "" && backupTimeText(NOW).length > 8);
+  check("normalizeState keeps a restored backup intact", normalizeState({ ...(data as BackupData), version: 6 }).plans.length === 1);
+}
+
+/* ------------------------------------------------- 7. wiring and copy */
+
+const read = (p: string) => readFileSync(p, "utf8");
+const flat = (s: string) => s.replace(/\s+/g, " ");
+{
+  const bridge = read("src/components/CloudBridge.tsx");
+  const card = read("src/components/CloudCard.tsx");
+  const accountCard = read("src/components/AccountCard.tsx");
+  const app = read("src/App.tsx");
+  const onboarding = read("src/components/Onboarding.tsx");
+  const profile = read("src/pages/Profile.tsx");
+  const about = read("src/pages/About.tsx");
+  const readme = read("README.md");
+  const pkg = JSON.parse(read("package.json")) as { scripts: Record<string, string>; dependencies: Record<string, string>; devDependencies: Record<string, string> };
+  const wrangler = read("wrangler.jsonc");
+  const wranglerNoComments = wrangler.replace(/^\s*\/\/.*$/gm, "");
+  const cfg = JSON.parse(wranglerNoComments) as {
+    main: string;
+    assets: { directory: string; binding: string; run_worker_first: string[] };
+    vars: Record<string, string>;
+    secrets: { required: string[] };
+    env: Record<string, { vars: Record<string, string>; secrets: { required: string[] } }>;
+  };
+
+  check("CloudBridge: a fresh device (no local data) loads the backup without asking", bridge.includes("if (!hasLocalData(local)) {") && bridge.includes("applyDownload(backup.data, backup.updatedAt);") && bridge.includes("Welcome back — your data was restored from your backup."));
+  check("CloudBridge: a device with different data is asked before anything is replaced", bridge.includes('title: "Load your saved data?"') && bridge.includes('cancelLabel: "Keep this device\'s data"') && bridge.includes('setCloud({ kind: "paused", email, updatedAt: backup.updatedAt })') && bridge.includes('title: "Back up this device\'s data?"') && bridge.includes('confirmLabel: "Overwrite backup"'));
+  check("CloudBridge pushes changes automatically after a pause, only while in step", bridge.includes("r.timer = window.setTimeout(() => void push(), 1200);") && bridge.includes("if (!syncing || saving) return;") && bridge.includes("if (dataCanon === r.pushed) return;"));
+  check("CloudBridge ignores late answers after sign-out and stops on sign-out", bridge.includes("r.epoch += 1;") && bridge.includes('if (epoch !== r.epoch) return;') && bridge.includes('setCloud({ kind: "off" });'));
+  check("CloudCard lists backup states and the two paused actions", card.includes('state.kind === "checking"') && card.includes('state.kind === "synced"') && card.includes('state.kind === "paused"') && card.includes('state.kind === "error"') && card.includes("Back up this device") && card.includes("Load saved data") && card.includes("Try again") && card.includes("Saved with your email"));
+  check("Profile shows the backup card next to the account card", profile.includes('<AccountCard account={state.account} onSync={syncAccount} notify={notify} />\n          <CloudCard />'));
+  check("App wraps both onboarding and the app in CloudBridge only when Clerk is configured", app.includes('const clerkOn = clerkPublishableKey() !== "";') && app.includes("<ConfirmProvider>{wrap(<Onboarding onDone={completeOnboarding} />)}</ConfirmProvider>") && app.includes("{wrap(\n      <div className=\"shell\">") && app.includes("</CloudBridge>"));
+  check("Onboarding offers Sign in to bring back a backup, only when Clerk is configured", onboarding.includes("function OnboardCloud()") && onboarding.includes("if (!clerkPublishableKey()) return null;") && onboarding.includes("Already have an account? Sign in to bring back your profile and logs on this device.") && onboarding.includes("<OnboardCloud />") && onboarding.includes("Signed in as <strong>{state.email}</strong>"));
+  check("Delete account also deletes the email backup before the Clerk user", accountCard.includes("await cloud.deleteBackup().catch(() => false);\n      await user.delete();") && accountCard.includes("and the backup saved under your email.") && accountCard.includes("If\n          you change your email, backups continue under the new address."));
+  check("Account card hint: signing in backs up under your email", accountCard.includes("Signing in backs up your profile and logs under your email, so they come back when you sign in on a new device."));
+  check("About explains the optional sign-in and the email backup", flat(about).includes("Signed out, your profile and logs stay in this browser on this device and are never uploaded.") && flat(about).includes("When you sign in, FORM backs up your profile and logs under your email address in the site owner&rsquo;s private GitHub repository, so signing in on a new device brings everything back.") && about.includes("Sign-in is optional.") && flat(about).includes("Clerk handles it with Google, Apple or Microsoft") && flat(about).includes("You can change your email, username, phone number or password — or delete your account — from Profile."));
+  check("Footer and onboarding privacy line mention the backup", app.includes("Saved in this browser, backed up under your email when you sign in.") && onboarding.includes("Saved in this browser; sign in to back it up under your email."));
+  check("wrangler.jsonc: Worker entry, built assets, /api/* first, Clerk issuer and GITHUB_TOKEN required in every environment", cfg.main === "worker/index.ts" && cfg.assets.directory === "./dist" && cfg.assets.binding === "ASSETS" && JSON.stringify(cfg.assets.run_worker_first) === JSON.stringify(["/api/*"]) && cfg.vars.CLERK_ISSUER === "https://sought-molly-7194.clerk.accounts.dev" && cfg.vars.GITHUB_BRANCH === "main" && !("GITHUB_TOKEN" in cfg.vars) && JSON.stringify(cfg.secrets.required) === JSON.stringify(["GITHUB_TOKEN"]) && JSON.stringify(cfg.env.development.secrets.required) === JSON.stringify(["GITHUB_TOKEN"]) && JSON.stringify(cfg.env.production.secrets.required) === JSON.stringify(["GITHUB_TOKEN"]) && cfg.env.development.vars.CLERK_ISSUER === cfg.vars.CLERK_ISSUER && cfg.env.production.vars.CLERK_ISSUER === cfg.vars.CLERK_ISSUER, JSON.stringify(cfg.secrets));
+  check("jose is a runtime dependency and the verify script runs both suites", /^\^?\d/.test(pkg.dependencies.jose ?? "") && pkg.scripts.verify === "bun scripts/verify.ts && bun scripts/verify-backup.ts");
+  check("README documents the email backup, Worker settings and the GITHUB_TOKEN secret", readme.includes("## Backup under your email (Worker + GitHub repo)") && readme.includes("users/<email>.json") && readme.includes("GITHUB_TOKEN") && readme.includes("Contents: Read and write") && readme.includes("GITHUB_REPO") && readme.includes("CLERK_ISSUER") && readme.includes("wrangler dev"));
+  check("no secret token shapes in the Worker, config or backup code", !/ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk_(test|live)_[A-Za-z0-9]/.test(read("worker/index.ts") + wrangler + read("src/lib/backup.ts") + bridge));
+}
+
+console.log(`\n${passed}/${passed + failures.length} backup checks passed`);
+if (failures.length) process.exit(1);

@@ -8,10 +8,12 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "verify": "bun scripts/verify.ts"
+    "verify": "bun scripts/verify.ts && bun scripts/verify-backup.ts",
+    "dev:worker": "bun run build && wrangler dev --port 8787"
   },
   "dependencies": {
     "@clerk/react": "^6.22.4",
+    "jose": "^6.3.1",
     "lucide-react": "^1.91.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

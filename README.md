@@ -51,18 +51,20 @@ Finishing a scheduled session does not move the plan on — the weekday decides.
 ```sh
 bun install
 bun run dev        # http://localhost:3000
-bun run verify     # calculation, content and simple-site checks (no network needed)
+bun run verify     # calculation, content, Worker backup and simple-site checks (no network needed)
+bun run dev:worker # built site + /api/backup on http://localhost:8787 (bunx wrangler dev)
 bun run lint       # oxlint
 bun run build      # type-check + production build into dist/
 ```
 
 ## Sign in with Clerk (optional)
 
-Sign-in and sign-up only tell FORM who is using the app on this screen. They are handled by
-[Clerk](https://clerk.com) with whichever methods you enable — Google, Apple, Microsoft, email
-address, phone number or username. Clerk holds the session for this browser, while your profile and
-logs stay in this browser's `localStorage` and are never uploaded. Without a publishable key the
-app still runs and the Sign in button is simply switched off.
+Sign-in and sign-up are handled by [Clerk](https://clerk.com) with whichever methods you enable —
+Google, Apple, Microsoft, email address, phone number or username. Clerk holds the session for
+this browser, and your profile and logs are kept in this browser's `localStorage`. While you are
+signed in they are also backed up under your email address, so signing in on a new device brings
+everything back — see **Backup under your email** below. Without a publishable key the app still
+runs and the Sign in button is simply switched off.
 
 1. Create a free application at [dashboard.clerk.com](https://dashboard.clerk.com).
 2. Under **User & Authentication → Social Connections**, switch on **Google**, **Apple** and
@@ -88,7 +90,8 @@ app still runs and the Sign in button is simply switched off.
 
 5. Never put the **Secret Key** (`sk_test_…` / `sk_live_…`) in `.env.local`, in a `VITE_`
    variable or anywhere in this project. Vite bakes `VITE_` values into the public bundle, and
-   Clerk's secret key belongs on a server, which FORM does not have and does not need.
+   FORM does not need Clerk's secret key at all: the backup Worker checks session tokens against
+   Clerk's public keys (`/.well-known/jwks.json`).
 
 Vite bakes the publishable key into the static bundle at build time, so set the same variable in
 your host's build environment before the production build. A development key (`pk_test_…`) works
@@ -105,7 +108,7 @@ straight from Clerk and mirrors a snapshot into FORM's own saved data (`localSto
 profile and logs: Clerk user id, name, email, phone number, username, avatar, linked sign-in
 methods and the current session's status and expiry. Clerk stays the source of truth — the
 snapshot is rewritten whenever the Clerk user changes and is display data only (it is not a
-credential and nothing is sent anywhere). **Sign out** on the card ends the Clerk session and
+credential, and the backup never includes it). **Sign out** on the card ends the Clerk session and
 removes the snapshot after a confirmation; your profile and logs stay exactly as they are.
 Clearing browser data also signs you out.
 
@@ -115,20 +118,77 @@ Clearing browser data also signs you out.
   change their email address, username (their user ID), phone number and password — each change is
   verified by Clerk — and manage their connected sign-in methods. The card's rows update by
   themselves when they come back.
-- **Delete account** asks for confirmation, then deletes the Clerk user (username, email, phone
-  number and password). The profile and logs on this device are left exactly as they are, and the
-  saved account snapshot is removed.
+- **Delete account** asks for confirmation, deletes the backup file saved under the email (when
+  the backup Worker is set up) and then deletes the Clerk user (username, email, phone number and
+  password). The profile and logs on this device are left exactly as they are, and the saved
+  account snapshot is removed.
 - Dashboard settings behind these: under **User & Authentication → User model**, switch on
   **Allow users to delete their accounts** (needed for deleting from Clerk's window too) and make
   sure email address, phone number and username are editable (not restricted under
   **Restrict changes**). If deletions are switched off, the card shows a message and nothing is
   deleted.
 
+## Backup under your email (Worker + GitHub repo)
+
+When someone is signed in, FORM backs up their profile and logs (food, water, workouts, split
+plans, activities, and a session in progress) under their **email address**, so signing in on a
+new device brings everything back. Signed out, nothing leaves the browser.
+
+- The site is served by the small Worker in `worker/index.ts` (configured in `wrangler.jsonc`):
+  static files come from `dist/`, and only `/api/*` reaches the Worker.
+- The browser sends the Clerk session token as `Authorization: Bearer …`. The Worker verifies it
+  against the Clerk instance's public keys (`${CLERK_ISSUER}/.well-known/jwks.json`) and takes the
+  email from the token's `email` claim or, when the instance does not include one, from Clerk's
+  `/v1/me` for the same token. No Clerk secret key is used.
+- The backup is one JSON file per email: `users/<email>.json` (for example
+  `users/asha%40example.com.json`) in the GitHub repository, read and written through the GitHub
+  Contents API.
+- On sign-in the app reads the backup. A device with nothing saved yet loads it straight away. A
+  device that already has its own data is asked **Load your saved data?** first; Cancel keeps the
+  device's data and the Profile card then offers **Back up this device** and **Load saved data**.
+  Once in step, every change is pushed automatically after a short pause. The Profile card shows
+  the status, and **Delete account** deletes the backup file too.
+
+To switch it on:
+
+1. Create a **private** GitHub repository for backups (any name, any branch — set `GITHUB_BRANCH`
+   to the branch name if it is not `main`). It can be empty: the Worker creates `users/` and the
+   file itself.
+2. Create a **fine-grained personal access token** limited to that repository with
+   **Contents: Read and write** (GitHub → Settings → Developer settings → Fine-grained tokens).
+3. Save the token as `GITHUB_TOKEN` in this workspace's Project Secrets form. It is a Worker
+   secret — never put it in `.env.local`, a `VITE_` variable or any file in the repository.
+4. In `wrangler.jsonc`, set `GITHUB_REPO` to `owner/name` (in `vars`, `env.development.vars` and
+   `env.production.vars`) and `GITHUB_BRANCH` if needed. `CLERK_ISSUER` is already set to the Clerk
+   instance URL (`https://…clerk.accounts.dev`; use the custom domain for a production instance).
+   `GITHUB_TOKEN` is listed in `secrets.required` for the root and both environments.
+5. Run `bun run build`, then press **Publish** in the workspace panel. Without `GITHUB_REPO` or
+   `GITHUB_TOKEN` the site still runs and the Profile card says what is missing.
+
+Local check without a GitHub repository: `bun run build`, then `bun run dev:worker` (runs
+`bunx wrangler dev`, serving the built site and `/api/backup` on `http://localhost:8787`). The Vite
+dev server proxies `/api` to `http://127.0.0.1:8787` while that is running; otherwise the app
+notices there is no backup Worker and behaves as before.
+
+Things to know:
+
+- Changing the email with **Manage account** starts a new backup under the new address; the old
+  file stays in the repository until you delete it there.
+- Backups are last-write-wins: if two devices are both signed in and in step, the later save
+  replaces the earlier one.
+- The files are plain JSON in your repository; only the repository owner and the Worker's token
+  can read them.
+
 ## Deploy
 
-`bun run build` produces a static site in `dist/`. Upload that folder to any static host
-(GitHub Pages, Netlify, Vercel, Cloudflare Pages, or Freecode Publish). If you want sign-in
-switched on, set `VITE_CLERK_PUBLISHABLE_KEY` in the host's build settings before building.
+`bun run build` produces the site in `dist/`. The Worker (`wrangler.jsonc`, entry
+`worker/index.ts`) serves `dist/` and `/api/backup`, so deploy the project as a Worker — Freecode
+Publish does this from the workspace panel. If you want sign-in switched on, set
+`VITE_CLERK_PUBLISHABLE_KEY` in the host's build settings before building, and make sure the backup
+steps above are done.
+
+Static-only hosts (any folder upload of `dist/`) still work for the app and sign-in, but `/api`
+does not exist there, so nothing is backed up and the app quietly skips the backup card.
 
 ## Notes
 

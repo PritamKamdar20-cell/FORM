@@ -201,9 +201,10 @@ export function About({ notify }: PageAPI) {
         <LockKeyhole size={15} aria-hidden="true" />
         <span>
           <strong>Sign-in is optional.</strong> Clerk handles it with Google, Apple or Microsoft, or your email,
-          phone number or username, so FORM knows who you are on this screen. Your profile and logs stay in this
-          browser on this device and are never uploaded. You can change your email, username, phone number or
-          password — or delete your account — from Profile.
+          phone number or username. Signed out, your profile and logs stay in this browser on this device and are
+          never uploaded. When you sign in, FORM backs up your profile and logs under your email address in the
+          site owner&rsquo;s private GitHub repository, so signing in on a new device brings everything back.
+          You can change your email, username, phone number or password — or delete your account — from Profile.
         </span>
       </p>
     </div>

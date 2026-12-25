@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Droplets, Dumbbell, Flame, Info, LayoutDashboard, Utensils } from "lucide-react";
 import type { AppState, Profile, Tab } from "./types";
 import { useAppStore } from "./lib/store";
@@ -6,6 +6,8 @@ import { GOALS, formatWeight } from "./lib/calc";
 import { Onboarding } from "./components/Onboarding";
 import { Toast } from "./components/ui";
 import { ConfirmProvider } from "./lib/confirm";
+import { clerkPublishableKey } from "./lib/clerk";
+import { CloudBridge } from "./components/CloudBridge";
 import { Today } from "./pages/Today";
 import { Nutrition } from "./pages/Nutrition";
 import { Water } from "./pages/Water";
@@ -69,8 +71,20 @@ export default function App() {
     notify(`Welcome, ${profile.name.split(" ")[0]}. Your targets are ready.`);
   };
 
+  // Signing in is also the restore step: CloudBridge lives inside ClerkProvider and
+  // wraps whichever screen is showing, so onboarding can sign in to load a backup.
+  const clerkOn = clerkPublishableKey() !== "";
+  const wrap = (screen: ReactNode) =>
+    clerkOn ? (
+      <CloudBridge state={state} setState={setState} notify={notify}>
+        {screen}
+      </CloudBridge>
+    ) : (
+      screen
+    );
+
   if (!state.profile || !state.onboarded) {
-    return <Onboarding onDone={completeOnboarding} />;
+    return <ConfirmProvider>{wrap(<Onboarding onDone={completeOnboarding} />)}</ConfirmProvider>;
   }
 
   const profile = state.profile;
@@ -86,6 +100,7 @@ export default function App() {
 
   return (
     <ConfirmProvider>
+      {wrap(
       <div className="shell">
         <a href="#main" className="skip-link">Skip to content</a>
 
@@ -136,7 +151,7 @@ export default function App() {
           {tab === "profile" && <ProfilePage {...api} />}
           {tab === "about" && <About {...api} />}
           <footer className="site-foot">
-            <span>FORM — train, fuel, repeat. Everything is saved in this browser.</span>
+            <span>FORM — train, fuel, repeat. Saved in this browser, backed up under your email when you sign in.</span>
             <span>Estimates only · not medical advice</span>
           </footer>
         </main>
@@ -157,6 +172,7 @@ export default function App() {
 
         {toast && <Toast message={toast.message} tone={toast.tone} />}
       </div>
+      )}
     </ConfirmProvider>
   );
 }

@@ -20,6 +20,7 @@ import {
   waterTarget,
 } from "../lib/calc";
 import { AccountCard } from "../components/AccountCard";
+import { CloudCard } from "../components/CloudCard";
 import { DIETS, DIET_KEYS } from "../data/diet";
 import { ageHint, ageOf, todayISO } from "../lib/age";
 
@@ -300,6 +301,7 @@ export function ProfilePage({ state, profile, update, notify }: PageAPI) {
 
         <aside className="profile-side">
           <AccountCard account={state.account} onSync={syncAccount} notify={notify} />
+          <CloudCard />
 
           <section className="preview-card">
             <p className="kicker">Live preview</p>

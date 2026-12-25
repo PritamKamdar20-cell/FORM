@@ -570,3 +570,42 @@
 .form-step--result .form-actions {
   margin-top: 4px;
 }
+
+/* Sign in to bring back a backup, shown above the setup steps */
+.onboard__cloud {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin-bottom: 18px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.onboard__cloud > svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.onboard__cloud > span {
+  flex: 1 1 180px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.onboard__cloud-btn {
+  flex-shrink: 0;
+  gap: 6px;
+  padding: 7px 12px;
+  font-size: 12px;
+}
+
+.onboard__cloud--warn {
+  border-color: rgba(193, 70, 47, 0.35);
+  color: var(--danger);
+}

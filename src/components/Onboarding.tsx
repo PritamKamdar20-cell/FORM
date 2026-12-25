@@ -1,6 +1,9 @@
 import { useState } from "react";
-import { ArrowLeft, ArrowRight, Check, Droplets, Dumbbell, Flame, LockKeyhole } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, CloudUpload, Droplets, Dumbbell, Flame, LockKeyhole, LogIn } from "lucide-react";
+import { SignInButton } from "@clerk/react";
 import { EMAIL_CONTACT, MAKER, SOCIAL_CONTACTS } from "../data/about";
+import { clerkPublishableKey, profileUrl } from "../lib/clerk";
+import { useCloud } from "../lib/cloud";
 import { BrandGlyph } from "./BrandGlyph";
 import type { ActivityKey, DietType, Goal, Profile, Sex, Units } from "../types";
 import { DIETS, DIET_KEYS } from "../data/diet";
@@ -25,6 +28,57 @@ import {
 
 const ACTIVITY_KEYS: ActivityKey[] = ["sedentary", "light", "moderate", "high", "athlete"];
 const GOAL_KEYS: Goal[] = ["lose", "maintain", "gain"];
+
+/**
+ * Sign in before setup: on a new device the backup is loaded as soon as Clerk
+ * signs the person in, and this screen is replaced by the app with their data.
+ */
+function OnboardCloud() {
+  const { state, retry } = useCloud();
+  if (!clerkPublishableKey()) return null;
+
+  if (state.kind === "checking") {
+    return (
+      <div className="onboard__cloud" role="status">
+        <CloudUpload size={16} aria-hidden="true" />
+        <span>Signed in — looking for your saved data…</span>
+      </div>
+    );
+  }
+  if (state.kind === "off") {
+    return (
+      <div className="onboard__cloud">
+        <CloudUpload size={16} aria-hidden="true" />
+        <span>Already have an account? Sign in to bring back your profile and logs on this device.</span>
+        <SignInButton mode="modal" fallbackRedirectUrl={profileUrl()} signUpFallbackRedirectUrl={profileUrl()}>
+          <button type="button" className="btn btn--ghost onboard__cloud-btn">
+            <LogIn size={14} aria-hidden="true" /> Sign in
+          </button>
+        </SignInButton>
+      </div>
+    );
+  }
+  if (state.kind === "error") {
+    return (
+      <div className="onboard__cloud onboard__cloud--warn" role="alert">
+        <CloudUpload size={16} aria-hidden="true" />
+        <span>{state.message}</span>
+        <button type="button" className="btn btn--ghost onboard__cloud-btn" onClick={retry}>
+          Try again
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="onboard__cloud" role="status">
+      <CloudUpload size={16} aria-hidden="true" />
+      <span>
+        Signed in as <strong>{state.email}</strong>. Your backup is on — finish setup and your profile is saved under your
+        email.
+      </span>
+    </div>
+  );
+}
 
 export function Onboarding({ onDone }: { onDone: (profile: Profile) => void }) {
   const [step, setStep] = useState(0);
@@ -144,7 +198,7 @@ export function Onboarding({ onDone }: { onDone: (profile: Profile) => void }) {
         </div>
 
         <p className="onboard__privacy">
-          <LockKeyhole size={14} /> Private by design. Everything is saved in this browser.
+          <LockKeyhole size={14} /> Private by design. Saved in this browser; sign in to back it up under your email.
         </p>
 
         <div className="onboard__maker">
@@ -172,6 +226,7 @@ export function Onboarding({ onDone }: { onDone: (profile: Profile) => void }) {
       </aside>
 
       <main className="onboard__form">
+        <OnboardCloud />
         <div className="onboard__top">
           <div className="steps" aria-label="Setup progress">
             {["About you", "Your body", "Your numbers"].map((label, i) => (

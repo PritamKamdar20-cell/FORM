@@ -1,0 +1,46 @@
+{
+  // FORM is a Vite single-page app whose only server code is the email-keyed
+  // backup Worker (`worker/index.ts`, `/api/backup`). Static files come from
+  // `dist/` (run `bun run build` first); every other request is served by the
+  // assets binding, only `/api/*` reaches the Worker.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "form-fuel",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "observability": { "enabled": true },
+  // Public settings (not secrets). Backups are saved as users/<email>.json in
+  // GITHUB_REPO on GITHUB_BRANCH by the Worker, using the GITHUB_TOKEN secret
+  // (fine-grained GitHub token with Contents: read and write on that repo).
+  // Leave GITHUB_REPO empty until the repository exists: the app still works
+  // and the backup card says what is missing.
+  "vars": {
+    "CLERK_ISSUER": "https://sought-molly-7194.clerk.accounts.dev",
+    "GITHUB_REPO": "",
+    "GITHUB_BRANCH": "main"
+  },
+  "secrets": { "required": ["GITHUB_TOKEN"] },
+  "env": {
+    "development": {
+      "vars": {
+        "CLERK_ISSUER": "https://sought-molly-7194.clerk.accounts.dev",
+        "GITHUB_REPO": "",
+        "GITHUB_BRANCH": "main"
+      },
+      "secrets": { "required": ["GITHUB_TOKEN"] }
+    },
+    "production": {
+      "vars": {
+        "CLERK_ISSUER": "https://sought-molly-7194.clerk.accounts.dev",
+        "GITHUB_REPO": "",
+        "GITHUB_BRANCH": "main"
+      },
+      "secrets": { "required": ["GITHUB_TOKEN"] }
+    }
+  }
+}
