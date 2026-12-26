@@ -3,7 +3,7 @@ import { useState, useEffect } from "react";
 import { birthDateFromAge } from "./age";
 import { sanitizePins } from "../data/activities";
 import { sanitizeFlows } from "../data/flows";
-import { sanitizeArcChallenges, sanitizeArcPicks } from "../data/winterArc";
+import { sanitizeArcChallenges } from "../data/winterArc";
 
 const KEY = "form.state.v1";
 
@@ -20,7 +20,6 @@ export const emptyState: AppState = {
   pins: [],
   flows: [],
   arcChallenges: {},
-  arcPicks: [],
 };
 
 type LegacyState = {
@@ -28,6 +27,7 @@ type LegacyState = {
   threads?: unknown;
   activeThread?: unknown;
   steps?: unknown;
+  arcPicks?: unknown;
   account?: unknown;
 };
 type StoredState = Omit<Partial<AppState>, "version"> & { version?: number } & LegacyState;
@@ -45,11 +45,10 @@ function upgradeProfile(profile: Profile | null | undefined): Profile | null {
 }
 
 function normalize(parsed: StoredState): AppState {
-  // Older saves may still carry chat history or a v4 step counter; those
-  // features are gone, so drop their fields on load. Arc Scout picks are
-  // cleaned first, then the Winter Arc ticks: only challenges in the data (or
-  // ticks on a saved pick) survive. The account is re-read through
-  // sanitizeAccount rather than trusted as-is; accounts from the old
+  // Older saves may still carry chat history, a v4 step counter or Arc Scout
+  // picks; those features are gone, so drop their fields on load. Winter Arc
+  // ticks are kept only for challenges in the data. The account is re-read
+  // through sanitizeAccount rather than trusted as-is; accounts from the old
   // hand-rolled sign-in have no Clerk user id and drop.
   const {
     chat: _chat,
@@ -57,11 +56,11 @@ function normalize(parsed: StoredState): AppState {
     activeThread: _activeThread,
     steps: _steps,
     account: _account,
+    arcPicks: _arcPicks,
     ...rest
   } = parsed;
   const base = { ...emptyState, ...rest, version: 6 as const };
   const account = sanitizeAccount(parsed.account);
-  const arcPicks = sanitizeArcPicks(parsed.arcPicks);
   return {
     ...base,
     profile: upgradeProfile(base.profile),
@@ -69,8 +68,7 @@ function normalize(parsed: StoredState): AppState {
     activities: Array.isArray(parsed.activities) ? parsed.activities.filter((a) => a && typeof a.kcal === "number") : [],
     pins: sanitizePins(parsed.pins),
     flows: sanitizeFlows(parsed.flows),
-    arcChallenges: sanitizeArcChallenges(parsed.arcChallenges, arcPicks),
-    arcPicks,
+    arcChallenges: sanitizeArcChallenges(parsed.arcChallenges),
     workouts: Array.isArray(parsed.workouts) ? parsed.workouts : [],
     food: Array.isArray(parsed.food) ? parsed.food : [],
     water: parsed.water && typeof parsed.water === "object" ? parsed.water : {},

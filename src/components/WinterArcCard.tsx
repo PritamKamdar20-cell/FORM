@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { ArrowRight, Check, Radar, Snowflake, Sparkles } from "lucide-react";
+import { useState } from "react";
+import { ArrowRight, Check, Snowflake, Sparkles } from "lucide-react";
 import type { PageAPI } from "../lib/pageTypes";
 import { BrandGlyph } from "./BrandGlyph";
 import {
@@ -8,10 +8,9 @@ import {
   winterArcSeasonStarting,
   type WinterArcMonthId,
 } from "../data/winterArc";
-import { addArcPick, isPickAdded, toggleArcChallenge, winterArcView } from "../lib/winterArc";
-import { findArcPicks, type ScoutPick } from "../lib/scout";
+import { toggleArcChallenge, winterArcView } from "../lib/winterArc";
 
-type Props = Pick<PageAPI, "state" | "update" | "notify"> & {
+type Props = Pick<PageAPI, "state" | "update"> & {
   /** Fixed date for tests and previews. Defaults to today. */
   now?: Date;
 };
@@ -29,32 +28,13 @@ function shortDay(key: string): string {
   return new Date(y, m - 1, d).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
 
-function viewCount(views: number): string {
-  if (views >= 1_000_000) return `${(views / 1_000_000).toFixed(views >= 10_000_000 ? 0 : 1)}M views`;
-  if (views >= 1_000) return `${Math.round(views / 1_000)}K views`;
-  return `${views} views`;
-}
-
-function ageText(days: number): string {
-  if (days < 14) return `${Math.max(1, days)} day${days === 1 ? "" : "s"} old`;
-  if (days < 60) return `${Math.round(days / 7)} weeks old`;
-  return `${Math.round(days / 30.44)} months old`;
-}
-
-type ScoutState =
-  | { status: "loading"; month: WinterArcMonthId; picks: [] }
-  | { status: "done"; month: WinterArcMonthId; picks: ScoutPick[]; source: string }
-  | { status: "error"; month: WinterArcMonthId; picks: []; message: string };
-
 /**
  * Winter Arc challenges card for Today. The arc season runs from 1 November to
  * the last day of February; each season is an edition ("2026–27") with a fresh
  * list of real YouTube challenges for each month. Ticks are saved in
  * `state.arcChallenges`, so they sync and back up like every other log.
- * "Scout fresh picks" asks the Worker's mini AI (Arc Scout) for more videos
- * for the open month; picks can be added to the list and ticked like the rest.
  */
-export function WinterArcCard({ state, update, notify, now }: Props) {
+export function WinterArcCard({ state, update, now }: Props) {
   // The day the card is showing. Fixed when the card mounts (or passed in by a
   // test) so re-renders from ticking stay on the same arc day.
   const [date] = useState(() => now ?? new Date());
@@ -68,54 +48,11 @@ export function WinterArcCard({ state, update, notify, now }: Props) {
   const [month, setMonth] = useState<WinterArcMonthId>(view.openMonth);
   const active = view.months.find((m) => m.id === month) ?? view.months[0];
 
-  const [scout, setScout] = useState<ScoutState | null>(null);
-  // Only the newest scout request may land (someone may switch months or leave while it runs).
-  const scoutTicket = useRef(0);
-  useEffect(() => () => void (scoutTicket.current += 1), []);
-
   const toggle = (key: string) => {
-    update((s) => ({ ...s, arcChallenges: toggleArcChallenge(s.arcChallenges ?? {}, key, s.arcPicks ?? []) }));
+    update((s) => ({ ...s, arcChallenges: toggleArcChallenge(s.arcChallenges ?? {}, key) }));
   };
 
-  const pickMonth = (id: WinterArcMonthId) => {
-    setMonth(id);
-    if (scout && scout.month !== id) setScout(null);
-  };
-
-  const runScout = () => {
-    if (!edition) return;
-    const ticket = ++scoutTicket.current;
-    const target = active.id;
-    setScout({ status: "loading", month: target, picks: [] });
-    const season = shownSeason.key;
-    const exclude = [
-      ...edition.challenges.map((c) => c.videoId),
-      ...(state.arcPicks ?? []).filter((p) => p.monthKey === `${edition.season}:${target}`).map((p) => p.videoId),
-    ];
-    void findArcPicks({ month: target, season, exclude, limit: 4 }).then((result) => {
-      if (ticket !== scoutTicket.current) return;
-      if (result.status === "ok") {
-        setScout({ status: "done", month: target, picks: result.picks, source: result.source });
-      } else {
-        setScout({
-          status: "error",
-          month: target,
-          picks: [],
-          message:
-            result.status === "error"
-              ? result.message
-              : "Arc Scout isn't available right now. It runs on this site's Worker — try again once the site is deployed (or `bun run dev:worker` is running locally).",
-        });
-      }
-    });
-  };
-
-  const addPick = (pick: ScoutPick) => {
-    if (!edition) return;
-    const monthKey = `${edition.season}:${active.id}`;
-    update((s) => ({ ...s, arcPicks: addArcPick(s.arcPicks ?? [], { monthKey, ...pick, addedAt: Date.now() }) }));
-    notify(`“${pick.title}” added to ${active.name}.`);
-  };
+  const pickMonth = (id: WinterArcMonthId) => setMonth(id);
 
   // Header copy: live season vs. waiting for this season's list vs. off-season.
   const headline = live
@@ -128,9 +65,6 @@ export function WinterArcCard({ state, update, notify, now }: Props) {
     : inSeason
       ? `The ${status.season.key} challenge list has not been added yet, so here is the ${edition?.season ?? "latest"} edition to browse. A new edition lands every November, following what YouTube is doing that winter.`
       : `Four months, 1 November to the end of February, with a fresh list of real YouTube challenges for each month. The next edition lands in November — browse the latest one meanwhile.`;
-
-  const addedHere = (videoId: string) =>
-    edition ? isPickAdded(state.arcPicks ?? [], `${edition.season}:${active.id}`, videoId) : false;
 
   return (
     <section className={`arc${live ? "" : " arc--offseason"}`} aria-label="Winter Arc challenges">
@@ -234,10 +168,7 @@ export function WinterArcCard({ state, update, notify, now }: Props) {
                   {row.tried && <Check size={13} aria-hidden="true" />}
                 </button>
                 <div className="arc__challenge-copy">
-                  <strong>
-                    {row.challenge.title}
-                    {row.source === "scout" && <em className="arc__badge">Scout pick</em>}
-                  </strong>
+                  <strong>{row.challenge.title}</strong>
                   <small>
                     {row.challenge.channel} · {row.challenge.task}
                   </small>
@@ -270,102 +201,6 @@ export function WinterArcCard({ state, update, notify, now }: Props) {
           {edition
             ? `No ${active.name} challenges in this edition yet.`
             : `The first ${active.name} challenges land in November.`}
-        </div>
-      )}
-
-      {edition && (
-        <div className="arc__scout">
-          <div className="arc__scout-bar">
-            <div className="arc__scout-copy">
-              <h3>
-                <Radar size={15} aria-hidden="true" /> Arc Scout
-                <em>mini AI</em>
-              </h3>
-              <p>
-                Searches YouTube for {active.name} challenge videos, scores them on topic, views, freshness and length,
-                and turns the best into one-line challenges.
-              </p>
-            </div>
-            <button
-              type="button"
-              className="btn btn--ghost-light arc__scout-btn"
-              onClick={runScout}
-              disabled={scout?.status === "loading"}
-              aria-busy={scout?.status === "loading"}
-            >
-              <Sparkles size={15} aria-hidden="true" />
-              {scout?.status === "loading"
-                ? "Scouting YouTube…"
-                : scout?.status === "done" && scout.month === active.id
-                  ? "Scout again"
-                  : `Find fresh ${active.name} picks`}
-            </button>
-          </div>
-
-          {scout && scout.month === active.id && scout.status === "error" && (
-            <p className="arc__scout-message" role="status">
-              {scout.message}
-            </p>
-          )}
-          {scout && scout.month === active.id && scout.status === "done" && scout.picks.length === 0 && (
-            <p className="arc__scout-message" role="status">
-              No fresh {active.name} picks turned up this time. Try again in a day or two.
-            </p>
-          )}
-          {scout && scout.month === active.id && scout.status === "done" && scout.picks.length > 0 && (
-            <>
-              <p className="arc__scout-meta" role="status">
-                {scout.picks.length} fresh pick{scout.picks.length === 1 ? "" : "s"} for {active.name} · found through YouTube
-                search ({scout.source === "youtube-api" ? "YouTube Data API" : "public search page"}) · add the ones you want,
-                then tick them when you try them
-              </p>
-              <ol className="arc__scout-list" aria-label={`Arc Scout picks for ${active.name}`}>
-                {scout.picks.map((pick, i) => {
-                  const added = addedHere(pick.videoId);
-                  return (
-                    <li key={pick.videoId}>
-                      <span className="arc__scout-rank" aria-hidden="true">
-                        {i + 1}
-                      </span>
-                      <div className="arc__challenge-copy">
-                        <strong>{pick.title}</strong>
-                        <small>
-                          {pick.channel} · {viewCount(pick.views)} · {ageText(pick.ageDays)}
-                        </small>
-                        <small className="arc__scout-task">{pick.task}</small>
-                      </div>
-                      <div className="arc__scout-actions">
-                        <button
-                          type="button"
-                          className={`arc__scout-add${added ? " is-added" : ""}`}
-                          disabled={added}
-                          onClick={() => addPick(pick)}
-                          aria-label={added ? `“${pick.title}” is already in ${active.name}` : `Add “${pick.title}” to ${active.name} challenges`}
-                        >
-                          {added ? (
-                            <>
-                              <Check size={13} aria-hidden="true" /> Added
-                            </>
-                          ) : (
-                            `Add to ${active.name}`
-                          )}
-                        </button>
-                        <a
-                          className="arc__challenge-link"
-                          href={`https://www.youtube.com/watch?v=${pick.videoId}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={`Watch “${pick.title}” by ${pick.channel} on YouTube (opens in a new tab)`}
-                        >
-                          Watch <ArrowRight size={13} aria-hidden="true" />
-                        </a>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ol>
-            </>
-          )}
         </div>
       )}
 

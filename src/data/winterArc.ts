@@ -5,13 +5,11 @@
  * each month, following what YouTube is doing that winter.
  *
  * Every November a new edition is added at the top of `WINTER_ARC_EDITIONS`
- * (bun scripts/winter-arc-trends.ts lists the current YouTube candidates to
- * pick from). Until it exists, the card shows the latest edition and says so.
- * Everything here is plain data and pure date logic so it can be unit-tested
- * with fixed dates.
+ * for that winter (search YouTube for the month's current trend, check each
+ * title and channel with YouTube's oEmbed, then add it). Until it exists, the
+ * card shows the latest edition and says so. Everything here is plain data and
+ * pure date logic so it can be unit-tested with fixed dates.
  */
-
-import type { ArcPick } from "../types";
 
 /** The four arc months, in season order. `month` is the JS month index. */
 export const WINTER_ARC_MONTHS = [
@@ -378,77 +376,13 @@ export function arcChallengeKeys(): string[] {
   return WINTER_ARC_EDITIONS.flatMap((e) => e.challenges.map((c) => arcChallengeKey(e, c)));
 }
 
-/** The key a month of an edition is saved under: "<season>:<month>". */
-export function arcMonthKey(season: string, month: WinterArcMonthId): string {
-  return `${season}:${month}`;
-}
-
-/** True when `value` is "<season>:<month>" for an edition and month in the data. */
-export function isArcMonthKey(value: unknown): value is string {
-  if (typeof value !== "string") return false;
-  const cut = value.indexOf(":");
-  if (cut < 0) return false;
-  const season = value.slice(0, cut);
-  const month = value.slice(cut + 1);
-  return Boolean(winterArcEdition(season)) && WINTER_ARC_MONTHS.some((m) => m.id === month);
-}
-
-/** Tick key for a challenge added from Arc Scout: "<season>:<month>:pick:<videoId>". */
-export function arcPickTickKey(pick: Pick<ArcPick, "monthKey" | "videoId">): string {
-  return `${pick.monthKey}:pick:${pick.videoId}`;
-}
-
-export const MAX_ARC_PICKS = 24;
-export const MAX_ARC_TITLE = 140;
-export const MAX_ARC_CHANNEL = 80;
-export const MAX_ARC_TASK = 160;
-
-function cleanText(value: unknown, max: number): string {
-  return typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
-}
-
-/**
- * Keeps only well-formed Arc Scout picks: a real edition month, a valid
- * YouTube id, a title, channel and task, no repeats, and at most
- * MAX_ARC_PICKS (the most recently added win).
- */
-export function sanitizeArcPicks(raw: unknown): ArcPick[] {
-  if (!Array.isArray(raw)) return [];
-  const out: ArcPick[] = [];
-  const seen = new Set<string>();
-  for (const item of raw) {
-    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
-    const p = item as Record<string, unknown>;
-    const monthKey = isArcMonthKey(p.monthKey) ? p.monthKey : "";
-    const videoId = typeof p.videoId === "string" ? p.videoId.trim() : "";
-    const title = cleanText(p.title, MAX_ARC_TITLE);
-    const channel = cleanText(p.channel, MAX_ARC_CHANNEL);
-    const task = cleanText(p.task, MAX_ARC_TASK);
-    if (!monthKey || !YOUTUBE_ID.test(videoId) || !title || !channel || !task) continue;
-    const key = `${monthKey}:${videoId}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push({
-      monthKey,
-      videoId,
-      title,
-      channel,
-      task,
-      addedAt: typeof p.addedAt === "number" && Number.isFinite(p.addedAt) && p.addedAt > 0 ? Math.round(p.addedAt) : 0,
-    });
-  }
-  return out.slice(-MAX_ARC_PICKS);
-}
-
 /**
  * Keeps only real ticks: keys must be a challenge in the data
- * ("season:challenge"), or the tick key of one of this browser's Arc Scout
- * picks, and the value must be `true`. Anything else is dropped.
+ * ("season:challenge") and the value must be `true`. Anything else is dropped.
  */
-export function sanitizeArcChallenges(raw: unknown, picks: ArcPick[] = []): Record<string, true> {
+export function sanitizeArcChallenges(raw: unknown): Record<string, true> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   const known = new Set(arcChallengeKeys());
-  for (const pick of picks) known.add(arcPickTickKey(pick));
   const out: Record<string, true> = {};
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     if (value === true && known.has(key)) out[key] = true;

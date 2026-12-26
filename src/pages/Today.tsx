@@ -244,7 +244,7 @@ export function Today({ state, profile, update, notify, go }: PageAPI) {
         </div>
       </section>
 
-      <WinterArcCard state={state} update={update} notify={notify} />
+      <WinterArcCard state={state} update={update} />
     </div>
   );
 }

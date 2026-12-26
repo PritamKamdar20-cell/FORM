@@ -206,25 +206,12 @@ export interface AppState {
   flows: CustomFlow[];
   /**
    * Winter Arc challenges ticked as tried, keyed `<season>:<challenge>` (e.g.
-   * "2026–27:no-sugar-30") or `<season>:<month>:pick:<videoId>` for Arc Scout
-   * picks, with value `true`. Season-prefixed so each winter starts unticked.
+   * "2026–27:no-sugar-30"), with value `true`. Season-prefixed so each winter
+   * starts unticked.
    */
   arcChallenges: Record<string, true>;
-  /** YouTube challenges found by Arc Scout and added to an edition month, in the order added. */
-  arcPicks: ArcPick[];
   /** Signed-in Clerk account synced into this browser, if any. */
   account?: SyncedAccount;
-}
-
-/** A YouTube challenge found by Arc Scout and added to one month of a Winter Arc edition. */
-export interface ArcPick {
-  /** `<season>:<month>`, e.g. "2026–27:december". */
-  monthKey: string;
-  videoId: string;
-  title: string;
-  channel: string;
-  task: string;
-  addedAt: number;
 }
 
 export type ExerciseGroup = "push" | "pull" | "legs" | "core" | "cardio" | "mobility" | "yoga";

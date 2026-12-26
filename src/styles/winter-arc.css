@@ -1,6 +1,5 @@
 /* Winter Arc: the November–February challenge card on Today. Deep frost-teal
-   panel against the bone page, lime for tried challenges, frost blue for the
-   Arc Scout mini AI. */
+   panel against the bone page, lime for tried challenges, frost blue accents. */
 .arc {
   position: relative;
   isolation: isolate;
@@ -263,9 +262,7 @@
 .arc__tab:focus-visible,
 .arc__challenge-tick:focus-visible,
 .arc__challenge-link:focus-visible,
-.arc__challenge-more:focus-visible,
-.arc__scout-btn:focus-visible,
-.arc__scout-add:focus-visible {
+.arc__challenge-more:focus-visible {
   outline: 2px solid var(--lime);
   outline-offset: 2px;
 }
@@ -375,23 +372,6 @@
   overflow-wrap: anywhere;
 }
 
-.arc__badge {
-  display: inline-block;
-  margin-left: 7px;
-  padding: 2px 7px;
-  border-radius: 999px;
-  border: 1px solid rgba(154, 217, 242, 0.36);
-  background: rgba(154, 217, 242, 0.16);
-  color: #bfe6f7;
-  font-style: normal;
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  vertical-align: 1px;
-  white-space: nowrap;
-}
-
 .arc__challenge-link {
   display: inline-flex;
   align-items: center;
@@ -435,174 +415,6 @@
   color: rgba(242, 240, 231, 0.76);
 }
 
-/* Arc Scout: the mini AI that finds fresh challenge videos on YouTube. */
-.arc__scout {
-  margin-top: 16px;
-  padding: 14px 16px 16px;
-  border-radius: 18px;
-  border: 1px solid rgba(154, 217, 242, 0.24);
-  background: rgba(12, 32, 40, 0.34);
-}
-
-.arc__scout-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px 18px;
-}
-
-.arc__scout-copy {
-  flex: 1 1 280px;
-  min-width: 0;
-}
-
-.arc__scout-copy h3 {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0;
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: 15px;
-  color: var(--paper);
-}
-
-.arc__scout-copy h3 svg {
-  color: #9ad9f2;
-}
-
-.arc__scout-copy h3 em {
-  font-style: normal;
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: rgba(154, 217, 242, 0.16);
-  color: #bfe6f7;
-}
-
-.arc__scout-copy p {
-  margin: 5px 0 0;
-  max-width: 64ch;
-  font-size: 12px;
-  line-height: 1.5;
-  color: rgba(242, 240, 231, 0.76);
-}
-
-.arc__scout-btn {
-  flex: 0 0 auto;
-  min-height: 38px;
-  padding: 8px 14px;
-  border-radius: 999px;
-  border-color: rgba(154, 217, 242, 0.42);
-  background: rgba(154, 217, 242, 0.12);
-  color: #d6eef9;
-  font-size: 12px;
-}
-
-.arc__scout-btn:hover:not(:disabled) {
-  background: rgba(154, 217, 242, 0.22);
-}
-
-.arc__scout-btn:disabled {
-  opacity: 0.72;
-  cursor: progress;
-}
-
-.arc__scout-message {
-  margin: 10px 0 0;
-  font-size: 12px;
-  line-height: 1.45;
-  color: rgba(242, 240, 231, 0.82);
-}
-
-.arc__scout-meta {
-  margin: 12px 0 0;
-  font-size: 11px;
-  line-height: 1.5;
-  color: rgba(242, 240, 231, 0.68);
-}
-
-.arc__scout-list {
-  list-style: none;
-  display: grid;
-  gap: 8px;
-  margin: 10px 0 0;
-  padding: 0;
-}
-
-.arc__scout-list li {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px 12px;
-  padding: 10px 12px;
-  border-radius: 14px;
-  border: 1px solid rgba(242, 240, 231, 0.1);
-  background: rgba(242, 240, 231, 0.055);
-}
-
-.arc__scout-rank {
-  width: 26px;
-  height: 26px;
-  display: grid;
-  place-items: center;
-  border-radius: 999px;
-  background: rgba(154, 217, 242, 0.16);
-  color: #bfe6f7;
-  font-family: var(--font-display);
-  font-weight: 800;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-
-.arc__scout-task {
-  color: rgba(207, 233, 143, 0.88) !important;
-}
-
-.arc__scout-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.arc__scout-add {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 32px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 1px solid rgba(154, 217, 242, 0.42);
-  background: rgba(154, 217, 242, 0.14);
-  color: #cfeaf7;
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 700;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
-}
-
-.arc__scout-add:hover:not(:disabled) {
-  background: #9ad9f2;
-  color: var(--ink);
-}
-
-.arc__scout-add.is-added,
-.arc__scout-add:disabled {
-  border-color: rgba(242, 240, 231, 0.2);
-  background: transparent;
-  color: rgba(242, 240, 231, 0.66);
-  cursor: default;
-}
-
 /* Footer */
 .arc__foot {
   display: grid;
@@ -633,22 +445,6 @@
   font-size: 11.5px;
   line-height: 1.5;
   color: rgba(242, 240, 231, 0.64);
-}
-
-@media (max-width: 760px) {
-  .arc__scout-list li {
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: start;
-  }
-
-  .arc__scout-rank {
-    margin-top: 1px;
-  }
-
-  .arc__scout-actions {
-    grid-column: 2 / -1;
-    justify-content: flex-start;
-  }
 }
 
 @media (max-width: 640px) {
@@ -706,14 +502,6 @@
     justify-self: start;
   }
 
-  .arc__scout {
-    padding: 13px 12px 14px;
-  }
-
-  .arc__scout-btn {
-    width: 100%;
-    justify-content: center;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -721,8 +509,7 @@
   .arc__tab,
   .arc__challenge-list li,
   .arc__challenge-tick,
-  .arc__challenge-link,
-  .arc__scout-add {
+  .arc__challenge-link {
     transition: none;
   }
 }

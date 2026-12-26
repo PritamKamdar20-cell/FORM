@@ -1,12 +1,9 @@
-import type { AppState, ArcPick } from "../types";
+import type { AppState } from "../types";
 import {
   WINTER_ARC_MONTHS,
   arcChallengeKey,
   arcChallengeKeys,
-  arcMonthKey,
-  arcPickTickKey,
   challengesForMonth,
-  sanitizeArcPicks,
   winterArcEditionFor,
   winterArcSeasonStarting,
   winterArcStatus,
@@ -18,9 +15,8 @@ import {
 
 /**
  * Winter Arc challenge progress for the Today card. Ticks live in
- * `state.arcChallenges` (keyed "season:challenge", with value `true`), and
- * challenges added from Arc Scout live in `state.arcPicks`, so both back up
- * and sync with everything else, and a new season starts unticked.
+ * `state.arcChallenges` (keyed "season:challenge", with value `true`), so they
+ * back up and sync with everything else, and a new season starts unticked.
  */
 
 export interface WinterArcChallengeRow {
@@ -28,8 +24,6 @@ export interface WinterArcChallengeRow {
   /** Key saved in `state.arcChallenges`. */
   key: string;
   tried: boolean;
-  /** "edition" for the list that ships with FORM, "scout" for one the user added from Arc Scout. */
-  source: "edition" | "scout";
 }
 
 export interface WinterArcMonthView {
@@ -50,48 +44,35 @@ export interface WinterArcView {
   status: WinterArcStatus;
   /** This season's edition, or the latest edition when this season's list is not in yet. */
   edition: WinterArcEdition | null;
-  /** True when `edition` is the list for the season in progress. */
+  /** True when `edition` is the latest edition in the data. The card calls the arc live only when this and `status.inSeason` are both true. */
   current: boolean;
   /** True in season but this season's edition has not been added to the data yet. */
   awaitingEdition: boolean;
   months: WinterArcMonthView[];
-  /** Tried challenges in the shown edition, including Arc Scout picks that were added. */
+  /** Tried challenges in the shown edition. */
   tried: number;
   total: number;
   /** Month tab to open on: the month in progress, or November. */
   openMonth: WinterArcMonthId;
 }
 
-/** Everything the Winter Arc card needs, computed from the saved ticks, picks and a date. */
-export function winterArcView(state: Pick<AppState, "arcChallenges" | "arcPicks">, now: Date = new Date()): WinterArcView {
+/** Everything the Winter Arc card needs, computed from the saved ticks and a date. */
+export function winterArcView(state: Pick<AppState, "arcChallenges">, now: Date = new Date()): WinterArcView {
   const status = winterArcStatus(now);
   const { edition, current } = winterArcEditionFor(status.season.key);
   const saved = state.arcChallenges ?? {};
-  const picks = state.arcPicks ?? [];
   // Month lengths follow the edition shown; without any edition, the season
   // the arc is in (or about to open).
   const timeline = edition ? winterArcSeasonStarting(edition.startYear) : status.inSeason ? status.season : status.next;
   const live = current && status.inSeason;
 
   const months: WinterArcMonthView[] = WINTER_ARC_MONTHS.map((m, index) => {
-    const challenges: WinterArcChallengeRow[] = [];
-    if (edition) {
-      for (const challenge of challengesForMonth(edition, m.id)) {
-        const key = arcChallengeKey(edition, challenge);
-        challenges.push({ challenge, key, tried: saved[key] === true, source: "edition" });
-      }
-      const monthKey = arcMonthKey(edition.season, m.id);
-      for (const pick of picks) {
-        if (pick.monthKey !== monthKey) continue;
-        const key = arcPickTickKey(pick);
-        challenges.push({
-          challenge: { id: `pick:${pick.videoId}`, month: m.id, title: pick.title, channel: pick.channel, videoId: pick.videoId, task: pick.task },
-          key,
-          tried: saved[key] === true,
-          source: "scout",
-        });
-      }
-    }
+    const challenges: WinterArcChallengeRow[] = edition
+      ? challengesForMonth(edition, m.id).map((challenge) => {
+          const key = arcChallengeKey(edition, challenge);
+          return { challenge, key, tried: saved[key] === true };
+        })
+      : [];
     const tried = challenges.filter((c) => c.tried).length;
     const total = challenges.length;
     const phase: WinterArcMonthView["phase"] = live
@@ -101,16 +82,7 @@ export function winterArcView(state: Pick<AppState, "arcChallenges" | "arcPicks"
           ? "now"
           : "upcoming"
       : "off";
-    return {
-      id: m.id,
-      name: m.name,
-      challenges,
-      tried,
-      total,
-      pct: total ? Math.round((tried / total) * 100) : 0,
-      phase,
-      days: timeline.months[index].days,
-    };
+    return { id: m.id, name: m.name, challenges, tried, total, pct: total ? Math.round((tried / total) * 100) : 0, phase, days: timeline.months[index].days };
   });
 
   return {
@@ -125,34 +97,14 @@ export function winterArcView(state: Pick<AppState, "arcChallenges" | "arcPicks"
   };
 }
 
-/** True when every key is a real challenge or one of the user's Arc Scout picks. */
-function isKnownTick(key: string, picks: ArcPick[]): boolean {
-  if (arcChallengeKeys().includes(key)) return true;
-  return picks.some((p) => arcPickTickKey(p) === key);
-}
-
-/** Toggles one challenge's tick. Unknown keys are ignored; a tick is removed by deleting its key. */
-export function toggleArcChallenge(saved: Record<string, true>, key: string, picks: ArcPick[] = []): Record<string, true> {
+/** Toggles one challenge's tick. Unknown keys (not a real challenge in the data) are ignored; a tick is removed by deleting its key. */
+export function toggleArcChallenge(saved: Record<string, true>, key: string): Record<string, true> {
   const next = { ...saved };
   if (next[key]) {
     delete next[key];
     return next;
   }
-  if (!isKnownTick(key, picks)) return saved;
+  if (!arcChallengeKeys().includes(key)) return saved;
   next[key] = true;
   return next;
-}
-
-/** True when this video is already saved in the given edition month. */
-export function isPickAdded(picks: ArcPick[], monthKey: string, videoId: string): boolean {
-  return picks.some((p) => p.monthKey === monthKey && p.videoId === videoId);
-}
-
-/**
- * Adds an Arc Scout pick to a month. Repeats are ignored, and the saved list
- * is cleaned by `sanitizeArcPicks` (which keeps the most recent MAX_ARC_PICKS).
- */
-export function addArcPick(picks: ArcPick[], pick: ArcPick): ArcPick[] {
-  if (isPickAdded(picks, pick.monthKey, pick.videoId)) return picks;
-  return sanitizeArcPicks([...picks, pick]);
 }

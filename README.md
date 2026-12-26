@@ -96,41 +96,20 @@ link opens YouTube for that creator if a video is ever taken down.
   season starts unticked and past seasons keep their ticks.
 - Off season the card counts down to 1 November and shows the latest edition. In a new season
   before its list has been added it says the list is on the way and still shows the last one.
-- Ticks and Scout picks are saved and backed up like everything else. Unknown ticks (anything
-  that is not a real challenge from the data or one of your saved Scout picks) are dropped on
-  load, and older saves keep their real Winter Arc ticks.
-
-### Arc Scout (the mini AI)
-
-Arc Scout is the **Find fresh {Month} picks** button under each month's list. It is a small
-rule-based helper, **not a language model**: `worker/scout.ts` asks YouTube for the month's two
-search queries, reads each result's title, channel, views, length and age, scores them (0–100:
-Winter Arc wording, the month's topic words such as "75 soft" or "Project 50", views, freshness
-and length), drops Shorts, anything under 90 seconds or older than about 15 months, keeps at
-most one video per channel, and turns the top four into one-line challenges. **Add to {Month}**
-saves a pick under that month with a "Scout pick" badge, where it can be ticked like any other
-challenge (up to 24 saved picks).
-
-It runs on the site's Worker: `GET /api/winter-arc/scout?month=december&season=2026–27`
-(optional `exclude=` video ids and `limit=` 1–8, and reads the picks back as JSON). The Worker
-uses the YouTube Data API when the optional `YOUTUBE_API_KEY` Worker secret is set, and
-otherwise reads YouTube's public search results page — no key is required. In local development
-the button needs the Worker: run `bun run dev:worker` in a second terminal (the Vite dev server
-proxies `/api` to it) or open the built site on `http://localhost:8787`. Without the Worker the
-card says Arc Scout is unavailable.
+- Ticks are saved and backed up like everything else. Unknown ticks (anything that is not a
+  real challenge in the data) are dropped on load, and older saves keep their real Winter Arc
+  ticks.
 
 ### Adding next year's edition
 
 Every November, add a new edition at the top of `WINTER_ARC_EDITIONS` in
 `src/data/winterArc.ts` so the card follows that winter's trends:
 
-1. Update the month `queries` and topic words in `SCOUT_PLANS` in `worker/scout.ts` to the new
-   trends, then run `bun scripts/winter-arc-trends.ts` (`--month=january` for one month,
-   `--queries="…|…"` to try other searches, `--json` for raw output). It asks YouTube the same
-   way Arc Scout does and prints candidate videos with score, views, age, the one-line task and
-   whether a video is already in an edition.
-2. Pick four or five good videos per month and check each one's real title and channel with
-   YouTube's oEmbed (`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=<id>&format=json`).
+1. Search YouTube for each month's current trend (for example "winter arc 2027 habits",
+   "75 soft 2027", "project 50 2027", "dry january 2027") and shortlist four or five good videos
+   per month — ones with a clear habit or routine you can turn into a one-line task.
+2. Check each one's real title and channel with YouTube's oEmbed
+   (`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=<id>&format=json`).
 3. Add the edition above the previous one: `season` (for example "2027–28"), `startYear`,
    `endYear`, `theme` (mention the year, for example "Lock in before 2028"), `trend` (a sentence
    on what the winter is about) and `refreshed` (today's date). Each challenge needs a unique
@@ -271,8 +250,8 @@ Clearing browser data also signs you out.
 ## Backup under your email (Cloudflare Worker + GitHub repo)
 
 When someone is signed in, FORM backs up their profile and logs (food, water, workouts, split
-plans, activities, pinned activities, custom yoga flows, Winter Arc challenge ticks and Arc Scout
-picks, and a session in progress) under their **email address**, so signing in on a
+plans, activities, pinned activities, custom yoga flows, Winter Arc challenge ticks, and a
+session in progress) under their **email address**, so signing in on a
 new device brings everything back. Signed out, nothing leaves the browser.
 
 - The site is hosted on **Cloudflare Workers** with static assets, built from the project's
@@ -323,9 +302,6 @@ new device brings everything back. Signed out, nothing leaves the browser.
    - Under **Settings → Variables and Secrets**, add:
      - `GITHUB_TOKEN` — secret, the token from step 3. The Worker reads it at runtime. Never put
        it in `.env.local`, a `VITE_` variable or any file in the repository.
-     - `YOUTUBE_API_KEY` — optional secret for Arc Scout (the Winter Arc mini AI). With it the
-       Worker uses the YouTube Data API; without it Arc Scout reads YouTube's public search
-       results page instead. Add it here, never in a `VITE_` variable.
 5. Push to `main`. Workers Builds runs `bun run build` and then `npx wrangler deploy`, which
    uploads the Worker and the files in `dist/`. Without `GITHUB_REPO` or `GITHUB_TOKEN` the site
    still runs, and the Profile backup card says what is missing.
