@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowRight, Check, Snowflake, Sparkles } from "lucide-react";
 import type { PageAPI } from "../lib/pageTypes";
+import type { ConfirmOptions } from "../lib/confirm";
 import { BrandGlyph } from "./BrandGlyph";
 import {
   challengeSearchUrl,
@@ -10,9 +11,13 @@ import {
 } from "../data/winterArc";
 import { toggleArcChallenge, winterArcView } from "../lib/winterArc";
 
+type Confirm = (options: ConfirmOptions) => Promise<boolean>;
+
 type Props = Pick<PageAPI, "state" | "update"> & {
   /** Fixed date for tests and previews. Defaults to today. */
   now?: Date;
+  /** Confirmation dialog for ticking and unticking (Today passes the app's `useConfirm()`). Without it, ticks save straight away. */
+  confirm?: Confirm;
 };
 
 const PHASE_NOTE: Record<"now" | "past" | "upcoming" | "off", string> = {
@@ -34,7 +39,7 @@ function shortDay(key: string): string {
  * list of real YouTube challenges for each month. Ticks are saved in
  * `state.arcChallenges`, so they sync and back up like every other log.
  */
-export function WinterArcCard({ state, update, now }: Props) {
+export function WinterArcCard({ state, update, now, confirm }: Props) {
   // The day the card is showing. Fixed when the card mounts (or passed in by a
   // test) so re-renders from ticking stay on the same arc day.
   const [date] = useState(() => now ?? new Date());
@@ -48,7 +53,22 @@ export function WinterArcCard({ state, update, now }: Props) {
   const [month, setMonth] = useState<WinterArcMonthId>(view.openMonth);
   const active = view.months.find((m) => m.id === month) ?? view.months[0];
 
-  const toggle = (key: string) => {
+  const seasonLabel = edition?.season ?? (inSeason ? status.season.key : status.next.key);
+
+  /** Tick or untick a challenge only after the user confirms; Cancel leaves progress as it was. */
+  const toggle = async (key: string, title: string, tried: boolean) => {
+    const ok = confirm
+      ? await confirm({
+          title: tried ? `Untick “${title}”?` : `Mark “${title}” as a completed challenge?`,
+          body: tried
+            ? `It will no longer count as a completed challenge in your ${active.name} and ${seasonLabel} Winter Arc totals.`
+            : `It counts as a completed challenge toward your ${active.name} and ${seasonLabel} Winter Arc totals. You can untick it anytime.`,
+          confirmLabel: tried ? "Untick" : "Mark completed",
+          cancelLabel: "Cancel",
+          destructive: tried,
+        })
+      : true;
+    if (!ok) return;
     update((s) => ({ ...s, arcChallenges: toggleArcChallenge(s.arcChallenges ?? {}, key) }));
   };
 
@@ -163,7 +183,7 @@ export function WinterArcCard({ state, update, now }: Props) {
                   className="arc__challenge-tick"
                   aria-pressed={row.tried}
                   aria-label={`Mark “${row.challenge.title}” as ${row.tried ? "not tried" : "tried"}`}
-                  onClick={() => toggle(row.key)}
+                  onClick={() => void toggle(row.key, row.challenge.title, row.tried)}
                 >
                   {row.tried && <Check size={13} aria-hidden="true" />}
                 </button>

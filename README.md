@@ -91,9 +91,10 @@ on YouTube (a new tab; nothing is embedded) and gives a one-line task to do your
 link opens YouTube for that creator if a video is ever taken down.
 
 - The tabs along the top of the card switch months, and the month in progress opens by default.
-  Each row has a tick; the card counts tried challenges per month and for the whole season. Ticks
-  are saved per season (key `season:challenge`, for example `2026–27:six-am-reset`), so a new
-  season starts unticked and past seasons keep their ticks.
+  Each row has a tick; the card counts tried challenges per month and for the whole season. Ticking
+  a challenge and unticking it both ask for confirmation first ("Mark … as a completed challenge?" /
+  "Untick …?"); Cancel leaves progress unchanged. Ticks are saved per season (key `season:challenge`, for example
+  `2026–27:six-am-reset`), so a new season starts unticked and past seasons keep their ticks.
 - Off season the card counts down to 1 November and shows the latest edition. In a new season
   before its list has been added it says the list is on the way and still shows the last one.
 - Ticks are saved and backed up like everything else. Unknown ticks (anything that is not a

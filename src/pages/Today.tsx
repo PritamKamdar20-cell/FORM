@@ -20,8 +20,11 @@ import {
 } from "../lib/calc";
 import { MacroRow, MiniBars } from "../components/ui";
 import { WinterArcCard } from "../components/WinterArcCard";
+import { useConfirm } from "../lib/confirm";
 
 export function Today({ state, profile, update, notify, go }: PageAPI) {
+  // Ticking or unticking a Winter Arc challenge asks here before it is saved.
+  const confirm = useConfirm();
   const today = dayKey();
   const food = state.food.filter((f) => f.date === today);
   const totals = sumFood(food);
@@ -244,7 +247,7 @@ export function Today({ state, profile, update, notify, go }: PageAPI) {
         </div>
       </section>
 
-      <WinterArcCard state={state} update={update} />
+      <WinterArcCard state={state} update={update} confirm={confirm} />
     </div>
   );
 }
