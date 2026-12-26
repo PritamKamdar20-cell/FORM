@@ -9,6 +9,7 @@ import { ConfirmProvider } from "./lib/confirm";
 import { clerkPublishableKey } from "./lib/clerk";
 import { CloudBridge } from "./components/CloudBridge";
 import { AdSlot } from "./components/AdSlot";
+import { AdPopup } from "./components/AdPopup";
 import { AD_TABS } from "./lib/ads";
 import { Today } from "./pages/Today";
 import { Nutrition } from "./pages/Nutrition";
@@ -145,6 +146,9 @@ export default function App() {
           </div>
         </header>
 
+        {/* One banner directly under the navigation bar, only on the content tabs. */}
+        {AD_TABS.includes(tab) && <AdSlot key={`top-${tab}`} placement="top" />}
+
         <main className="main" id="main">
           {tab === "today" && <Today {...api} />}
           {tab === "nutrition" && <Nutrition {...api} />}
@@ -152,8 +156,8 @@ export default function App() {
           {tab === "training" && <Training {...api} />}
           {tab === "profile" && <ProfilePage {...api} />}
           {tab === "about" && <About {...api} />}
-          {/* One banner below the page content, and only when an Adsterra zone key is configured. */}
-          {AD_TABS.includes(tab) && <AdSlot key={tab} />}
+          {/* One banner at the bottom: at the foot of the page, docked above the bottom navigation bar on phones. */}
+          {AD_TABS.includes(tab) && <AdSlot key={`bottom-${tab}`} placement="bottom" />}
           <footer className="site-foot">
             <span>FORM — train, fuel, repeat. Saved in this browser, backed up under your email when you sign in.</span>
             <span>Estimates only · not medical advice</span>
@@ -173,6 +177,9 @@ export default function App() {
             </button>
           ))}
         </nav>
+
+        {/* One banner popup each time the app opens; Cancel is its only button. */}
+        <AdPopup />
 
         {toast && <Toast message={toast.message} tone={toast.tone} />}
       </div>

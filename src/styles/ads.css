@@ -6,6 +6,12 @@
   margin: 30px auto 0;
 }
 
+/* Directly under the top navigation bar (rendered between the header and main). */
+.ad-slot--top {
+  margin: 14px auto 0;
+  padding: 0 clamp(20px, 3vw, 40px);
+}
+
 .ad-slot__box {
   display: flex;
   flex-direction: column;
@@ -111,15 +117,110 @@
   color: var(--muted-2);
 }
 
+/* Opening popup: one banner, a single Cancel button, nothing else. It uses the
+   shared .modal overlay with its own compact card. */
+
+.ad-pop {
+  z-index: 600;
+}
+
+.ad-pop__card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 16px);
+  padding: 12px 14px 14px;
+  background: var(--paper);
+  border-radius: 20px;
+  box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.4);
+  animation: modal-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.ad-pop__label {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  line-height: 1;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+
+.ad-pop__frame {
+  display: block;
+  max-width: 100%;
+  border: 0;
+  background: transparent;
+  color-scheme: light;
+}
+
+.ad-pop__cancel {
+  min-width: 120px;
+}
+
+@media (max-width: 980px) {
+  /* On phones and tablets the bottom navigation bar is fixed to the bottom of
+     the screen, so the second banner docks directly above it. 62px is the bar's
+     height; the safe-area inset clears the home indicator. */
+  .ad-slot--bottom {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(62px + env(safe-area-inset-bottom, 0px));
+    z-index: 99;
+    margin: 0;
+    padding: 5px 8px 4px;
+    background: var(--bone);
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -10px 24px -18px rgba(16, 35, 26, 0.45);
+  }
+
+  /* While the docked banner is on screen, the page ending and toasts leave room
+     for the bottom bar plus the banner (about 121px with the 728×90 creative,
+     about 81px on small phones with the 320×50 one), so nothing is ever hidden
+     behind them. When ads are hidden these rules do not apply. */
+  .shell:has(.ad-slot--bottom) .main {
+    padding-bottom: calc(205px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .shell:has(.ad-slot--bottom) .toast {
+    bottom: calc(198px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 @media (max-width: 600px) {
   .ad-slot {
     margin-top: 24px;
   }
 
+  .ad-slot--top {
+    margin-top: 12px;
+  }
+
   /* A 320px banner is wider than the padded column on very small phones, so let
-     the ad row run edge to edge there instead of shrinking or overflowing. */
-  .ad-slot--mobile {
+     the ad row run edge to edge there instead of shrinking or overflowing. The
+     docked bottom banner already spans the screen. */
+  .ad-slot--mobile:not(.ad-slot--bottom) {
     margin-left: calc(50% - 50vw);
     margin-right: calc(50% - 50vw);
+  }
+
+  .ad-slot--bottom {
+    margin-top: 0;
+  }
+
+  .shell:has(.ad-slot--bottom) .main {
+    padding-bottom: calc(166px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .shell:has(.ad-slot--bottom) .toast {
+    bottom: calc(158px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .modal.ad-pop {
+    align-items: center;
+    padding: 12px;
   }
 }

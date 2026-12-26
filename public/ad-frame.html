@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Advertisement</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: transparent;
+        overflow: hidden;
+      }
+      iframe {
+        border: 0;
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <script>
+      // Adsterra banner tag, served as a real page on FORM's own origin so the
+      // network can see which site it is (a srcDoc frame has no hostname). The
+      // banner iframe points here as /ad-frame.html?zone=<key>&size=desktop|mobile|popup
+      // and stays sandboxed, so this page cannot read FORM's saved data.
+      (function () {
+        var query = new URLSearchParams(window.location.search);
+        var zone = (query.get("zone") || "").trim();
+        var size = query.get("size");
+        var sizes = { desktop: { width: 728, height: 90 }, mobile: { width: 320, height: 50 }, popup: { width: 300, height: 250 } };
+        if (!/^[A-Za-z0-9]{16,64}$/.test(zone) || !Object.prototype.hasOwnProperty.call(sizes, size)) return;
+        var chosen = sizes[size];
+        window.atOptions = { key: zone, format: "iframe", height: chosen.height, width: chosen.width, params: {} };
+        // invoke.js writes the banner with document.write, so it has to run while the page is still parsing.
+        document.write(
+          '<script type="text/javascript" src="https://www.highperformanceformat.com/' + zone + '/invoke.js"><\/script>'
+        );
+      })();
+    </script>
+  </body>
+</html>

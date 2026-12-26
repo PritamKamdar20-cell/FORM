@@ -1,46 +1,32 @@
-import { useEffect, useMemo, useState } from "react";
-import { AD_SIZE, adFrameDoc, adZone, setAdsHidden, useAdsHidden, type AdKind } from "../lib/ads";
+import { AD_SANDBOX, AD_SIZE, adFrameSrc, adZone, setAdsHidden, useAdsHidden, type AdKind } from "../lib/ads";
+import { useSmallScreen } from "../lib/useSmallScreen";
 
-const SMALL_SCREEN = "(max-width: 799px)";
-
-function readSmallScreen(): boolean {
-  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(SMALL_SCREEN).matches;
-}
-
-/** Phones get the 320×50 banner, wider screens get the 728×90 leaderboard. */
-function useSmallScreen(): boolean {
-  const [small, setSmall] = useState(readSmallScreen);
-  useEffect(() => {
-    const mq = window.matchMedia(SMALL_SCREEN);
-    const onChange = () => setSmall(mq.matches);
-    onChange();
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
-  return small;
-}
+type Placement = "top" | "bottom";
 
 /**
- * One quiet banner at the foot of the page. Banners only — no pop-unders,
- * social bar, push or interstitial — and no ad at all when no zone key is set
- * or the visitor pressed "Hide ads".
+ * An Adsterra banner. `top` sits right under the navigation bar, `bottom` at
+ * the foot of the page — and on phones (where the bottom navigation bar is
+ * fixed) it is docked directly above that bar. Banners only: no ad at all when
+ * no zone key is set or the visitor pressed "Hide ads".
  *
  * The ad runs in an iframe with an opaque origin (`sandbox` without
  * `allow-same-origin`), so the third-party script cannot read FORM's saved
  * data or reach into the page. Without `allow-top-navigation` a click can only
- * open a new tab, never replace the app.
+ * open a new tab, never replace the app. The frame loads a real page on FORM's
+ * own origin (`public/ad-frame.html`), not a `srcDoc`, so Adsterra can see the
+ * site's hostname and fill the banner.
  */
-export function AdSlot() {
+export function AdSlot({ placement }: { placement: Placement }) {
   const kind: AdKind = useSmallScreen() ? "mobile" : "desktop";
   const hidden = useAdsHidden();
   const zone = adZone(kind);
   const { width, height } = AD_SIZE[kind];
-  const doc = useMemo(() => (zone ? adFrameDoc(zone, width, height) : ""), [zone, width, height]);
+  const src = zone ? adFrameSrc(zone, kind) : "";
 
-  if (hidden || !doc) return null;
+  if (hidden || !src) return null;
 
   return (
-    <aside className={`ad-slot ad-slot--${kind}`} aria-label="Advertisement">
+    <aside className={`ad-slot ad-slot--${placement} ad-slot--${kind}`} aria-label="Advertisement">
       <div className="ad-slot__box">
         <div className="ad-slot__bar">
           <span>Ad</span>
@@ -54,8 +40,8 @@ export function AdSlot() {
           title="Advertisement"
           width={width}
           height={height}
-          srcDoc={doc}
-          sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+          src={src}
+          sandbox={AD_SANDBOX}
           loading="lazy"
         />
       </div>
@@ -66,7 +52,8 @@ export function AdSlot() {
 /**
  * Profile setting, shown only when ad zones are configured. Hiding ads from
  * the banner is remembered on the device; this is where it can be undone, and
- * where people can see plainly what runs (one banner, nothing else).
+ * where people can see plainly what runs (two banners and one opening popup,
+ * nothing else).
  */
 export function AdPreference() {
   const hidden = useAdsHidden();
@@ -76,8 +63,9 @@ export function AdPreference() {
         Ads
       </p>
       <p>
-        FORM may show one small banner at the bottom of a page to support the app. It always sits below the
-        content, never over it, and there are no pop-ups, pop-unders or auto-playing videos.
+        FORM shows two small banners on the main pages — one under the top bar and one at the bottom
+        (above the bottom bar on phones) — and one banner popup when the site opens. No pop-unders,
+        pop-ups that open new tabs, auto-playing videos or ads over the content you are reading.
       </p>
       <label className="ad-pref__toggle">
         <input type="checkbox" checked={!hidden} onChange={(e) => setAdsHidden(!e.target.checked)} />
