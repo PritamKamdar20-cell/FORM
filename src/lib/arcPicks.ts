@@ -121,7 +121,8 @@ async function getJson(url: string, fetchImpl: typeof fetch, timeoutMs: number):
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetchImpl(url, { headers: { accept: "application/json" }, signal: controller.signal });
+    // no-store: a repick replaces picks under the same URL, so never reuse an earlier answer.
+    const res = await fetchImpl(url, { headers: { accept: "application/json" }, cache: "no-store", signal: controller.signal });
     // Local dev serves index.html for unknown paths: only trust real JSON answers.
     if (!res.ok || !(res.headers.get("content-type") ?? "").includes("application/json")) return null;
     return (await res.json()) as unknown;

@@ -12,14 +12,18 @@ import {
   ARC_PICKS_PREFIX,
   ARC_PICKS_TTL,
   ARC_PICK_LIMITS,
+  ARC_REPICK_PREFIX,
   ARC_TOPIC_PLANS,
   arcPickPlan,
   arcPicksKey,
   arcPreviewStart,
+  arcRepickKey,
   cleanPicksDoc,
   ensureArcPicks,
+  parseArcRepick,
   parseIsoDuration,
   parseSearchPage,
+  repickArcPicks,
   scoreArcVideo,
   visibleArcMonths,
   type ArcKv,
@@ -476,6 +480,7 @@ const flat = (s: string) => s.replace(/\s+/g, " ");
       async get(key) { return store.get(key) ?? null; },
       async put(key, value, options) { store.set(key, value); puts.push({ key, ttl: options?.expirationTtl }); },
       async list(options) { return { keys: [...store.keys()].filter((k) => k.startsWith(options?.prefix ?? "")).map((name) => ({ name })), list_complete: true }; },
+      async delete(key) { store.delete(key); },
     };
     return { kv, store, puts };
   };
@@ -505,7 +510,7 @@ const flat = (s: string) => s.replace(/\s+/g, " ");
   check("Winter Arc pick rules: rejects videos older than 15 days, Shorts, clips under 90 seconds, off-topic titles and reused channels; accepts a fresh on-topic video", scoreArcVideo(fresh(), topic0, at(2026, 10, 20)) !== null && scoreArcVideo(fresh({ publishedAt: new Date(at(2026, 10, 20).getTime() - 16 * 86_400_000).toISOString() }), topic0, at(2026, 10, 20)) === null && scoreArcVideo(fresh({ publishedAt: new Date(at(2026, 10, 20).getTime() - 15 * 86_400_000).toISOString() }), topic0, at(2026, 10, 20)) !== null && scoreArcVideo(fresh({ durationSec: 45 }), topic0, at(2026, 10, 20)) === null && scoreArcVideo(fresh({ title: "Winter Arc rules #shorts" }), topic0, at(2026, 10, 20)) === null && scoreArcVideo(fresh({ title: "My cooking recipe for pasta" }), topic0, at(2026, 10, 20)) === null && scoreArcVideo(fresh(), topic0, at(2026, 10, 20), [], ["fresh creator"]) === null && scoreArcVideo(fresh(), topic0, at(2026, 10, 20), ["abcdefghijk"]) === null && parseIsoDuration("PT1H2M3S") === 3723 && parseIsoDuration("PT10M5S") === 605);
   const pageHtml = `<script>var ytInitialData = {"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[{"videoRenderer":{"videoId":"zzzzzzzzzz1","title":{"runs":[{"text":"Winter Arc rules"}]},"ownerText":{"runs":[{"text":"Page Channel"}]},"publishedTimeText":{"simpleText":"2 days ago"},"viewCountText":{"simpleText":"1,200 views"},"lengthText":{"simpleText":"12:30"}}}]}}]}}}}};</script>`;
   const parsed = parseSearchPage(pageHtml, at(2026, 10, 20));
-  check("Winter Arc public-page fallback parses video id, title, channel, age, views and length", parsed.length === 1 && parsed[0].videoId === "zzzzzzzzzz10" === false && parsed[0].videoId === "zzzzzzzzzz1" && parsed[0].channel === "Page Channel" && parsed[0].views === 1200 && parsed[0].durationSec === 750 && !!parsed[0].publishedAt && Math.round((at(2026, 10, 20).getTime() - Date.parse(parsed[0].publishedAt!)) / 86_400_000) === 2);
+  check("Winter Arc public-page fallback parses video id, title, channel, age, views and length", parsed.length === 1 && parsed[0].videoId === "zzzzzzzzzz1" && parsed[0].channel === "Page Channel" && parsed[0].views === 1200 && parsed[0].durationSec === 750 && !!parsed[0].publishedAt && Math.round((at(2026, 10, 20).getTime() - Date.parse(parsed[0].publishedAt!)) / 86_400_000) === 2);
 
   // Daily job: October preview picks November (5); December preview picks January, which stays locked until 1 January.
   const kv1 = makeKv();
@@ -536,6 +541,49 @@ const flat = (s: string) => s.replace(/\s+/g, " ");
   const ytNov = ytFetch(at(2026, 11, 20));
   const rBadKv = await ensureArcPicks({ WINTER_ARC: badKv, YOUTUBE_API_KEY: "test-key" }, at(2026, 11, 20), ytNov.fn);
   check("Winter Arc job survives a broken KV entry (starts fresh) and reports a failed write without crashing", !rBadKv.ok && rBadKv.reason === "no-store" && (await ensureArcPicks({ WINTER_ARC: makeKv().kv }, at(2026, 11, 20), (async () => new Response("x", { status: 500 })) as unknown as typeof fetch)).ok === true);
+
+  // Manual repick: arc-repick:v2:<season> queues months to repick (e.g. ["november","december"]).
+  check("Repick request parser accepts a month list or { season, months }, ignores unknown months and keeps season order", parseArcRepick('["december","november","march",1]').join() === "november,december" && parseArcRepick('{"season":"2026–27","months":["february"]}', "2026–27").join() === "february" && parseArcRepick('{"season":"2025–26","months":["february"]}', "2026–27").length === 0 && parseArcRepick("not json").length === 0 && parseArcRepick(null).length === 0 && parseArcRepick("[]").length === 0 && arcRepickKey("2026–27") === `${ARC_REPICK_PREFIX}2026–27`);
+
+  // Start from a season with November, December and January picked (Dec 20 run above used kv1; build a fresh one).
+  const kv2 = makeKv();
+  const decEnv = { WINTER_ARC: kv2.kv, YOUTUBE_API_KEY: "test-key" };
+  const seed = await ensureArcPicks(decEnv, at(2026, 12, 20), ytFetch(at(2026, 12, 20)).fn);
+  const before = JSON.parse(kv2.store.get(arcPicksKey("2026–27")) ?? "null") as ArcPicksDoc;
+  const oldIds = new Set(Object.values(before.months).flat().map((p) => p!.videoId));
+  const janBefore = JSON.stringify(before.months.january);
+  kv2.store.set(arcRepickKey("2026–27"), JSON.stringify(["november", "december"]));
+  const ytRepick = ytFetch(at(2026, 12, 27));
+  const rRepick = await ensureArcPicks(decEnv, at(2026, 12, 27), ytRepick.fn);
+  const after = JSON.parse(kv2.store.get(arcPicksKey("2026–27")) ?? "null") as ArcPicksDoc;
+  const afterAll = Object.values(after.months).flat();
+  check("Queued repick (November and December): replaces those 10 videos with fresh picks on the same topics, keeps January as it was, never reuses a stored video or channel, and clears the queue", seed.stored === 15 && rRepick.ok && rRepick.repicked === 10 && rRepick.added === 10 && rRepick.stored === 15 && after.months.november?.length === 5 && after.months.december?.length === 5 && after.months.january?.length === 5 && after.months.november!.every((p) => !oldIds.has(p.videoId) && p.pickedAt === at(2026, 12, 27).toISOString()) && after.months.december!.every((p) => !oldIds.has(p.videoId) && p.pickedAt === at(2026, 12, 27).toISOString()) && after.months.november!.map((p) => p.topic).join() === ARC_TOPIC_PLANS.november.map((t) => t.id).join() && after.months.december!.map((p) => p.topic).join() === ARC_TOPIC_PLANS.december.map((t) => t.id).join() && JSON.stringify(after.months.january) === janBefore && new Set(afterAll.map((p) => p!.videoId)).size === 15 && new Set(afterAll.map((p) => p!.channel.toLowerCase())).size === 15 && !kv2.store.has(arcRepickKey("2026–27")) && ytRepick.calls.filter((c) => c.includes("?q=")).length === 10 && ytRepick.calls.filter((c) => c.includes("?q=")).every((c) => ARC_TOPIC_PLANS.november.some((t) => c.includes(t.query)) || ARC_TOPIC_PLANS.december.some((t) => c.includes(t.query))));
+
+  // A month whose 15-day preview has not opened yet stays queued and is not repicked.
+  kv2.store.set(arcRepickKey("2026–27"), JSON.stringify(["december", "february"]));
+  const ytEarly = ytFetch(at(2026, 12, 27));
+  const rEarly = await ensureArcPicks(decEnv, at(2026, 12, 27), ytEarly.fn);
+  const afterEarly = JSON.parse(kv2.store.get(arcPicksKey("2026–27")) ?? "null") as ArcPicksDoc;
+  check("Repick request for a month still locked in preview (February in December): only December is repicked, February stays queued", rEarly.ok && rEarly.repicked === 5 && rEarly.added === 5 && ytEarly.calls.filter((c) => c.includes("?q=")).length === 5 && ytEarly.calls.filter((c) => c.includes("?q=")).every((c) => ARC_TOPIC_PLANS.december.some((t) => c.includes(t.query))) && afterEarly.months.february === undefined && JSON.stringify(afterEarly.months.november) === JSON.stringify(after.months.november) && kv2.store.get(arcRepickKey("2026–27")) === JSON.stringify(["february"]));
+
+  // Failed YouTube read: the old picks stay and the request stays queued for a retry.
+  const kvFail = makeKv({ [arcPicksKey("2026–27")]: JSON.stringify(before), [arcRepickKey("2026–27")]: JSON.stringify(["november"]) });
+  const deadFetch = (async () => new Response("down", { status: 503 })) as unknown as typeof fetch;
+  const rFail = await ensureArcPicks({ WINTER_ARC: kvFail.kv, YOUTUBE_API_KEY: "test-key" }, at(2026, 12, 27), deadFetch);
+  check("Repick when YouTube is down keeps the existing picks and leaves the request queued", rFail.ok && rFail.repicked === 0 && rFail.added === 0 && kvFail.store.get(arcRepickKey("2026–27")) === JSON.stringify(["november"]) && JSON.stringify((JSON.parse(kvFail.store.get(arcPicksKey("2026–27")) ?? "null") as ArcPicksDoc).months.november) === JSON.stringify(before.months.november));
+
+  // GET /api/winter-arc handles a queued repick before answering (no waiting for the cron), then stops.
+  const kv3 = makeKv({ [arcPicksKey("2026–27")]: kv2.store.get(arcPicksKey("2026–27")) ?? "", [arcRepickKey("2026–27")]: JSON.stringify(["december"]) });
+  const ytRoute = ytFetch(at(2026, 12, 27));
+  const routeEnv = { ...envFor(), WINTER_ARC: kv3.kv, YOUTUBE_API_KEY: "test-key" };
+  const routeNow: WorkerDeps = { fetch: ytRoute.fn, now: () => at(2026, 12, 27).getTime() };
+  const decBefore = JSON.stringify((JSON.parse(kv3.store.get(arcPicksKey("2026–27")) ?? "null") as ArcPicksDoc).months.december);
+  const resRepick = await handleArc(new Request("https://form.example/api/winter-arc?season=2026%E2%80%9327"), routeEnv, routeNow);
+  const bodyRepick = (await resRepick.json()) as { months: Record<string, { videoId: string }[]> };
+  const decAfterIds = (bodyRepick.months.december ?? []).map((p) => p.videoId);
+  const decBeforeIds = new Set((JSON.parse(decBefore) as { videoId: string }[]).map((p) => p.videoId));
+  const resPlain = await handleArc(new Request("https://form.example/api/winter-arc?season=2026%E2%80%9327"), routeEnv, routeNow);
+  check("GET /api/winter-arc runs a queued repick straight away: returns the new December videos uncached, clears the flag, and later answers are cached normally with no extra YouTube calls", resRepick.status === 200 && resRepick.headers.get("cache-control") === "no-store" && decAfterIds.length === 5 && decAfterIds.every((id) => !decBeforeIds.has(id)) && bodyRepick.months.november?.length === 5 && bodyRepick.months.january === undefined && JSON.stringify((JSON.parse(kv3.store.get(arcPicksKey("2026–27")) ?? "null") as ArcPicksDoc).months.january) === janBefore && !kv3.store.has(arcRepickKey("2026–27")) && ytRoute.calls.filter((c) => c.includes("?q=")).length === 5 && resPlain.status === 200 && resPlain.headers.get("cache-control") === "public, max-age=300" && ytRoute.calls.filter((c) => c.includes("?q=")).length === 5 && (await repickArcPicks(routeEnv, "2026–27", at(2026, 12, 27), ytRoute.fn)) === null);
 
   // Sanitising stored picks (server side).
   const dirtyDoc = { season: "2026–27", months: { november: [{ ...storedDec.months.november![0], topicLabel: "hacked", task: "hacked task" }, { ...storedDec.months.november![1], videoId: "short" }, { ...storedDec.months.november![2], channel: storedDec.months.november![0].channel }, ...storedDec.months.november!.slice(3), ...storedDec.months.november!], march: storedDec.months.november }, updatedAt: storedDec.updatedAt };

@@ -124,6 +124,8 @@ export interface ArcKv {
   put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
   /** Optional (Workers KV has it): lists stored season keys for the Profile record. */
   list?(options?: { prefix?: string; cursor?: string }): Promise<{ keys: { name: string }[]; list_complete?: boolean; cursor?: string }>;
+  /** Optional (Workers KV has it): removes a key, e.g. a repick flag that has been handled. */
+  delete?(key: string): Promise<void>;
 }
 
 export interface ArcEnv {
@@ -132,6 +134,13 @@ export interface ArcEnv {
 }
 
 export const ARC_PICKS_PREFIX = "arc-picks:v2:";
+/**
+ * Queue for a manual repick of some months, separate from the picks document:
+ * `arc-repick:v2:<season>` holds a JSON list such as `["november","december"]`.
+ * The next refresh (or the next `GET /api/winter-arc`) replaces exactly those
+ * months' videos and clears the key. Picks themselves are never edited by hand.
+ */
+export const ARC_REPICK_PREFIX = "arc-repick:v2:";
 /** Old seasons expire from KV on their own after this long (400 days). */
 export const ARC_PICKS_TTL = 60 * 60 * 24 * 400;
 export const SEASON_KEY = /^\d{4}–\d{2}$/;
@@ -139,6 +148,34 @@ export const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 
 export function arcPicksKey(season: string): string {
   return `${ARC_PICKS_PREFIX}${season}`;
+}
+
+export function arcRepickKey(season: string): string {
+  return `${ARC_REPICK_PREFIX}${season}`;
+}
+
+/**
+ * Reads a repick request: `["november","december"]` or
+ * `{ "season": "2026–27", "months": ["november","december"] }`. Unknown
+ * entries are ignored and the months come back in season order.
+ */
+export function parseArcRepick(raw: string | null | undefined, season?: string): WinterArcMonthId[] {
+  if (!raw) return [];
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  let list: unknown = data;
+  if (data && typeof data === "object" && !Array.isArray(data)) {
+    const record = data as { season?: unknown; months?: unknown };
+    if (season !== undefined && record.season !== undefined && record.season !== season) return [];
+    list = record.months;
+  }
+  if (!Array.isArray(list)) return [];
+  const wanted = new Set(list.filter((m): m is string => typeof m === "string"));
+  return WINTER_ARC_MONTHS.map((m) => m.id as WinterArcMonthId).filter((id) => wanted.has(id));
 }
 
 const DAY_MS = 86_400_000;
@@ -589,17 +626,177 @@ export interface ArcRefreshResult {
   added: number;
   /** Picks stored for the season after this run. */
   stored: number;
+  /** Picks that came from a queued repick (also counted in `added`). */
+  repicked: number;
   reason?: "off-season" | "no-store" | "nothing-new";
 }
 
+/** Removes a KV key; a KV without `delete` gets an empty list instead. */
+async function clearArcKey(kv: ArcKv, key: string): Promise<void> {
+  if (typeof kv.delete === "function") await kv.delete(key);
+  else await kv.put(key, "[]");
+}
+
+/** Reads the season's stored document, starting fresh when it is missing or unreadable. */
+async function loadArcDoc(kv: ArcKv, season: string, now: Date): Promise<ArcPicksDoc> {
+  const fresh: ArcPicksDoc = { season, months: {}, updatedAt: now.toISOString() };
+  try {
+    const raw = await kv.get(arcPicksKey(season));
+    if (raw) return cleanPicksDoc(JSON.parse(raw), season) ?? fresh;
+  } catch {
+    // Unreadable entry: start the season's list fresh; it will be overwritten below if picks arrive.
+  }
+  return fresh;
+}
+
+interface ArcRepickRun {
+  months: Partial<Record<WinterArcMonthId, ArcPick[]>>;
+  /** Picks in the repicked months that are not the video they replace. */
+  added: number;
+  /** True when YouTube could not be read for at least one topic (retry later). */
+  failed: boolean;
+}
+
 /**
- * The daily job. March–mid-October: does nothing. From 17 October (November's
- * preview) through February: makes sure every month whose preview window has
- * opened — and every later month that already started — has its 5 picks,
- * calling YouTube only for topics that are still missing (never repeating a
- * topic or channel, never a video older than 15 days). The picks for the next
- * month are stored during its preview window but stay locked until that month
- * starts (see `visibleArcMonths`). Stores the document in KV.
+ * Replaces the picks of `months` (a manual repick) at `now`:
+ * - the month keeps its five topics, in plan order, so slot ticks still point at the same topic;
+ * - every topic gets the best fresh video right now (at most 15 days old, ≥ 90 s, no Shorts);
+ * - videos and channels kept in the other months are excluded, and none of the videos being
+ *   replaced is picked again;
+ * - if no new video qualifies for a topic, its previous pick stays as a fallback (so a repick
+ *   never shrinks a month), unless YouTube could not be read at all.
+ */
+async function repickMonthsInDoc(
+  doc: ArcPicksDoc,
+  months: WinterArcMonthId[],
+  now: Date,
+  apiKey: string | undefined,
+  fetchImpl: typeof fetch,
+): Promise<ArcRepickRun> {
+  const repickSet = new Set<WinterArcMonthId>(months);
+  const exclude = new Set<string>();
+  const usedChannels = new Set<string>();
+  for (const [month, list] of Object.entries(doc.months) as [WinterArcMonthId, ArcPick[] | undefined][]) {
+    if (!list) continue;
+    for (const p of list) {
+      // Other months are kept: their videos and channels stay off limits. A repick also never
+      // picks the same video again, but its old channels are free unless a fallback keeps them.
+      exclude.add(p.videoId);
+      if (!repickSet.has(month)) usedChannels.add(p.channel.toLowerCase());
+    }
+  }
+  const nextMonths: Partial<Record<WinterArcMonthId, ArcPick[]>> = { ...doc.months };
+  let added = 0;
+  let failed = false;
+  for (const month of months) {
+    const old = doc.months[month] ?? [];
+    const next: ArcPick[] = [];
+    for (const topic of ARC_TOPIC_PLANS[month]) {
+      const outcome = await fetchTopicPick({ topic, now, exclude, usedChannels, apiKey, fetchImpl });
+      let pick: ArcPick | null = null;
+      if (!outcome.ok) {
+        failed = true;
+      } else if (outcome.pick) {
+        pick = outcome.pick;
+      } else {
+        pick = old.find((p) => p.topic === topic.id && !next.some((n) => n.videoId === p.videoId)) ?? null;
+      }
+      if (!pick) continue;
+      next.push(pick);
+      exclude.add(pick.videoId);
+      usedChannels.add(pick.channel.toLowerCase());
+      if (!old.some((p) => p.videoId === pick.videoId)) added += 1;
+    }
+    if (next.length > 0) nextMonths[month] = next;
+    else delete nextMonths[month];
+  }
+  return { months: nextMonths, added, failed };
+}
+
+export interface ArcRepickResult {
+  season: string;
+  /** Months whose picks were replaced and stored by this call. */
+  repicked: WinterArcMonthId[];
+  /** New picks stored by this call. */
+  added: number;
+  /** True when YouTube could not be read or KV could not be written; the request stays queued. */
+  failed: boolean;
+  /** Months still waiting in the queue afterwards. */
+  pending: WinterArcMonthId[];
+}
+
+/**
+ * Handles a queued repick (`arc-repick:v2:<season>`) for the current season, used by
+ * `GET /api/winter-arc` so a repick shows up on the next page load instead of waiting for the
+ * daily cron. Only months that are already pickable (their 15-day preview has opened) are
+ * repicked; a month listed too early stays in the queue. Returns null when nothing is queued or
+ * the season is not the one being picked.
+ */
+export async function repickArcPicks(
+  env: ArcEnv,
+  season: string,
+  now: Date = new Date(),
+  fetchImpl: typeof fetch = fetch,
+): Promise<ArcRepickResult | null> {
+  const kv = env.WINTER_ARC;
+  const plan = arcPickPlan(now);
+  if (!kv || !plan || plan.season !== season) return null;
+  let queued: WinterArcMonthId[];
+  try {
+    queued = parseArcRepick(await kv.get(arcRepickKey(season)), season);
+  } catch {
+    return null;
+  }
+  const due = queued.filter((m) => plan.allowed.includes(m));
+  const later = queued.filter((m) => !plan.allowed.includes(m));
+  if (due.length === 0) return null;
+  // Claim the request first so two requests do not repick the same months twice.
+  try {
+    if (later.length > 0) await kv.put(arcRepickKey(season), JSON.stringify(later), { expirationTtl: ARC_PICKS_TTL });
+    else await clearArcKey(kv, arcRepickKey(season));
+  } catch {
+    return null;
+  }
+  const doc = await loadArcDoc(kv, season, now);
+  const run = await repickMonthsInDoc(doc, due, now, env.YOUTUBE_API_KEY?.trim() || undefined, fetchImpl);
+  const changed =
+    run.added > 0 ||
+    due.some((m) => JSON.stringify(run.months[m] ?? []) !== JSON.stringify(doc.months[m] ?? []));
+  let stored = true;
+  if (changed) {
+    const next: ArcPicksDoc = { ...doc, months: run.months, updatedAt: now.toISOString() };
+    try {
+      await kv.put(arcPicksKey(season), JSON.stringify(next), { expirationTtl: ARC_PICKS_TTL });
+    } catch {
+      stored = false;
+    }
+  }
+  const retry = !stored || run.failed;
+  if (retry) {
+    // Put the request back so the next run tries again (picks already stored stay as they are).
+    try {
+      await kv.put(arcRepickKey(season), JSON.stringify([...due, ...later]), { expirationTtl: ARC_PICKS_TTL });
+    } catch {
+      // KV is unavailable: nothing else to do here.
+    }
+  }
+  return {
+    season,
+    repicked: stored ? due : [],
+    added: stored ? run.added : 0,
+    failed: retry,
+    pending: retry ? [...due, ...later] : later,
+  };
+}
+
+/**
+ * The daily job. March–mid-16 October: does nothing. From 17 October (November's preview)
+ * through February: first handles a queued repick (`arc-repick:v2:<season>`), then makes sure
+ * every month whose preview window has opened — and every later month that already started —
+ * has its 5 picks, calling YouTube only for topics that are still missing (never repeating a
+ * topic or channel, never a video older than 15 days). The picks for the next month are stored
+ * during its preview window but stay locked until that month starts (see `visibleArcMonths`).
+ * Stores the document in KV.
  */
 export async function ensureArcPicks(env: ArcEnv, now: Date = new Date(), fetchImpl: typeof fetch = fetch): Promise<ArcRefreshResult> {
   const status = winterArcStatus(now);
@@ -614,21 +811,39 @@ export async function ensureArcPicks(env: ArcEnv, now: Date = new Date(), fetchI
       : plan && !status.inSeason && plan.allowed.includes("november")
         ? "november"
         : null;
-  if (!plan) return { ok: true, season: status.season.key, month: monthNow, preview: null, added: 0, stored: 0, reason: "off-season" };
+  if (!plan) return { ok: true, season: status.season.key, month: monthNow, preview: null, added: 0, stored: 0, repicked: 0, reason: "off-season" };
   const season = plan.season;
   const kv = env.WINTER_ARC;
-  if (!kv) return { ok: false, season, month: monthNow, preview, added: 0, stored: 0, reason: "no-store" };
+  if (!kv) return { ok: false, season, month: monthNow, preview, added: 0, stored: 0, repicked: 0, reason: "no-store" };
 
-  let doc: ArcPicksDoc = { season, months: {}, updatedAt: now.toISOString() };
+  const base = await loadArcDoc(kv, season, now);
+  const apiKey = env.YOUTUBE_API_KEY?.trim() || undefined;
+  let doc = base;
+  let added = 0;
+  let repicked = 0;
+
+  // A queued repick (arc-repick:v2:<season>, e.g. ["november","december"]) replaces those
+  // months' videos before the top-up below; months outside their preview stay queued.
   try {
-    const raw = await kv.get(arcPicksKey(season));
-    if (raw) doc = cleanPicksDoc(JSON.parse(raw), season) ?? doc;
+    const queued = parseArcRepick(await kv.get(arcRepickKey(season)), season);
+    const due = queued.filter((m) => plan.allowed.includes(m));
+    const later = queued.filter((m) => !plan.allowed.includes(m));
+    if (due.length > 0) {
+      const run = await repickMonthsInDoc(doc, due, now, apiKey, fetchImpl);
+      const changed =
+        run.added > 0 ||
+        due.some((m) => JSON.stringify(run.months[m] ?? []) !== JSON.stringify(doc.months[m] ?? []));
+      if (changed) doc = { ...doc, months: run.months };
+      added += run.added;
+      repicked += run.added;
+      const leftover = run.failed ? [...due, ...later] : later;
+      if (leftover.length > 0) await kv.put(arcRepickKey(season), JSON.stringify(leftover), { expirationTtl: ARC_PICKS_TTL });
+      else await clearArcKey(kv, arcRepickKey(season));
+    }
   } catch {
-    // Unreadable entry: start the season's list fresh; it will be overwritten below if picks arrive.
+    // Unreadable queue or KV error: the daily top-up still runs and the repick retries later.
   }
 
-  const apiKey = env.YOUTUBE_API_KEY?.trim() || undefined;
-  let added = 0;
   let missed = false;
   for (const month of plan.allowed) {
     const topics = ARC_TOPIC_PLANS[month];
@@ -662,10 +877,10 @@ export async function ensureArcPicks(env: ArcEnv, now: Date = new Date(), fetchI
     try {
       await kv.put(arcPicksKey(season), JSON.stringify(doc), { expirationTtl: ARC_PICKS_TTL });
     } catch {
-      return { ok: false, season, month: monthNow, preview, added: 0, stored: stored - added, reason: "no-store" };
+      return { ok: false, season, month: monthNow, preview, added: 0, stored: stored - added, repicked: 0, reason: "no-store" };
     }
   }
-  return { ok: true, season, month: monthNow, preview, added, stored, ...(added === 0 && missed ? { reason: "nothing-new" as const } : {}) };
+  return { ok: true, season, month: monthNow, preview, added, stored, repicked, ...(added === 0 && missed ? { reason: "nothing-new" as const } : {}) };
 }
 
 /** Reads a season's stored picks for `GET /api/winter-arc`. */

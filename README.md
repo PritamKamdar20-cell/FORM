@@ -160,6 +160,28 @@ One-time setup in Cloudflare:
    `https://<your-worker>/api/winter-arc?season=2026–27` after triggering the Worker once (or wait
    for the next 06:00 UTC run).
 
+### Repicking November and December by hand
+
+A month's picks can be redone without editing the picks document. The queue is one KV entry:
+`arc-repick:v2:<season>` holding a JSON list of months, for example `["november","december"]`.
+
+1. In the Cloudflare dashboard open **Storage & Databases → KV →** the `WINTER_ARC` namespace →
+   **KV Pairs → Add entry**. Key: `arc-repick:v2:2026–27`; value: `["november","december"]`.
+   Save.
+2. Open the app and reload Today. The first `GET /api/winter-arc?season=2026–27` handles the
+   queue before answering (the response is uncached), so the new picks show up straight away and
+   the entry is deleted once it has run. If nobody opens the app, the next 06:00 UTC cron run
+   does the same.
+3. What a repick does: each listed month keeps its five topics in the same order (so slot ticks
+   such as `2026–27:pick-november-1` still mean the same topic), and each topic gets the best
+   video published in the last 15 days at the moment of the repick. Videos and channels kept in
+   the other months are off limits, and none of the replaced videos comes back. If YouTube has no
+   new video for a topic, that topic's previous pick stays, so a month never shrinks. Months whose
+   15-day preview has not opened yet (for example February in December) stay queued until it
+   opens.
+4. If YouTube or KV fails, the existing picks stay and the request stays queued for the next
+   request or cron run.
+
 **Fallback list (hand-picked data).** When no picks exist for a season, the app shows
 `src/data/winterArc.ts`. It is refreshed in two rhythms:
 

@@ -26,7 +26,7 @@
  * still serves the site if it is ever called as a plain Worker entry.
  */
 import { decodeProtectedHeader, importJWK, jwtVerify, type JWK, type JWTPayload } from "jose";
-import { ensureArcPicks, readAllArcPicks, readArcPicks, SEASON_KEY, visibleArcMonths, type ArcKv } from "./winterArc";
+import { ensureArcPicks, readAllArcPicks, readArcPicks, repickArcPicks, SEASON_KEY, visibleArcMonths, type ArcKv } from "./winterArc";
 import { WINTER_ARC_MONTHS, winterArcStatus } from "../src/data/winterArc";
 
 export interface Env {
@@ -447,9 +447,12 @@ export async function handleBackup(request: Request, env: Env, deps: WorkerDeps)
 /**
  * `GET /api/winter-arc?season=2026–27` — the Winter Arc challenges picked from
  * YouTube for a season, grouped by the month they were added in. Public (no
- * sign-in) and read-only: the daily cron (`scheduled`) fills the list. Without
- * a `season` parameter it answers for the season in progress (or the one that
- * just ended). `configured` is false when the KV binding is missing.
+ * sign-in): the daily cron (`scheduled`) fills the list. The one exception is a
+ * queued repick in KV (`arc-repick:v2:<season>`, e.g. ["november","december"]):
+ * when one is waiting for this season it is handled before the answer, so the
+ * repicked months come back straight away. Without a `season` parameter it
+ * answers for the season in progress (or the one that just ended). `configured`
+ * is false when the KV binding is missing.
  */
 export async function handleArc(request: Request, env: Env, deps: WorkerDeps): Promise<Response> {
   const method = request.method.toUpperCase();
@@ -474,6 +477,13 @@ export async function handleArc(request: Request, env: Env, deps: WorkerDeps): P
   if (!SEASON_KEY.test(season)) {
     return fail(400, "bad_request", "season must look like 2026–27.");
   }
+  // A repick queued in KV (arc-repick:v2:<season>) runs now, so the next page load shows it.
+  let repicked = false;
+  try {
+    repicked = (await repickArcPicks(env, season, clock, ((input, init) => deps.fetch(String(input), init)) as typeof fetch)) !== null;
+  } catch {
+    // The request stays queued and is retried on the next load or cron run.
+  }
   const { configured, doc } = await readArcPicks(env.WINTER_ARC, season);
   return json(
     {
@@ -485,7 +495,7 @@ export async function handleArc(request: Request, env: Env, deps: WorkerDeps): P
       months: doc ? visibleArcMonths(doc, clock) : {},
     },
     200,
-    { "cache-control": "public, max-age=300" },
+    { "cache-control": repicked ? "no-store" : "public, max-age=300" },
   );
 }
 
