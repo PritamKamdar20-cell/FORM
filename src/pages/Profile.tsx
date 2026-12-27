@@ -22,6 +22,7 @@ import {
 import { AccountCard } from "../components/AccountCard";
 import { CloudCard } from "../components/CloudCard";
 import { AdPreference } from "../components/AdSlot";
+import { WinterRecordCard } from "../components/WinterRecordCard";
 import { adsConfigured } from "../lib/ads";
 import { DIETS, DIET_KEYS } from "../data/diet";
 import { ageHint, ageOf, todayISO } from "../lib/age";
@@ -304,6 +305,7 @@ export function ProfilePage({ state, profile, update, notify }: PageAPI) {
         <aside className="profile-side">
           <AccountCard account={state.account} onSync={syncAccount} notify={notify} />
           <CloudCard />
+          <WinterRecordCard state={state} />
 
           <section className="preview-card">
             <p className="kicker">Live preview</p>

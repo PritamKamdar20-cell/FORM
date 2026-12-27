@@ -95,16 +95,27 @@ link opens YouTube for that creator if a video is ever taken down.
   a challenge and unticking it both ask for confirmation first ("Mark … as a completed challenge?" /
   "Untick …?"); Cancel leaves progress unchanged. Ticks are saved per season (key `season:challenge`, for example
   `2026–27:six-am-reset`), so a new season starts unticked and past seasons keep their ticks.
+- From **18 February to the last day of the season** (28 Feb, or 29 in a leap year) the card's
+  footer offers **Mark as complete**. Confirming saves the season as a completed challenge (key
+  `season:arc-complete`, kept beside that season's ticks) and shows an Undo button until the
+  season closes; Cancel or Escape leaves everything unchanged. Each season needs its own mark,
+  so every year is recorded separately and a new season starts unmarked.
+- Profile has a **Winter Arc record** card listing every edition, newest first. A season marked
+  complete shows a tick, "Challenge completed · x of y tried" and a Completed tag; the others show
+  how many of their challenges were tried.
 - Off season the card counts down to 1 November and shows the latest edition. In a new season
   before its list has been added it says the list is on the way and still shows the last one.
 - Ticks are saved and backed up like everything else. Unknown ticks (anything that is not a
-  real challenge in the data) are dropped on load, and older saves keep their real Winter Arc
-  ticks.
+  real challenge in the data, or a complete marker for an edition that exists) are dropped on
+  load, and older saves keep their real Winter Arc ticks.
 
-### Adding next year's edition
+### Refreshing the list (every year and every month)
 
-Every November, add a new edition at the top of `WINTER_ARC_EDITIONS` in
-`src/data/winterArc.ts` so the card follows that winter's trends:
+The challenge list is hand-picked data in `src/data/winterArc.ts`; the app does not fetch new
+videos by itself. It is refreshed in two rhythms:
+
+**Every November — a new edition.** Add a new edition at the top of `WINTER_ARC_EDITIONS` so
+the card follows that winter's trends:
 
 1. Search YouTube for each month's current trend (for example "winter arc 2027 habits",
    "75 soft 2027", "project 50 2027", "dry january 2027") and shortlist four or five good videos
@@ -117,6 +128,17 @@ Every November, add a new edition at the top of `WINTER_ARC_EDITIONS` in
    slug `id`, `month`, `title`, `channel`, `videoId` and a one-line `task`.
 4. Run `bun run verify`, which checks every edition (four months, 4+ challenges each, unique
    slugs and ids, 11-character YouTube ids), then commit and push.
+
+**Every month while the season is on (November–February) — the latest challenges.** Refresh the
+current month's list inside the live edition:
+
+1. Search YouTube for that month's current trend and look for new videos worth adding to that
+   month, and use each challenge's **Search** link (or oEmbed) to check that existing videos are
+   still up.
+2. Add new challenges to that month (same `month` id) or swap any that were taken down, keeping
+   slugs and video ids unique.
+3. Update the edition's `refreshed` date, run `bun run verify`, then commit and push. The card
+   opens on the month in progress, so the fresh list is what visitors see first.
 
 ## Ads (Adsterra)
 

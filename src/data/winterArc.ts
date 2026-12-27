@@ -377,12 +377,40 @@ export function arcChallengeKeys(): string[] {
 }
 
 /**
+ * The "marked as complete" key for a season, stored next to the challenge ticks
+ * in `state.arcChallenges` (e.g. "2026–27:arc-complete"). It is a marker, not a
+ * challenge, so it never counts toward tried totals.
+ */
+export function arcCompleteKey(season: string): string {
+  return `${season}:arc-complete`;
+}
+
+/** Every marker key for the editions in the data. */
+export function arcCompleteKeys(): string[] {
+  return WINTER_ARC_EDITIONS.map((e) => arcCompleteKey(e.season));
+}
+
+/**
+ * Day of February from which the card offers "Mark as complete": the 18th, so
+ * the option is there for the last days of the season (18–28 February, or
+ * 18–29 in a leap year), and gone again on 1 March.
+ */
+export const WINTER_ARC_COMPLETE_FROM = 18;
+
+/** True from 18 February to the last day of the season (18–28 Feb, or 18–29 in a leap year). */
+export function winterArcCompleteOpen(now: Date = new Date()): boolean {
+  const status = winterArcStatus(now);
+  return status.inSeason && now.getMonth() === 1 && now.getDate() >= WINTER_ARC_COMPLETE_FROM;
+}
+
+/**
  * Keeps only real ticks: keys must be a challenge in the data
- * ("season:challenge") and the value must be `true`. Anything else is dropped.
+ * ("season:challenge") or a season's complete marker ("season:arc-complete"),
+ * and the value must be `true`. Anything else is dropped.
  */
 export function sanitizeArcChallenges(raw: unknown): Record<string, true> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-  const known = new Set(arcChallengeKeys());
+  const known = new Set([...arcChallengeKeys(), ...arcCompleteKeys()]);
   const out: Record<string, true> = {};
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     if (value === true && known.has(key)) out[key] = true;

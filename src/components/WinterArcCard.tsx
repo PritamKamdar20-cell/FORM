@@ -9,7 +9,7 @@ import {
   winterArcSeasonStarting,
   type WinterArcMonthId,
 } from "../data/winterArc";
-import { toggleArcChallenge, winterArcView } from "../lib/winterArc";
+import { setArcComplete, toggleArcChallenge, winterArcView } from "../lib/winterArc";
 
 type Confirm = (options: ConfirmOptions) => Promise<boolean>;
 
@@ -70,6 +70,31 @@ export function WinterArcCard({ state, update, now, confirm }: Props) {
       : true;
     if (!ok) return;
     update((s) => ({ ...s, arcChallenges: toggleArcChallenge(s.arcChallenges ?? {}, key) }));
+  };
+
+  /** Mark this season complete, or undo that, only after the user confirms. */
+  const markComplete = async (complete: boolean) => {
+    const lastDay = shortDay(shownSeason.end);
+    const ok = confirm
+      ? await confirm(
+          complete
+            ? {
+                title: `Mark Winter Arc ${seasonLabel} as complete?`,
+                body: `It is saved as a completed challenge in your profile, with ${view.tried} of ${view.total} challenges tried. You can undo this until ${lastDay}.`,
+                confirmLabel: "Mark as complete",
+                cancelLabel: "Cancel",
+              }
+            : {
+                title: `Unmark Winter Arc ${seasonLabel} as complete?`,
+                body: `It is removed from the completed Winter Arc list in your profile. Your ${view.tried} of ${view.total} tried challenges stay ticked, and you can mark it complete again until ${lastDay}.`,
+                confirmLabel: "Undo",
+                cancelLabel: "Cancel",
+                destructive: true,
+              },
+        )
+      : true;
+    if (!ok) return;
+    update((s) => ({ ...s, arcChallenges: setArcComplete(s.arcChallenges ?? {}, seasonLabel, complete) }));
   };
 
   const pickMonth = (id: WinterArcMonthId) => setMonth(id);
@@ -225,6 +250,35 @@ export function WinterArcCard({ state, update, now, confirm }: Props) {
       )}
 
       <footer className="arc__foot">
+        {view.canComplete && (
+          <div className={`arc__complete${view.completed ? " is-done" : ""}`}>
+            <p className="arc__complete-copy">
+              <strong>
+                {view.completed ? (
+                  <>
+                    <Check size={15} aria-hidden="true" /> Winter Arc {seasonLabel} complete
+                  </>
+                ) : (
+                  "Finished the arc?"
+                )}
+              </strong>
+              <small>
+                {view.completed
+                  ? `Challenge completed · ${view.tried} of ${view.total} tried · saved in your profile`
+                  : `The season ends ${shortDay(shownSeason.end)}. Mark it complete to keep it in your profile as a completed challenge.`}
+              </small>
+            </p>
+            {view.completed ? (
+              <button type="button" className="arc__complete-btn" onClick={() => void markComplete(false)}>
+                Undo
+              </button>
+            ) : (
+              <button type="button" className="arc__complete-btn arc__complete-btn--primary" onClick={() => void markComplete(true)}>
+                Mark as complete
+              </button>
+            )}
+          </div>
+        )}
         <p className="arc__foot-count">
           <strong>
             {view.tried}/{view.total}

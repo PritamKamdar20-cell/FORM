@@ -1,9 +1,12 @@
 import type { AppState } from "../types";
 import {
+  WINTER_ARC_EDITIONS,
   WINTER_ARC_MONTHS,
   arcChallengeKey,
   arcChallengeKeys,
+  arcCompleteKey,
   challengesForMonth,
+  winterArcCompleteOpen,
   winterArcEditionFor,
   winterArcSeasonStarting,
   winterArcStatus,
@@ -54,6 +57,22 @@ export interface WinterArcView {
   total: number;
   /** Month tab to open on: the month in progress, or November. */
   openMonth: WinterArcMonthId;
+  /**
+   * True from 18 February to the last day of a live season: the card offers
+   * "Mark as complete" for this season's edition.
+   */
+  canComplete: boolean;
+  /** True when this edition's season has been marked as complete. */
+  completed: boolean;
+}
+
+/** One line of the Profile record: an edition and how the user stands on it. */
+export interface WinterArcRecordRow {
+  season: string;
+  theme: string;
+  completed: boolean;
+  tried: number;
+  total: number;
 }
 
 /** Everything the Winter Arc card needs, computed from the saved ticks and a date. */
@@ -94,7 +113,37 @@ export function winterArcView(state: Pick<AppState, "arcChallenges">, now: Date 
     tried: months.reduce((sum, m) => sum + m.tried, 0),
     total: months.reduce((sum, m) => sum + m.total, 0),
     openMonth: live && status.monthIndex >= 0 ? WINTER_ARC_MONTHS[status.monthIndex].id : "november",
+    canComplete: live && winterArcCompleteOpen(now),
+    completed: edition ? saved[arcCompleteKey(edition.season)] === true : false,
   };
+}
+
+/**
+ * Marks one edition's season as complete or clears that mark. Only seasons
+ * that have an edition in the data are accepted. Challenge ticks are untouched.
+ */
+export function setArcComplete(saved: Record<string, true>, season: string, complete: boolean): Record<string, true> {
+  if (!WINTER_ARC_EDITIONS.some((e) => e.season === season)) return saved;
+  const key = arcCompleteKey(season);
+  const next = { ...saved };
+  if (complete) next[key] = true;
+  else delete next[key];
+  return next;
+}
+
+/**
+ * Every edition in the data, newest first, for the Profile record: whether its
+ * season was marked complete and how many of its challenges were tried.
+ */
+export function winterArcRecord(state: Pick<AppState, "arcChallenges">): WinterArcRecordRow[] {
+  const saved = state.arcChallenges ?? {};
+  return WINTER_ARC_EDITIONS.map((e) => ({
+    season: e.season,
+    theme: e.theme,
+    completed: saved[arcCompleteKey(e.season)] === true,
+    tried: e.challenges.filter((c) => saved[arcChallengeKey(e, c)] === true).length,
+    total: e.challenges.length,
+  })).reverse();
 }
 
 /** Toggles one challenge's tick. Unknown keys (not a real challenge in the data) are ignored; a tick is removed by deleting its key. */
