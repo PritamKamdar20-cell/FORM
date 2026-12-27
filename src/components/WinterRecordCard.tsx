@@ -1,15 +1,29 @@
+import { useEffect, useState } from "react";
 import { Check, Snowflake } from "lucide-react";
 import type { AppState } from "../types";
+import { fetchAllArcPicks, type WinterArcPicks } from "../lib/arcPicks";
 import { winterArcRecord } from "../lib/winterArc";
 
 /**
- * Profile card: one row for every Winter Arc edition in the data, newest first.
- * A season the user marked complete on Today (from 18 February to the season's
- * last day) is flagged as a completed challenge; the others show how many of
- * their challenges were tried.
+ * Profile card: one row for every Winter Arc season, newest first. A season
+ * the user marked complete on Today (from 18 February to the season's last
+ * day) is flagged as a completed challenge; the others show how many of their
+ * challenges were tried. Seasons picked automatically from YouTube
+ * (`/api/winter-arc?season=all`) count their pick ticks; the hand-picked
+ * editions fill in when the Worker has no picks for a season.
  */
 export function WinterRecordCard({ state }: { state: Pick<AppState, "arcChallenges"> }) {
-  const rows = winterArcRecord(state);
+  const [picks, setPicks] = useState<WinterArcPicks[]>([]);
+  useEffect(() => {
+    let alive = true;
+    void fetchAllArcPicks().then((docs) => {
+      if (alive) setPicks(Object.values(docs));
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const rows = winterArcRecord(state, picks);
   const done = rows.filter((r) => r.completed).length;
   return (
     <section className="winter-record" aria-label="Winter Arc record">
@@ -36,7 +50,8 @@ export function WinterRecordCard({ state }: { state: Pick<AppState, "arcChalleng
       </ul>
       <p className="winter-record__note">
         {done > 0 ? `${done} completed season${done === 1 ? "" : "s"} saved with your data. ` : ""}
-        Mark a season complete on Today from 18 February to its last day. Every season stays listed here.
+        Tick challenges on Today from 18 February to the season&rsquo;s last day, then mark the season complete. Every
+        season stays listed here.
       </p>
     </section>
   );

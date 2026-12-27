@@ -33,6 +33,8 @@ export interface WinterArcChallenge {
   videoId: string;
   /** The real-world thing to do — one line. */
   task: string;
+  /** Automatic YouTube picks only: the topic badge shown above the title (e.g. "No sugar"). */
+  topicLabel?: string;
 }
 
 export interface WinterArcEdition {
@@ -404,16 +406,31 @@ export function winterArcCompleteOpen(now: Date = new Date()): boolean {
 }
 
 /**
- * Keeps only real ticks: keys must be a challenge in the data
- * ("season:challenge") or a season's complete marker ("season:arc-complete"),
- * and the value must be `true`. Anything else is dropped.
+ * Tick key for a challenge picked automatically from YouTube:
+ * "<season>:pick-<videoId>" (e.g. "2026–27:pick-dQw4w9WgXcQ"). The video id
+ * makes the key unique without a hand-written slug.
+ */
+export function arcPickKey(season: string, videoId: string): string {
+  return `${season}:pick-${videoId}`;
+}
+
+/** True for a saved tick of an automatic YouTube pick (any season, any 11-character video id). */
+export function isArcPickTickKey(key: string): boolean {
+  return /^\d{4}–\d{2}:pick-[A-Za-z0-9_-]{11}$/.test(key);
+}
+
+/**
+ * Keeps only real ticks: keys must be a challenge in the hand-picked data
+ * ("season:challenge"), a challenge picked automatically from YouTube
+ * ("season:pick-<videoId>") or a season's complete marker
+ * ("season:arc-complete"), and the value must be `true`. Anything else is dropped.
  */
 export function sanitizeArcChallenges(raw: unknown): Record<string, true> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   const known = new Set([...arcChallengeKeys(), ...arcCompleteKeys()]);
   const out: Record<string, true> = {};
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (value === true && known.has(key)) out[key] = true;
+    if (value === true && (known.has(key) || isArcPickTickKey(key))) out[key] = true;
   }
   return out;
 }

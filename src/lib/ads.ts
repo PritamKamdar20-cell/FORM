@@ -1,4 +1,3 @@
-import { useSyncExternalStore } from "react";
 import type { Tab } from "../types";
 
 /**
@@ -87,45 +86,4 @@ export function adPopupPlacement(screen: "desktop" | "mobile"): AdPlacement | nu
   if (own) return { zone: own, size: "popup" };
   const zone = adZone(screen);
   return zone ? { zone, size: screen } : null;
-}
-
-/* ---------- "Hide ads" preference (this device only, never part of the backup) ---------- */
-
-const HIDDEN_KEY = "form.ads.v1";
-const listeners = new Set<() => void>();
-
-function emitAdsChange() {
-  for (const fn of listeners) fn();
-}
-
-function readAdsHidden(): boolean {
-  try {
-    return window.localStorage.getItem(HIDDEN_KEY) === "hidden";
-  } catch {
-    return false;
-  }
-}
-
-export function setAdsHidden(hidden: boolean): void {
-  try {
-    if (hidden) window.localStorage.setItem(HIDDEN_KEY, "hidden");
-    else window.localStorage.removeItem(HIDDEN_KEY);
-  } catch {
-    /* Storage blocked: the choice simply isn't remembered. */
-  }
-  emitAdsChange();
-}
-
-function subscribeAds(fn: () => void): () => void {
-  listeners.add(fn);
-  window.addEventListener("storage", fn);
-  return () => {
-    listeners.delete(fn);
-    window.removeEventListener("storage", fn);
-  };
-}
-
-/** True when the visitor chose "Hide ads" on this device. */
-export function useAdsHidden(): boolean {
-  return useSyncExternalStore(subscribeAds, readAdsHidden, () => false);
 }

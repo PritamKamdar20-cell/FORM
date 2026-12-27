@@ -29,8 +29,6 @@
 .ad-slot__bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
   padding: 0 2px;
   font-family: var(--font-body);
   font-size: 10.5px;
@@ -42,30 +40,6 @@
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-}
-
-.ad-slot__hide {
-  padding: 2px 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-weight: 600;
-  color: var(--muted);
-  text-decoration: underline;
-  text-decoration-style: dotted;
-  text-underline-offset: 3px;
-  cursor: pointer;
-  transition: color 0.15s;
-}
-
-.ad-slot__hide:hover {
-  color: var(--ink);
-}
-
-.ad-slot__hide:focus-visible {
-  outline: 2px solid var(--orange);
-  outline-offset: 3px;
-  border-radius: 3px;
 }
 
 .ad-slot__frame {
@@ -92,24 +66,6 @@
   font-size: 12.5px;
   line-height: 1.55;
   color: var(--muted);
-}
-
-.ad-pref__toggle {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink);
-  cursor: pointer;
-}
-
-.ad-pref__toggle input {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  accent-color: var(--orange);
-  cursor: pointer;
 }
 
 .ad-pref .ad-pref__note {

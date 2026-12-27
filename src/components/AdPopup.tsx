@@ -1,20 +1,16 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { AD_SANDBOX, AD_SIZE, adFrameSrc, adPopupPlacement, useAdsHidden } from "../lib/ads";
+import { AD_SANDBOX, AD_SIZE, adFrameSrc, adPopupPlacement } from "../lib/ads";
 import { useSmallScreen } from "../lib/useSmallScreen";
 
 /**
  * One banner in a plain dialog each time the app opens. It is never
  * remembered: every page load shows it again, and Cancel (or the backdrop, or
  * Escape) is the only thing it does — there is no "don't show again".
- * Turning ads off on the device ("Hide ads" or Profile's switch) turns it off.
  */
 export function AdPopup() {
   const small = useSmallScreen();
-  const hidden = useAdsHidden();
   const [open, setOpen] = useState(true);
-  // Ads off when the page opened? Turning them back on this session does not bring up the popup; it returns on the next open.
-  const [offAtOpen] = useState(hidden);
   const placement = adPopupPlacement(small ? "mobile" : "desktop");
 
   useEffect(() => {
@@ -27,7 +23,7 @@ export function AdPopup() {
   }, [open]);
 
   const src = placement ? adFrameSrc(placement.zone, placement.size) : "";
-  if (hidden || offAtOpen || !open || !placement || !src) return null;
+  if (!open || !placement || !src) return null;
   const { width, height } = AD_SIZE[placement.size];
 
   return createPortal(

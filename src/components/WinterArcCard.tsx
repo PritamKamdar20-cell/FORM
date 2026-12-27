@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowRight, Check, Snowflake, Sparkles } from "lucide-react";
 import type { PageAPI } from "../lib/pageTypes";
 import type { ConfirmOptions } from "../lib/confirm";
@@ -7,9 +7,11 @@ import {
   challengeSearchUrl,
   challengeUrl,
   winterArcSeasonStarting,
+  winterArcStatus,
   type WinterArcMonthId,
 } from "../data/winterArc";
 import { setArcComplete, toggleArcChallenge, winterArcView } from "../lib/winterArc";
+import { fetchArcPicks, type WinterArcPicks } from "../lib/arcPicks";
 
 type Confirm = (options: ConfirmOptions) => Promise<boolean>;
 
@@ -18,6 +20,12 @@ type Props = Pick<PageAPI, "state" | "update"> & {
   now?: Date;
   /** Confirmation dialog for ticking and unticking (Today passes the app's `useConfirm()`). Without it, ticks save straight away. */
   confirm?: Confirm;
+  /**
+   * Automatic YouTube picks, for tests and previews. When omitted the card
+   * fetches this season's picks from `/api/winter-arc`; when that is not
+   * available it shows the hand-picked edition.
+   */
+  picks?: WinterArcPicks | null;
 };
 
 const PHASE_NOTE: Record<"now" | "past" | "upcoming" | "off", string> = {
@@ -35,15 +43,31 @@ function shortDay(key: string): string {
 
 /**
  * Winter Arc challenges card for Today. The arc season runs from 1 November to
- * the last day of February; each season is an edition ("2026–27") with a fresh
- * list of real YouTube challenges for each month. Ticks are saved in
- * `state.arcChallenges`, so they sync and back up like every other log.
+ * the last day of February. The Worker picks five fresh YouTube challenges on
+ * five new topics every month (5 in November, 10 in December, 15 in January,
+ * 20 in February) and the card fetches them from `/api/winter-arc`; when no
+ * picks are available it shows the hand-picked edition in the data. Ticks are
+ * saved in `state.arcChallenges`, so they sync and back up like every other
+ * log — and ticking opens only on 18 February, for the last days of the arc.
  */
-export function WinterArcCard({ state, update, now, confirm }: Props) {
+export function WinterArcCard({ state, update, now, confirm, picks: fixedPicks }: Props) {
   // The day the card is showing. Fixed when the card mounts (or passed in by a
   // test) so re-renders from ticking stay on the same arc day.
   const [date] = useState(() => now ?? new Date());
-  const view = winterArcView(state, date);
+  const seasonKey = winterArcStatus(date).season.key;
+  const [loaded, setLoaded] = useState<WinterArcPicks | null>(null);
+  useEffect(() => {
+    if (fixedPicks !== undefined) return;
+    let alive = true;
+    void fetchArcPicks(seasonKey).then((doc) => {
+      if (alive) setLoaded(doc);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [fixedPicks, seasonKey]);
+  const picks = fixedPicks !== undefined ? fixedPicks : loaded;
+  const view = winterArcView(state, date, picks);
   const { status, edition } = view;
   const inSeason = status.inSeason;
   const live = inSeason && view.current;
@@ -55,14 +79,19 @@ export function WinterArcCard({ state, update, now, confirm }: Props) {
 
   const seasonLabel = edition?.season ?? (inSeason ? status.season.key : status.next.key);
 
-  /** Tick or untick a challenge only after the user confirms; Cancel leaves progress as it was. */
+  /**
+   * Tick or untick a challenge only after the user confirms; Cancel leaves
+   * progress as it was. Ticking opens only on 18 February (until the season
+   * ends), so before that nothing can be marked complete.
+   */
   const toggle = async (key: string, title: string, tried: boolean) => {
+    if (!view.canComplete) return;
     const ok = confirm
       ? await confirm({
           title: tried ? `Untick “${title}”?` : `Mark “${title}” as a completed challenge?`,
           body: tried
             ? `It will no longer count as a completed challenge in your ${active.name} and ${seasonLabel} Winter Arc totals.`
-            : `It counts as a completed challenge toward your ${active.name} and ${seasonLabel} Winter Arc totals. You can untick it anytime.`,
+            : `It counts as a completed challenge toward your ${active.name} and ${seasonLabel} Winter Arc totals. You can untick it until the season ends.`,
           confirmLabel: tried ? "Untick" : "Mark completed",
           cancelLabel: "Cancel",
           destructive: tried,
@@ -94,7 +123,10 @@ export function WinterArcCard({ state, update, now, confirm }: Props) {
         )
       : true;
     if (!ok) return;
-    update((s) => ({ ...s, arcChallenges: setArcComplete(s.arcChallenges ?? {}, seasonLabel, complete) }));
+    update((s) => ({
+      ...s,
+      arcChallenges: setArcComplete(s.arcChallenges ?? {}, seasonLabel, complete, picks ? [picks] : []),
+    }));
   };
 
   const pickMonth = (id: WinterArcMonthId) => setMonth(id);
@@ -105,11 +137,14 @@ export function WinterArcCard({ state, update, now, confirm }: Props) {
     : inSeason
       ? "Winter Arc is on. The new list lands soon."
       : "Winter Arc opens 1 November.";
+  const tickingNote = view.canComplete
+    ? "Ticking is open until the season ends."
+    : "Ticking opens on 18 February, at the end of the arc.";
   const brief = live
-    ? `${edition!.trend} Tick what you try — the list refreshes every month.`
+    ? `${edition!.trend} ${tickingNote}`
     : inSeason
-      ? `The ${status.season.key} challenge list has not been added yet, so here is the ${edition?.season ?? "latest"} edition to browse. A new edition lands every November, following what YouTube is doing that winter.`
-      : `Four months, 1 November to the end of February, with a fresh list of real YouTube challenges for each month. The next edition lands in November — browse the latest one meanwhile.`;
+      ? `The ${status.season.key} challenge list has not been picked yet, so here is the ${edition?.season ?? "latest"} edition to browse. New picks arrive automatically every November — five new challenges each month through February.`
+      : `Four months, 1 November to the end of February, with a fresh list of real YouTube challenges for each month. A new list is picked from YouTube every November — showing the latest one meanwhile.`;
 
   return (
     <section className={`arc${live ? "" : " arc--offseason"}`} aria-label="Winter Arc challenges">
@@ -118,7 +153,7 @@ export function WinterArcCard({ state, update, now, confirm }: Props) {
         <div className="arc__intro">
           <p className="kicker">
             <Snowflake size={13} aria-hidden="true" /> Winter Arc · {span}
-            {edition && <span className="arc__pill">{edition.season} edition</span>}
+            {edition && <span className="arc__pill">{view.auto ? `${edition.season} · YouTube picks` : `${edition.season} edition`}</span>}
           </p>
           <h2>{headline}</h2>
           <p className="arc__brief">{brief}</p>
@@ -150,8 +185,8 @@ export function WinterArcCard({ state, update, now, confirm }: Props) {
         <p className="arc__notice">
           <Sparkles size={14} aria-hidden="true" />
           {inSeason
-            ? `New list on the way — showing the ${edition.season} edition until the ${status.season.key} challenges land this November.`
-            : `Next edition: November ${status.next.startYear}. Showing the ${edition.season} edition.`}
+            ? `New list on the way — showing the ${edition.season} edition until the ${status.season.key} picks land this November.`
+            : `Next edition: November ${status.next.startYear}. Showing the ${edition.season} edition${view.auto ? " — picked from YouTube" : ""}.`}
         </p>
       )}
 
@@ -192,7 +227,8 @@ export function WinterArcCard({ state, update, now, confirm }: Props) {
               <BrandGlyph kind="youtube" size={17} /> {active.name} challenges
             </h3>
             <span>
-              {active.tried} of {active.total} tried · videos open on YouTube
+              {active.tried} of {active.total} tried ·{" "}
+              {view.canComplete ? "ticking is open · videos open on YouTube" : "ticking opens 18 Feb · videos open on YouTube"}
             </span>
           </div>
           <ul
@@ -205,14 +241,21 @@ export function WinterArcCard({ state, update, now, confirm }: Props) {
               <li key={row.key} className={row.tried ? "is-done" : ""}>
                 <button
                   type="button"
-                  className="arc__challenge-tick"
+                  className={`arc__challenge-tick${view.canComplete ? "" : " is-locked"}`}
                   aria-pressed={row.tried}
-                  aria-label={`Mark “${row.challenge.title}” as ${row.tried ? "not tried" : "tried"}`}
+                  aria-label={
+                    view.canComplete
+                      ? `Mark “${row.challenge.title}” as ${row.tried ? "not tried" : "tried"}`
+                      : `“${row.challenge.title}” — ticking opens on 18 February`
+                  }
+                  title={view.canComplete ? undefined : "Ticking opens on 18 February"}
+                  disabled={!view.canComplete}
                   onClick={() => void toggle(row.key, row.challenge.title, row.tried)}
                 >
                   {row.tried && <Check size={13} aria-hidden="true" />}
                 </button>
                 <div className="arc__challenge-copy">
+                  {row.challenge.topicLabel && <em className="arc__topic">{row.challenge.topicLabel}</em>}
                   <strong>{row.challenge.title}</strong>
                   <small>
                     {row.challenge.channel} · {row.challenge.task}
@@ -292,11 +335,9 @@ export function WinterArcCard({ state, update, now, confirm }: Props) {
           )}
         </p>
         <p className="arc__foot-note">
-          {edition
-            ? `List last checked against YouTube on ${shortDay(edition.refreshed)}. `
-            : ""}
-          A new edition is added every November around that winter&rsquo;s trend, and each month&rsquo;s list is refreshed
-          as new videos drop. Nothing here is medical advice.
+          {view.auto
+            ? `Picked automatically from YouTube: five challenges on new topics every month, each video at most 15 days old when picked${edition ? ` (list updated ${shortDay(edition.refreshed)})` : ""}. A new list is built every November. Ticking opens on 18 February. Nothing here is medical advice.`
+            : `${edition ? `List last checked against YouTube on ${shortDay(edition.refreshed)}. ` : ""}A new edition is added every November around that winter&rsquo;s trend, and each month&rsquo;s list is refreshed as new videos drop. Ticking opens on 18 February, at the end of the arc. Nothing here is medical advice.`}
         </p>
       </footer>
     </section>

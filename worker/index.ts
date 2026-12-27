@@ -26,6 +26,8 @@
  * still serves the site if it is ever called as a plain Worker entry.
  */
 import { decodeProtectedHeader, importJWK, jwtVerify, type JWK, type JWTPayload } from "jose";
+import { ensureArcPicks, readAllArcPicks, readArcPicks, SEASON_KEY, type ArcKv } from "./winterArc";
+import { WINTER_ARC_MONTHS, winterArcStatus } from "../src/data/winterArc";
 
 export interface Env {
   ASSETS?: { fetch: (request: Request) => Promise<Response> };
@@ -43,6 +45,14 @@ export interface Env {
    * anything else falls back to https://api.github.com.
    */
   GITHUB_API_BASE?: string;
+  /**
+   * Workers KV namespace that stores the Winter Arc monthly picks (binding
+   * `WINTER_ARC` in `wrangler.jsonc`). Without it `/api/winter-arc` answers
+   * `configured: false` and the app falls back to its hand-picked edition.
+   */
+  WINTER_ARC?: ArcKv;
+  /** Secret: YouTube Data API v3 key used by the daily Winter Arc refresh. */
+  YOUTUBE_API_KEY?: string;
 }
 
 export type WorkerDeps = {
@@ -303,8 +313,12 @@ async function writeBackup(
  * Backups saved before pinned activities, custom flows or Winter Arc progress
  * existed have no `pins` / `flows` / `arcChallenges` and load with empty ones.
  */
-/** Shape of a saved Winter Arc tick: "<season>:<challenge slug>". */
-const ARC_TICK = /^\d{4}–\d{2}:[a-z0-9-]{1,40}$/;
+/**
+ * Shape of a saved Winter Arc tick: "<season>:<challenge slug>" for the
+ * hand-picked edition, or "<season>:pick-<videoId>" for a challenge picked
+ * automatically from YouTube.
+ */
+const ARC_TICK = /^\d{4}–\d{2}:(?:pick-[A-Za-z0-9_-]{11}|[a-z0-9-]{1,40})$/;
 
 export function cleanData(raw: unknown): Record<string, unknown> | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -429,6 +443,43 @@ export async function handleBackup(request: Request, env: Env, deps: WorkerDeps)
   return fail(409, "conflict", "The backup changed at the same moment. Try again.");
 }
 
+/**
+ * `GET /api/winter-arc?season=2026–27` — the Winter Arc challenges picked from
+ * YouTube for a season, grouped by the month they were added in. Public (no
+ * sign-in) and read-only: the daily cron (`scheduled`) fills the list. Without
+ * a `season` parameter it answers for the season in progress (or the one that
+ * just ended). `configured` is false when the KV binding is missing.
+ */
+export async function handleArc(request: Request, env: Env, deps: WorkerDeps): Promise<Response> {
+  const method = request.method.toUpperCase();
+  if (method !== "GET" && method !== "HEAD") {
+    return json({ error: "method_not_allowed", message: "Use GET." }, 405, { allow: "GET, HEAD" });
+  }
+  const url = new URL(request.url);
+  const asked = (url.searchParams.get("season") ?? "").trim();
+  if (method === "HEAD") return new Response(null, { status: 200, headers: { "cache-control": "public, max-age=300" } });
+  if (asked === "all") {
+    return json({ configured: !!env.WINTER_ARC, seasons: await readAllArcPicks(env.WINTER_ARC) }, 200, { "cache-control": "public, max-age=300" });
+  }
+  const status = winterArcStatus(new Date(deps.now()));
+  const season = asked || status.season.key;
+  if (!SEASON_KEY.test(season)) {
+    return fail(400, "bad_request", "season must look like 2026–27.");
+  }
+  const { configured, doc } = await readArcPicks(env.WINTER_ARC, season);
+  return json(
+    {
+      season,
+      configured,
+      month: season === status.season.key && status.inSeason ? WINTER_ARC_MONTHS[status.monthIndex].id : null,
+      updatedAt: doc?.updatedAt ?? null,
+      months: doc?.months ?? {},
+    },
+    200,
+    { "cache-control": "public, max-age=300" },
+  );
+}
+
 export async function handle(request: Request, env: Env, deps: Partial<WorkerDeps> = {}): Promise<Response> {
   const d: WorkerDeps = {
     fetch: deps.fetch ?? ((input, init) => fetch(input, init)),
@@ -436,6 +487,7 @@ export async function handle(request: Request, env: Env, deps: Partial<WorkerDep
   };
   const url = new URL(request.url);
   if (url.pathname === "/api/backup") return handleBackup(request, env, d);
+  if (url.pathname === "/api/winter-arc") return handleArc(request, env, d);
   if (url.pathname.startsWith("/api/")) return fail(404, "not_found", "Unknown API route.");
   if (env.ASSETS) return env.ASSETS.fetch(request);
   return new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
@@ -449,5 +501,17 @@ export async function handle(request: Request, env: Env, deps: Partial<WorkerDep
 export default {
   fetch(request: Request, env: Env): Promise<Response> {
     return handle(request, env);
+  },
+  /**
+   * Daily cron (`triggers.crons` in `wrangler.jsonc`): tops up this season's
+   * Winter Arc picks from YouTube, five new topics per month. Off season it
+   * returns without touching YouTube or KV.
+   */
+  scheduled(controller: { scheduledTime: number }, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): void {
+    ctx.waitUntil(
+      ensureArcPicks(env, new Date(controller.scheduledTime)).catch((error: unknown) => {
+        console.error("winter-arc refresh failed", error);
+      }),
+    );
   },
 };

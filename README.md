@@ -84,38 +84,78 @@ it. Cancelling does nothing. This is general guidance, not medical advice.
 
 Winter Arc is a season-long challenge list on the Today page. The season runs from
 **1 November to the last day of February** (28 days, or 29 in a leap year — 120 or 121 days).
-Each season has its own edition in `src/data/winterArc.ts` (currently **2026–27: "Lock in
-before 2027"**), split into four monthly lists — November, December, January and February — with
-four or five real YouTube videos per month. Every challenge names the creator, links to the video
-on YouTube (a new tab; nothing is embedded) and gives a one-line task to do yourself. A Search
-link opens YouTube for that creator if a video is ever taken down.
+The challenge list is **refreshed automatically from YouTube every year and every month** by the
+Worker's daily job (`worker/winterArc.ts`): five challenges on five new topics land each month, so
+the list grows **5 in November → 10 in December → 15 in January → 20 in February**, and every video
+is **at most 15 days old** when it is picked. The topics are fixed in `ARC_TOPIC_PLANS` (twenty
+different ones — no topic is ever reused) and each video becomes a one-line task you can do
+yourself. Every challenge names the creator, links to the video on YouTube (a new tab; nothing is
+embedded) and gives a Search link in case a video is ever taken down. Until the Worker has picks
+for a season (no KV namespace, local dev, or before the first run), the app shows the hand-picked
+edition in `src/data/winterArc.ts` instead.
 
 - The tabs along the top of the card switch months, and the month in progress opens by default.
-  Each row has a tick; the card counts tried challenges per month and for the whole season. Ticking
-  a challenge and unticking it both ask for confirmation first ("Mark … as a completed challenge?" /
-  "Untick …?"); Cancel leaves progress unchanged. Ticks are saved per season (key `season:challenge`, for example
-  `2026–27:six-am-reset`), so a new season starts unticked and past seasons keep their ticks.
-- From **18 February to the last day of the season** (28 Feb, or 29 in a leap year) the card's
-  footer offers **Mark as complete**. Confirming saves the season as a completed challenge (key
-  `season:arc-complete`, kept beside that season's ticks) and shows an Undo button until the
-  season closes; Cancel or Escape leaves everything unchanged. Each season needs its own mark,
-  so every year is recorded separately and a new season starts unmarked.
-- Profile has a **Winter Arc record** card listing every edition, newest first. A season marked
+  Each month lists everything picked so far (the November picks stay in December's list, and so on).
+  Automatic picks carry a topic badge above the title.
+- **Ticking opens only at the end of the arc: 18 February to the last day of the season** (28 Feb,
+  or 29 in a leap year). Before that the ticks are shown but cannot be pressed, and the card says
+  "Ticking opens on 18 February". In that window, ticking a challenge and unticking it both ask for
+  confirmation first ("Mark … as a completed challenge?" / "Untick …?"); Cancel leaves progress
+  unchanged. Ticks are saved per season (key `season:challenge` for the hand-picked list, or
+  `season:pick-<videoId>` for an automatic pick, for example `2026–27:pick-dQw4w9WgXcQ`), so a new
+  season starts unticked and past seasons keep their ticks.
+- In the same window the card's footer offers **Mark as complete**. Confirming saves the season as
+  a completed challenge (key `season:arc-complete`, kept beside that season's ticks) and shows an
+  Undo button until the season closes; Cancel or Escape leaves everything unchanged. Each season
+  needs its own mark, so every year is recorded separately and a new season starts unmarked.
+- Profile has a **Winter Arc record** card listing every season, newest first. A season marked
   complete shows a tick, "Challenge completed · x of y tried" and a Completed tag; the others show
-  how many of their challenges were tried.
-- Off season the card counts down to 1 November and shows the latest edition. In a new season
-  before its list has been added it says the list is on the way and still shows the last one.
+  how many of their challenges were tried. Automatic seasons count their pick ticks.
+- Off season the card counts down to 1 November and shows the latest list. In a new season before
+  the first picks land it says the list is on the way and still shows the last one.
 - Ticks are saved and backed up like everything else. Unknown ticks (anything that is not a
-  real challenge in the data, or a complete marker for an edition that exists) are dropped on
-  load, and older saves keep their real Winter Arc ticks.
+  real challenge in the data, a well-formed pick tick `season:pick-<11-character id>`, or a complete
+  marker) are dropped on load, and older saves keep their real Winter Arc ticks.
 
 ### Refreshing the list (every year and every month)
 
-The challenge list is hand-picked data in `src/data/winterArc.ts`; the app does not fetch new
-videos by itself. It is refreshed in two rhythms:
+**Automatic (the default once the Worker is set up).** The Worker keeps a small Workers KV
+document per season (`arc-picks:v2:<season>`, expiring after 400 days) and a daily cron
+(`0 6 * * *` UTC) runs `ensureArcPicks` in `worker/winterArc.ts`:
+
+- Off season (March–October) the job does nothing. In season it checks every month from November up
+  to the month in progress and tops it up to five picks, so a deployment mid-season fills the
+  earlier months on its first run.
+- Each pick is one video for one topic from `ARC_TOPIC_PLANS` (five per month, twenty in all), and
+  the title must match the topic or say "Winter Arc". One video per topic and per channel, never a
+  video already stored, at least 90 seconds long (no Shorts or clips), and published **at most 15
+  days before it was picked**. The highest-scoring fresh video wins.
+- With the `YOUTUBE_API_KEY` secret (YouTube Data API v3 key, restricted to YouTube Data API v3)
+  the job uses the official search + videos endpoints; without it, or if the API quota runs out, it
+  reads YouTube's public results page instead.
+- `GET /api/winter-arc?season=2026–27` serves the season's picks as JSON
+  (`{ season, configured, month, updatedAt, months }`); `?season=all` returns every stored season
+  for the Profile record. The Today card and the Profile record fetch these routes; when the route
+  is unavailable they fall back to the hand-picked list.
+
+One-time setup in Cloudflare:
+
+1. Create the KV namespace: `npx wrangler kv namespace create WINTER_ARC` (or **Storage & Databases
+   → KV → Create** in the dashboard) and paste the namespace id it prints into `kv_namespaces` in
+   `wrangler.jsonc` in place of the placeholder.
+2. In the Worker's dashboard under **Settings → Variables and Secrets**, add a secret named
+   `YOUTUBE_API_KEY` with a YouTube Data API v3 key (Google Cloud console → enable *YouTube Data
+   API v3* → Credentials → API key, restricted to that API). Never put it in `.env` files or a
+   `VITE_` variable — `VITE_` values are baked into the public site.
+3. Deploy. The cron runs daily; to fill the current season straight away open
+   `https://<your-worker>/api/winter-arc?season=2026–27` after triggering the Worker once (or wait
+   for the next 06:00 UTC run).
+
+**Fallback list (hand-picked data).** When no picks exist for a season, the app shows
+`src/data/winterArc.ts`. It is refreshed in two rhythms:
 
 **Every November — a new edition.** Add a new edition at the top of `WINTER_ARC_EDITIONS` so
-the card follows that winter's trends:
+the fallback follows that winter's trends:
 
 1. Search YouTube for each month's current trend (for example "winter arc 2027 habits",
    "75 soft 2027", "project 50 2027", "dry january 2027") and shortlist four or five good videos
@@ -137,8 +177,7 @@ current month's list inside the live edition:
    still up.
 2. Add new challenges to that month (same `month` id) or swap any that were taken down, keeping
    slugs and video ids unique.
-3. Update the edition's `refreshed` date, run `bun run verify`, then commit and push. The card
-   opens on the month in progress, so the fresh list is what visitors see first.
+3. Update the edition's `refreshed` date, run `bun run verify`, then commit and push.
 
 ## Ads (Adsterra)
 
@@ -152,10 +191,10 @@ smartlinks or interstitials:
   button. It is never remembered, so it shows again on every visit; Cancel, Escape or clicking
   outside closes it. There is no "don't show again".
 
-Profile (settings), About and onboarding never show a banner. Both banners are labelled "Ad" and
-have a **Hide ads** button next to them; Profile has a "Show ads on this device" switch to bring
-them back, and hiding ads turns the popup off too. That choice is kept on the device only, never
-in the saved state or the cloud backup. Each banner runs in a sandboxed frame
+Profile (settings), About and onboarding never show a banner. Both banners are labelled "Ad".
+There is no hide-ads or show-ads option: ads cannot be hidden in the app (Profile's Ads note says
+so), and the popup appears on every load with Cancel as its only button. Each banner runs in a
+sandboxed frame
 (`public/ad-frame.html`, loaded from the site's own address so Adsterra can see which site it is)
 that cannot read FORM's data or navigate the page.
 

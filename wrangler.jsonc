@@ -5,9 +5,11 @@
   // Workers Builds refuses to deploy when the two differ.
   //
   // `main` is the Worker script. `assets.run_worker_first` sends only `/api/*`
-  // to it: `/api/backup` talks to GitHub, other `/api/*` paths answer 404 JSON.
-  // Every other request is served straight from `dist/` by Cloudflare's
-  // static-asset layer, without running the Worker.
+  // to it: `/api/backup` talks to GitHub, `/api/winter-arc` serves this
+  // season's Winter Arc picks from YouTube, other `/api/*` paths answer 404
+  // JSON. Every other request is served straight from `dist/` by Cloudflare's
+  // static-asset layer, without running the Worker. The daily cron below runs
+  // the Winter Arc refresh (`scheduled` in `worker/index.ts`).
   //
   // This file is the source of truth for the public runtime `vars` below — the
   // dashboard shows them read-only. The secret `GITHUB_TOKEN` (fine-grained
@@ -32,5 +34,24 @@
     "CLERK_ISSUER": "https://sought-molly-7194.clerk.accounts.dev",
     "GITHUB_REPO": "",
     "GITHUB_BRANCH": "main"
+  },
+  // Winter Arc: Workers KV stores each season's YouTube picks (five new topics
+  // per month; see worker/winterArc.ts). Create the namespace once with
+  // `npx wrangler kv namespace create WINTER_ARC` (or in the Cloudflare
+  // dashboard under Storage & Databases → KV) and paste its id over the
+  // placeholder below. Add the YouTube Data API v3 key as the secret
+  // YOUTUBE_API_KEY in the Worker's dashboard (Settings → Variables and
+  // Secrets) — never in this file. Without the binding, /api/winter-arc
+  // answers `configured: false` and the app shows its hand-picked list.
+  "kv_namespaces": [
+    {
+      "binding": "WINTER_ARC",
+      "id": "paste-your-kv-namespace-id-here"
+    }
+  ],
+  // The Winter Arc refresh runs daily at 06:00 UTC. Off season (March–October)
+  // it returns without calling YouTube or KV.
+  "triggers": {
+    "crons": ["0 6 * * *"]
   }
 }
