@@ -1,52 +1,66 @@
-# Pull request: ads that actually load, plus the Winter Arc and onboarding fixes
+# Pull request: ads that load, Winter Arc from YouTube every month, and the follow-up rules
 
-**Branch:** `ads-banners-popup` (4 commits on top of `main` at `e7d294b`)
+**Branch:** `ads-banners-popup` (7 commits on top of `main` at `e7d294b`)
 
 ## Title
 
-Show two Adsterra banners and an opening popup, served from a real ad frame page
+Winter Arc: automatic monthly YouTube picks, locked upcoming months, and end-of-arc completion
 
-## Description
+## Commits
 
-### What changes
+1. `3d33e41` Winter Arc challenges restored
+2. `dd3422c` Remove Arc Scout
+3. `9700a3f` Tick/untick confirm dialog
+4. `0d7f63c` Show two Adsterra banners and an opening popup, served from a real ad frame page
+5. `b946643` Mark as complete for Winter Arc (18 February to season end) and a Winter Arc record in Profile
+6. `fb9d764` Remove the hide-ads option and refresh Winter Arc from YouTube every year and month
+7. `1c87166` Pick Winter Arc challenges in a 15-day preview, lock upcoming months and save slot ticks
 
-- **Ads load from a real page of the site.** Each ad frame now loads
-  `/ad-frame.html?zone=<key>&size=desktop|mobile|popup` (`public/ad-frame.html`)
-  instead of an inline `srcDoc` frame. The old frame had no address of its own
-  (`about:srcdoc`, empty hostname), so Adsterra's script could not tell which site
-  it was running on. The new page validates the zone key and size, sets
-  `window.atOptions` and writes the Adsterra `invoke.js` tag at parse time. The
-  frame stays sandboxed (`allow-scripts allow-popups
-  allow-popups-to-escape-sandbox`) and cannot read FORM's saved data.
-- **Three placements** (`src/components/AdSlot.tsx`, `src/components/AdPopup.tsx`):
-  - top banner directly under the navigation bar, and a bottom banner at the foot
-    of the page, on Today, Nutrition, Water and Training only;
-  - on screens up to 980px the bottom banner docks directly above the 62px
-    bottom navigation bar, with page padding and toasts clearing it only while
-    it is shown;
-  - an opening popup on every visit with a single **Cancel** button (Escape or
-    the backdrop also close it). Nothing is remembered.
-- **Hide ads** (per device, `form.ads.v1`, never in saved state or cloud backup)
-  turns all three off; Profile has a "Show ads on this device" switch.
-- Optional `VITE_ADSTERRA_BANNER_POPUP` (300×250 zone). Without it the popup reuses
-  the screen's banner zone.
-- **Onboarding:** the "Already have an account?" sign-in is a clear card that loads
-  the previous device's data.
-- **Winter Arc:** challenges restored, the Arc Scout mini AI removed, and ticking
-  or unticking a challenge now asks for confirmation first.
+## What changes
 
-### Testing
+### Winter Arc (latest commit `1c87166`)
 
-- `bun run verify` — 254 + 80 checks pass
-- `npx tsc -b` clean, `bun run lint` 12 baseline warnings / 0 errors
-- `bun run build` succeeds and copies `ad-frame.html` to `dist/`
-- Headless browser pass at 1280, 900, 390 and 320px widths: the frame reports the
-  site hostname and requests Adsterra's `invoke.js`; popup returns on every
-  reload; banners sit under the header and above the footer / mobile nav with no
-  horizontal overflow; About and Profile show none.
+- **Monthly picks from YouTube**: the Worker's daily job (`worker/winterArc.ts`,
+  cron `0 6 * * *`) picks 5 fresh videos per month on 20 unique topics (5 per
+  month). Each month's five are picked in the **last 15 days of the month
+  before** (November from 17 October, December from 16 November, January from
+  17 December, February from 17 January) from videos uploaded inside that
+  window, so every video is at most 15 days old when picked. Rules: at least
+  90 seconds, no Shorts, topic keywords or "Winter Arc" in the title, no
+  repeated video, channel or topic across the season.
+- **Stored in KV**: binding `WINTER_ARC`, key `arc-picks:v2:<season>`, 400-day
+  TTL. **Setup needed**: create the KV namespace and paste its id into
+  `wrangler.jsonc` (replacing the placeholder), add the `YOUTUBE_API_KEY`
+  secret, then deploy.
+- **Locked upcoming months**: picks for a month are stored when its preview
+  opens but `GET /api/winter-arc` (and `?season=all`) only returns months that
+  have already started. In the app, upcoming tabs show a lock and
+  "opens 1 January" and list no challenges.
+- **No video ids saved**: automatic ticks are month + slot keys such as
+  `2026–27:pick-january-3`, plus `2026–27:arc-complete`. The Profile record
+  shows only counts of completed challenges.
+- **Completion window**: ticks and Mark as complete open only on 18 February
+  and run to the last day of February (28, or 29 in leap years). Before that,
+  ticks are disabled and the card says when ticking opens.
+- **Fallback**: if the API returns nothing (local dev or missing KV), the
+  card falls back to the hand-picked edition in `src/data/winterArc.ts`.
 
-### After merging
+### Earlier commits in this branch
 
-Add `VITE_ADSTERRA_BANNER_DESKTOP` and `VITE_ADSTERRA_BANNER_MOBILE` (and
-optionally `VITE_ADSTERRA_BANNER_POPUP`) under the Worker's Settings → Build →
-Build variables and secrets in Cloudflare, then redeploy.
+- **Ads**: top and bottom Adsterra banners on Today, Nutrition, Water and
+  Training only (docked above the mobile bottom nav up to 980px) and an
+  opening popup with only Cancel, all served from `/ad-frame.html`. Zone keys
+  are public build variables (`VITE_ADSTERRA_BANNER_DESKTOP`, `_MOBILE`,
+  optional `_POPUP`). There is no way to hide ads in the app.
+- **Profile**: Winter Arc record card listing every season with completed
+  counts; the hide-ads switch and reset-all card are gone.
+- **Removals**: Arc Scout, step counter, hand-rolled auth and old stacks.
+
+## Checks
+
+- `bun run verify` → 277/277
+- `bun run verify:backup` → 96/96
+- `npx tsc -b`, `bun run lint` (0 errors), `bun run build` pass
+- Browser pass with mocked `/api/winter-arc` at 15 December 2026 and
+  25 February 2027 (locked January tab, 20 enabled ticks, slot tick saved,
+  Mark as complete, Profile record shows 1 of 20).
