@@ -26,7 +26,7 @@
  * still serves the site if it is ever called as a plain Worker entry.
  */
 import { decodeProtectedHeader, importJWK, jwtVerify, type JWK, type JWTPayload } from "jose";
-import { ensureArcPicks, readAllArcPicks, readArcPicks, SEASON_KEY, type ArcKv } from "./winterArc";
+import { ensureArcPicks, readAllArcPicks, readArcPicks, SEASON_KEY, visibleArcMonths, type ArcKv } from "./winterArc";
 import { WINTER_ARC_MONTHS, winterArcStatus } from "../src/data/winterArc";
 
 export interface Env {
@@ -315,10 +315,11 @@ async function writeBackup(
  */
 /**
  * Shape of a saved Winter Arc tick: "<season>:<challenge slug>" for the
- * hand-picked edition, or "<season>:pick-<videoId>" for a challenge picked
- * automatically from YouTube.
+ * hand-picked edition, or "<season>:pick-<month>-<1-5>" for an automatically
+ * picked challenge (its slot in that month — no video id is ever saved in the
+ * user's data, only which slots count as completed).
  */
-const ARC_TICK = /^\d{4}–\d{2}:(?:pick-[A-Za-z0-9_-]{11}|[a-z0-9-]{1,40})$/;
+const ARC_TICK = /^\d{4}–\d{2}:(?:pick-(?:november|december|january|february)-[1-5]|(?!pick-)[a-z0-9-]{1,40})$/;
 
 export function cleanData(raw: unknown): Record<string, unknown> | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -458,10 +459,17 @@ export async function handleArc(request: Request, env: Env, deps: WorkerDeps): P
   const url = new URL(request.url);
   const asked = (url.searchParams.get("season") ?? "").trim();
   if (method === "HEAD") return new Response(null, { status: 200, headers: { "cache-control": "public, max-age=300" } });
+  const clock = new Date(deps.now());
+  const status = winterArcStatus(clock);
   if (asked === "all") {
-    return json({ configured: !!env.WINTER_ARC, seasons: await readAllArcPicks(env.WINTER_ARC) }, 200, { "cache-control": "public, max-age=300" });
+    const stored = await readAllArcPicks(env.WINTER_ARC);
+    const seasons: Record<string, unknown> = {};
+    for (const [key, doc] of Object.entries(stored)) {
+      const months = visibleArcMonths(doc, clock);
+      if (Object.keys(months).length > 0) seasons[key] = { season: key, months, updatedAt: doc.updatedAt };
+    }
+    return json({ configured: !!env.WINTER_ARC, seasons }, 200, { "cache-control": "public, max-age=300" });
   }
-  const status = winterArcStatus(new Date(deps.now()));
   const season = asked || status.season.key;
   if (!SEASON_KEY.test(season)) {
     return fail(400, "bad_request", "season must look like 2026–27.");
@@ -473,7 +481,8 @@ export async function handleArc(request: Request, env: Env, deps: WorkerDeps): P
       configured,
       month: season === status.season.key && status.inSeason ? WINTER_ARC_MONTHS[status.monthIndex].id : null,
       updatedAt: doc?.updatedAt ?? null,
-      months: doc?.months ?? {},
+      // Upcoming months stay locked: only months that have already started are sent.
+      months: doc ? visibleArcMonths(doc, clock) : {},
     },
     200,
     { "cache-control": "public, max-age=300" },

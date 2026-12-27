@@ -51,6 +51,8 @@ export interface WinterArcMonthView {
   pct: number;
   /** Where the month sits in the season being shown: "past", "now", "upcoming"; "off" when not showing a live season. */
   phase: "past" | "now" | "upcoming" | "off";
+  /** True for a month that has not started yet in the live season: its challenges are hidden ("locked") until its 1st. */
+  locked: boolean;
   /** Length of the month in the shown season, in days. */
   days: number;
 }
@@ -89,21 +91,23 @@ export interface WinterArcRecordRow {
   total: number;
 }
 
-/** The automatic season's challenges: every pick, in season order (November first). */
+/** The automatic season's challenges: every pick, in season order (November first), with its 1–5 slot in its month. */
 function autoChallenges(picks: WinterArcPicks): WinterArcChallenge[] {
   const out: WinterArcChallenge[] = [];
   for (const m of WINTER_ARC_MONTHS) {
-    for (const p of picks.months[m.id] ?? []) {
+    (picks.months[m.id] ?? []).forEach((p, index) => {
+      if (index >= 5) return;
       out.push({
-        id: `pick-${p.videoId}`,
+        id: `pick-${m.id}-${index + 1}`,
         month: m.id,
         title: p.title,
         channel: p.channel,
         videoId: p.videoId,
         task: p.task,
         topicLabel: p.topicLabel,
+        slot: index + 1,
       });
-    }
+    });
   }
   return out;
 }
@@ -123,7 +127,7 @@ function autoEditionFor(picks: WinterArcPicks | null | undefined, status: Winter
     startYear: season.startYear,
     endYear: season.endYear,
     theme: AUTO_ARC_THEME,
-    trend: `Five new challenges on five new topics land every month — 5 in November, 10 in December, 15 in January, 20 in February — and every video is at most 15 days old when picked.`,
+    trend: `Five new challenges on new topics are picked in the 15 days before each month — 5 in November, 10 in December, 15 in January, 20 in February — from videos uploaded at most 15 days earlier. Upcoming months stay locked until they start.`,
     refreshed: latest.slice(0, 10),
     challenges,
   };
@@ -167,14 +171,18 @@ export function winterArcView(
   }
 
   const months: WinterArcMonthView[] = WINTER_ARC_MONTHS.map((m, index) => {
-    const list: WinterArcChallenge[] = isAuto
-      ? autoRows[index] ?? []
-      : edition
-        ? challengesForMonth(edition, m.id)
-        : [];
-    const challenges: WinterArcChallengeRow[] = edition
+    // Upcoming months are locked: nothing from them is shown until the month starts.
+    const locked = live && index > status.monthIndex;
+    const list: WinterArcChallenge[] = locked
+      ? []
+      : isAuto
+        ? autoRows[index] ?? []
+        : edition
+          ? challengesForMonth(edition, m.id)
+          : [];
+    const challenges: WinterArcChallengeRow[] = edition && !locked
       ? list.map((challenge) => {
-          const key = arcChallengeKey(edition, challenge);
+          const key = challenge.slot ? arcPickKey(edition.season, challenge.month, challenge.slot) : arcChallengeKey(edition, challenge);
           return { challenge, key, tried: saved[key] === true };
         })
       : [];
@@ -187,8 +195,12 @@ export function winterArcView(
           ? "now"
           : "upcoming"
       : "off";
-    return { id: m.id, name: m.name, challenges, tried, total, pct: total ? Math.round((tried / total) * 100) : 0, phase, days: timeline.months[index].days };
+    return { id: m.id, name: m.name, challenges, tried, total, pct: total ? Math.round((tried / total) * 100) : 0, phase, locked, days: timeline.months[index].days };
   });
+
+  // Automatic picks repeat earlier months inside later tabs, so the season
+  // totals come from the latest unlocked month, not the sum of all tabs.
+  const counted = isAuto ? months.filter((m) => !m.locked && m.total > 0).at(-1) : undefined;
 
   return {
     status,
@@ -196,8 +208,8 @@ export function winterArcView(
     current,
     awaitingEdition: status.inSeason && !current,
     months,
-    tried: months.reduce((sum, m) => sum + m.tried, 0),
-    total: months.reduce((sum, m) => sum + m.total, 0),
+    tried: counted ? counted.tried : months.reduce((sum, m) => sum + m.tried, 0),
+    total: counted ? counted.total : months.reduce((sum, m) => sum + m.total, 0),
     openMonth: live && status.monthIndex >= 0 ? WINTER_ARC_MONTHS[status.monthIndex].id : "november",
     canComplete: live && winterArcCompleteOpen(now),
     completed: edition ? saved[arcCompleteKey(edition.season)] === true : false,
@@ -233,10 +245,10 @@ function autoTally(season: string, picks: WinterArcPicks, saved: Record<string, 
   let tried = 0;
   let total = 0;
   for (const m of WINTER_ARC_MONTHS) {
-    for (const p of ((picks.months[m.id] ?? []) as WinterArcPick[])) {
+    ((picks.months[m.id] ?? []) as WinterArcPick[]).slice(0, 5).forEach((_, index) => {
       total += 1;
-      if (saved[arcPickKey(season, p.videoId)] === true) tried += 1;
-    }
+      if (saved[arcPickKey(season, m.id, index + 1)] === true) tried += 1;
+    });
   }
   return { tried, total };
 }

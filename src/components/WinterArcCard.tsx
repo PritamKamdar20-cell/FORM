@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, Check, Snowflake, Sparkles } from "lucide-react";
+import { ArrowRight, Check, Lock, Snowflake, Sparkles } from "lucide-react";
 import type { PageAPI } from "../lib/pageTypes";
 import type { ConfirmOptions } from "../lib/confirm";
 import { BrandGlyph } from "./BrandGlyph";
@@ -202,25 +202,33 @@ export function WinterArcCard({ state, update, now, confirm, picks: fixedPicks }
               aria-selected={selected}
               aria-controls="arc-challenge-panel"
               className={`arc__tab is-${m.phase}${selected ? " is-active" : ""}`}
-              title={`${m.tried} of ${m.total} tried in ${m.name}`}
+              title={m.locked ? `${m.name} challenges are locked until 1 ${m.name}` : `${m.tried} of ${m.total} tried in ${m.name}`}
               onClick={() => pickMonth(m.id)}
             >
               <span className="arc__tab-top">
                 <strong>{m.name}</strong>
-                <em aria-label={`${m.tried} of ${m.total} tried`}>
-                  {m.tried}/{m.total}
+                <em aria-label={m.locked ? "Locked" : `${m.tried} of ${m.total} tried`}>
+                  {m.locked ? <Lock size={11} aria-hidden="true" /> : `${m.tried}/${m.total}`}
                 </em>
               </span>
               <span className="arc__tab-bar" aria-hidden="true">
                 <i style={{ width: `${m.pct}%` }} />
               </span>
-              <span className="arc__tab-note">{m.phase === "off" ? `${m.days} days` : PHASE_NOTE[m.phase]}</span>
+              <span className="arc__tab-note">{m.locked ? `Locked · opens 1 ${m.name}` : m.phase === "off" ? `${m.days} days` : PHASE_NOTE[m.phase]}</span>
             </button>
           );
         })}
       </div>
 
-      {active.challenges.length > 0 ? (
+      {active.locked ? (
+        <div className="arc__locked" id="arc-challenge-panel" role="tabpanel" aria-labelledby={`arc-tab-${active.id}`}>
+          <Lock size={15} aria-hidden="true" />
+          <span>
+            <strong>{active.name} challenges are locked.</strong> They are picked during the 15 days before {active.name} and
+            open here on 1 {active.name}.
+          </span>
+        </div>
+      ) : active.challenges.length > 0 ? (
         <>
           <div className="arc__panel-head">
             <h3>
@@ -336,7 +344,7 @@ export function WinterArcCard({ state, update, now, confirm, picks: fixedPicks }
         </p>
         <p className="arc__foot-note">
           {view.auto
-            ? `Picked automatically from YouTube: five challenges on new topics every month, each video at most 15 days old when picked${edition ? ` (list updated ${shortDay(edition.refreshed)})` : ""}. A new list is built every November. Ticking opens on 18 February. Nothing here is medical advice.`
+            ? `Picked automatically from YouTube in the 15 days before each month, from videos uploaded at most 15 days earlier: five challenges on new topics, never a topic twice${edition ? ` (last pick ${shortDay(edition.refreshed)})` : ""}. Upcoming months stay locked until they start. Ticking opens on 18 February. Nothing here is medical advice.`
             : `${edition ? `List last checked against YouTube on ${shortDay(edition.refreshed)}. ` : ""}A new edition is added every November around that winter&rsquo;s trend, and each month&rsquo;s list is refreshed as new videos drop. Ticking opens on 18 February, at the end of the arc. Nothing here is medical advice.`}
         </p>
       </footer>

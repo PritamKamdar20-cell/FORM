@@ -5,12 +5,13 @@ import { fetchAllArcPicks, type WinterArcPicks } from "../lib/arcPicks";
 import { winterArcRecord } from "../lib/winterArc";
 
 /**
- * Profile card: one row for every Winter Arc season, newest first. A season
- * the user marked complete on Today (from 18 February to the season's last
- * day) is flagged as a completed challenge; the others show how many of their
- * challenges were tried. Seasons picked automatically from YouTube
- * (`/api/winter-arc?season=all`) count their pick ticks; the hand-picked
- * editions fill in when the Worker has no picks for a season.
+ * Profile card: one row for every Winter Arc season, newest first, keeping
+ * only the record — how many challenges were completed. Saved ticks never
+ * contain a video: an automatic pick is stored as month + slot. A season the
+ * user marked complete on Today (from 18 February to the last day of
+ * February) is flagged as a completed challenge. Seasons picked automatically
+ * from YouTube (`/api/winter-arc?season=all`) count their pick ticks; the
+ * hand-picked editions fill in when the Worker has no picks for a season.
  */
 export function WinterRecordCard({ state }: { state: Pick<AppState, "arcChallenges"> }) {
   const [picks, setPicks] = useState<WinterArcPicks[]>([]);
@@ -40,8 +41,8 @@ export function WinterRecordCard({ state }: { state: Pick<AppState, "arcChalleng
               <strong>Winter Arc {row.season}</strong>
               <small>
                 {row.completed
-                  ? `Challenge completed · ${row.tried} of ${row.total} tried`
-                  : `${row.tried} of ${row.total} challenges tried`}
+                  ? `Challenge completed · ${row.tried} of ${row.total} completed`
+                  : `${row.tried} of ${row.total} challenges completed`}
               </small>
             </div>
             {row.completed && <em className="winter-record__tag">Completed</em>}

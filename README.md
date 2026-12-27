@@ -86,8 +86,11 @@ Winter Arc is a season-long challenge list on the Today page. The season runs fr
 **1 November to the last day of February** (28 days, or 29 in a leap year — 120 or 121 days).
 The challenge list is **refreshed automatically from YouTube every year and every month** by the
 Worker's daily job (`worker/winterArc.ts`): five challenges on five new topics land each month, so
-the list grows **5 in November → 10 in December → 15 in January → 20 in February**, and every video
-is **at most 15 days old** when it is picked. The topics are fixed in `ARC_TOPIC_PLANS` (twenty
+the list grows **5 in November → 10 in December → 15 in January → 20 in February**. Each month's
+five are picked in the **last 15 days of the month before** (November's from 17 October,
+December's from 16 November, January's from 17 December, February's from 17 January) from videos
+uploaded inside that window, so every video is **at most 15 days old** when it is picked, and a
+month's picks stay **locked** in the app until 1st of that month. The topics are fixed in `ARC_TOPIC_PLANS` (twenty
 different ones — no topic is ever reused) and each video becomes a one-line task you can do
 yourself. Every challenge names the creator, links to the video on YouTube (a new tab; nothing is
 embedded) and gives a Search link in case a video is ever taken down. Until the Worker has picks
@@ -96,25 +99,29 @@ edition in `src/data/winterArc.ts` instead.
 
 - The tabs along the top of the card switch months, and the month in progress opens by default.
   Each month lists everything picked so far (the November picks stay in December's list, and so on).
-  Automatic picks carry a topic badge above the title.
+  Automatic picks carry a topic badge above the title. Upcoming months are locked: their tab shows
+  a lock and "opens 1 January" until that month starts, and their challenges are not sent by the
+  API before then.
 - **Ticking opens only at the end of the arc: 18 February to the last day of the season** (28 Feb,
   or 29 in a leap year). Before that the ticks are shown but cannot be pressed, and the card says
   "Ticking opens on 18 February". In that window, ticking a challenge and unticking it both ask for
   confirmation first ("Mark … as a completed challenge?" / "Untick …?"); Cancel leaves progress
-  unchanged. Ticks are saved per season (key `season:challenge` for the hand-picked list, or
-  `season:pick-<videoId>` for an automatic pick, for example `2026–27:pick-dQw4w9WgXcQ`), so a new
-  season starts unticked and past seasons keep their ticks.
+  unchanged. Ticks are saved per season as a record of what was completed, never with a video:
+  `season:challenge` for the hand-picked list, or `season:pick-<month>-<1-5>` for an automatic
+  pick's slot in its month (for example `2026–27:pick-january-3`). A new season starts unticked and
+  past seasons keep their ticks.
 - In the same window the card's footer offers **Mark as complete**. Confirming saves the season as
   a completed challenge (key `season:arc-complete`, kept beside that season's ticks) and shows an
   Undo button until the season closes; Cancel or Escape leaves everything unchanged. Each season
   needs its own mark, so every year is recorded separately and a new season starts unmarked.
 - Profile has a **Winter Arc record** card listing every season, newest first. A season marked
   complete shows a tick, "Challenge completed · x of y tried" and a Completed tag; the others show
-  how many of their challenges were tried. Automatic seasons count their pick ticks.
+  how many of their challenges were completed. Automatic seasons count their pick ticks, so the
+  record stays a count of completed challenges even though no video is ever saved in user data.
 - Off season the card counts down to 1 November and shows the latest list. In a new season before
   the first picks land it says the list is on the way and still shows the last one.
 - Ticks are saved and backed up like everything else. Unknown ticks (anything that is not a
-  real challenge in the data, a well-formed pick tick `season:pick-<11-character id>`, or a complete
+  real challenge in the data, a well-formed pick tick `season:pick-<month>-<1-5>`, or a complete
   marker) are dropped on load, and older saves keep their real Winter Arc ticks.
 
 ### Refreshing the list (every year and every month)
@@ -123,9 +130,11 @@ edition in `src/data/winterArc.ts` instead.
 document per season (`arc-picks:v2:<season>`, expiring after 400 days) and a daily cron
 (`0 6 * * *` UTC) runs `ensureArcPicks` in `worker/winterArc.ts`:
 
-- Off season (March–October) the job does nothing. In season it checks every month from November up
-  to the month in progress and tops it up to five picks, so a deployment mid-season fills the
-  earlier months on its first run.
+- The job is idle from 1 March to 16 October. From 17 October (November's preview) through
+  February it tops up any month whose 15-day preview has opened — or that already started — to five
+  picks, so a deployment mid-season fills the earlier months on its first run. A month's picks are
+  stored as soon as its preview opens, but `visibleArcMonths` keeps them out of the API until the
+  1st of that month: upcoming months stay locked.
 - Each pick is one video for one topic from `ARC_TOPIC_PLANS` (five per month, twenty in all), and
   the title must match the topic or say "Winter Arc". One video per topic and per channel, never a
   video already stored, at least 90 seconds long (no Shorts or clips), and published **at most 15
@@ -134,8 +143,8 @@ document per season (`arc-picks:v2:<season>`, expiring after 400 days) and a dai
   the job uses the official search + videos endpoints; without it, or if the API quota runs out, it
   reads YouTube's public results page instead.
 - `GET /api/winter-arc?season=2026–27` serves the season's picks as JSON
-  (`{ season, configured, month, updatedAt, months }`); `?season=all` returns every stored season
-  for the Profile record. The Today card and the Profile record fetch these routes; when the route
+  (`{ season, configured, month, updatedAt, months }`) with only months that have already started;
+  `?season=all` returns every stored season for the Profile record, filtered the same way. The Today card and the Profile record fetch these routes; when the route
   is unavailable they fall back to the hand-picked list.
 
 One-time setup in Cloudflare:

@@ -7,6 +7,13 @@
  *   November: 5 challenges       December: +5 (10 in all)
  *   January:  +5 (15 in all)     February: +5 (20 in all)
  *
+ * When each month is picked: in the 15-day preview at the end of the month
+ * before it (November's in 17–31 October, December's in 16–30 November,
+ * January's in 17–31 December, February's in 17–31 January), from videos
+ * uploaded inside that window. A month's picks stay locked (not sent to the
+ * app) until the 1st of that month. If a month started without its picks
+ * (first deploy mid-season), the next run fills it straight away.
+ *
  * Rules for every pick:
  * - 5 challenges per month, each on a different topic, and no topic is reused
  *   in another month (20 topics in all — see ARC_TOPIC_PLANS).
@@ -24,7 +31,7 @@
  * public results page. Everything except the two fetchers and the KV calls is
  * pure, so the check suite runs on fixed data.
  */
-import { WINTER_ARC_MONTHS, winterArcStatus, type WinterArcMonthId } from "../src/data/winterArc";
+import { WINTER_ARC_MONTHS, winterArcKey, winterArcStatus, type WinterArcMonthId } from "../src/data/winterArc";
 
 export interface ArcTopic {
   id: string;
@@ -104,7 +111,7 @@ export interface ArcPick {
   score: number;
 }
 
-/** What is stored per season: the 5 picks added in each month so far. */
+/** What is stored per season: 5 picks for each month picked so far (locked until that month starts). */
 export interface ArcPicksDoc {
   season: string;
   months: Partial<Record<WinterArcMonthId, ArcPick[]>>;
@@ -504,11 +511,80 @@ export function cleanPicksDoc(raw: unknown, season: string): ArcPicksDoc | null 
   return { season, months, updatedAt };
 }
 
+/** Whole days in the calendar month `monthIndex` (0 = January) of `year`. */
+function daysInMonth(year: number, monthIndex: number): number {
+  return new Date(year, monthIndex + 1, 0).getDate();
+}
+
+/**
+ * First moment a month's challenges may be picked: the start of the last 15
+ * days of the month before it. November − 17 Oct, December − 16 Nov,
+ * January − 17 Dec, February − 17 Jan. Picking that month then uses videos
+ * uploaded at most 15 days earlier, i.e. uploaded inside this preview window.
+ */
+export function arcPreviewStart(seasonStartYear: number, month: WinterArcMonthId): Date {
+  const index = WINTER_ARC_MONTHS.findIndex((m) => m.id === month);
+  // Calendar month the arc month starts in (0 = January).
+  const startMonth = (10 + index) % 12;
+  const startYear = seasonStartYear + (10 + index >= 12 ? 1 : 0);
+  const prevMonth = (startMonth + 11) % 12;
+  const prevYear = startMonth === 0 ? startYear - 1 : startYear;
+  const previewDay = daysInMonth(prevYear, prevMonth) - (ARC_PICK_LIMITS.maxAgeDays - 1);
+  return new Date(prevYear, prevMonth, previewDay, 0, 0, 0, 0);
+}
+
+/**
+ * Which month buckets the daily job may top up at `now`: a month enters its
+ * 15-day preview at `arcPreviewStart`, and stays fillable after it starts
+ * (backfill). October 17–31 belongs to the season opening that November;
+ * March–mid-October has nothing to pick.
+ */
+export function arcPickPlan(now: Date): { season: string; allowed: WinterArcMonthId[] } | null {
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  // Before 17 October there is no preview window open yet for this year's season.
+  const startYear = month >= 9 ? year : month <= 1 ? year - 1 : null;
+  if (startYear === null) return null;
+  const allowed = WINTER_ARC_MONTHS.map((m) => m.id as WinterArcMonthId).filter((id) => now.getTime() >= arcPreviewStart(startYear, id).getTime());
+  if (allowed.length === 0) return null;
+  return { season: winterArcKey(startYear), allowed };
+}
+
+/** Counts as a finished season from 1 March after its February. */
+function seasonEnd(season: string): Date | null {
+  if (!SEASON_KEY.test(season)) return null;
+  const startYear = Number(season.slice(0, 4));
+  if (String(winterArcKey(startYear)) !== season) return null;
+  return new Date(startYear + 1, 2, 1, 0, 0, 0, 0);
+}
+
+/**
+ * The month buckets the app may see at `now` — the "lock upcoming month
+ * challenges" rule: a month is revealed on its own 1st (1 Nov, 1 Dec, 1 Jan,
+ * 1 Feb), never during the preview month before it. A finished season shows
+ * all four months; a future season shows none.
+ */
+export function visibleArcMonths(doc: ArcPicksDoc, now: Date): Partial<Record<WinterArcMonthId, ArcPick[]>> {
+  const end = seasonEnd(doc.season);
+  if (!end) return {};
+  if (now.getTime() >= end.getTime()) return { ...doc.months };
+  const startYear = Number(doc.season.slice(0, 4));
+  const out: Partial<Record<WinterArcMonthId, ArcPick[]>> = {};
+  for (let idx = 0; idx < WINTER_ARC_MONTHS.length; idx += 1) {
+    const id = WINTER_ARC_MONTHS[idx].id as WinterArcMonthId;
+    const start = idx < 2 ? new Date(startYear, 10 + idx, 1) : new Date(startYear + 1, idx - 2, 1);
+    if (now.getTime() >= start.getTime() && doc.months[id]?.length) out[id] = doc.months[id];
+  }
+  return out;
+}
+
 export interface ArcRefreshResult {
   ok: boolean;
   season: string;
-  /** Month in progress (null off season). */
+  /** Month in progress (null off season or before 1 November). */
   month: WinterArcMonthId | null;
+  /** Month whose picks are being previewed for the next month (null when not in a preview window). */
+  preview: WinterArcMonthId | null;
   /** Picks added by this run. */
   added: number;
   /** Picks stored for the season after this run. */
@@ -517,18 +593,31 @@ export interface ArcRefreshResult {
 }
 
 /**
- * The monthly job. Off season: does nothing. In season: makes sure every
- * month from November up to the month in progress has its 5 picks (so a
- * deployment mid-season fills the earlier months in one go), calling YouTube
- * only for topics that are still missing. Stores the document in KV.
+ * The daily job. March–mid-October: does nothing. From 17 October (November's
+ * preview) through February: makes sure every month whose preview window has
+ * opened — and every later month that already started — has its 5 picks,
+ * calling YouTube only for topics that are still missing (never repeating a
+ * topic or channel, never a video older than 15 days). The picks for the next
+ * month are stored during its preview window but stay locked until that month
+ * starts (see `visibleArcMonths`). Stores the document in KV.
  */
 export async function ensureArcPicks(env: ArcEnv, now: Date = new Date(), fetchImpl: typeof fetch = fetch): Promise<ArcRefreshResult> {
   const status = winterArcStatus(now);
-  const season = status.season.key;
-  if (!status.inSeason) return { ok: true, season, month: null, added: 0, stored: 0, reason: "off-season" };
-  const monthNow = WINTER_ARC_MONTHS[status.monthIndex].id as WinterArcMonthId;
+  const plan = arcPickPlan(now);
+  const monthNow = status.inSeason ? (WINTER_ARC_MONTHS[status.monthIndex].id as WinterArcMonthId) : null;
+  const preview =
+    plan && monthNow
+      ? (WINTER_ARC_MONTHS[status.monthIndex + 1]?.id as WinterArcMonthId | undefined) &&
+        plan.allowed.includes(WINTER_ARC_MONTHS[status.monthIndex + 1].id as WinterArcMonthId)
+        ? (WINTER_ARC_MONTHS[status.monthIndex + 1].id as WinterArcMonthId)
+        : null
+      : plan && !status.inSeason && plan.allowed.includes("november")
+        ? "november"
+        : null;
+  if (!plan) return { ok: true, season: status.season.key, month: monthNow, preview: null, added: 0, stored: 0, reason: "off-season" };
+  const season = plan.season;
   const kv = env.WINTER_ARC;
-  if (!kv) return { ok: false, season, month: monthNow, added: 0, stored: 0, reason: "no-store" };
+  if (!kv) return { ok: false, season, month: monthNow, preview, added: 0, stored: 0, reason: "no-store" };
 
   let doc: ArcPicksDoc = { season, months: {}, updatedAt: now.toISOString() };
   try {
@@ -541,9 +630,8 @@ export async function ensureArcPicks(env: ArcEnv, now: Date = new Date(), fetchI
   const apiKey = env.YOUTUBE_API_KEY?.trim() || undefined;
   let added = 0;
   let missed = false;
-  for (let idx = 0; idx <= status.monthIndex; idx++) {
-    const month = WINTER_ARC_MONTHS[idx].id as WinterArcMonthId;
-    const plan = ARC_TOPIC_PLANS[month];
+  for (const month of plan.allowed) {
+    const topics = ARC_TOPIC_PLANS[month];
     const existing = doc.months[month] ?? [];
     if (existing.length >= ARC_PICK_LIMITS.perMonth) continue;
     const next = [...existing];
@@ -552,7 +640,7 @@ export async function ensureArcPicks(env: ArcEnv, now: Date = new Date(), fetchI
     for (const list of Object.values(doc.months)) for (const p of list ?? []) exclude.add(p.videoId);
     const usedChannels = new Set<string>();
     for (const list of Object.values(doc.months)) for (const p of list ?? []) usedChannels.add(p.channel.toLowerCase());
-    for (const topic of plan) {
+    for (const topic of topics) {
       if (next.length >= ARC_PICK_LIMITS.perMonth) break;
       if (haveTopics.has(topic.id)) continue;
       const outcome = await fetchTopicPick({ topic, now, exclude, usedChannels, apiKey, fetchImpl });
@@ -574,10 +662,10 @@ export async function ensureArcPicks(env: ArcEnv, now: Date = new Date(), fetchI
     try {
       await kv.put(arcPicksKey(season), JSON.stringify(doc), { expirationTtl: ARC_PICKS_TTL });
     } catch {
-      return { ok: false, season, month: monthNow, added: 0, stored: stored - added, reason: "no-store" };
+      return { ok: false, season, month: monthNow, preview, added: 0, stored: stored - added, reason: "no-store" };
     }
   }
-  return { ok: true, season, month: monthNow, added, stored, ...(added === 0 && missed ? { reason: "nothing-new" as const } : {}) };
+  return { ok: true, season, month: monthNow, preview, added, stored, ...(added === 0 && missed ? { reason: "nothing-new" as const } : {}) };
 }
 
 /** Reads a season's stored picks for `GET /api/winter-arc`. */

@@ -7,7 +7,25 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
-import { cleanData, cleanEmail, handle, backupPath, type Env, type WorkerDeps } from "../worker/index";
+import { cleanData, cleanEmail, handle, handleArc, backupPath, type Env, type WorkerDeps } from "../worker/index";
+import {
+  ARC_PICKS_PREFIX,
+  ARC_PICKS_TTL,
+  ARC_PICK_LIMITS,
+  ARC_TOPIC_PLANS,
+  arcPickPlan,
+  arcPicksKey,
+  arcPreviewStart,
+  cleanPicksDoc,
+  ensureArcPicks,
+  parseIsoDuration,
+  parseSearchPage,
+  scoreArcVideo,
+  visibleArcMonths,
+  type ArcKv,
+  type ArcPicksDoc,
+  type ArcVideo,
+} from "../worker/winterArc";
 import {
   backupData,
   backupTimeText,
@@ -440,6 +458,112 @@ const flat = (s: string) => s.replace(/\s+/g, " ");
   const gitignore = read(".gitignore");
   check(".env.production tracks only the public Clerk publishable key for the same instance as CLERK_ISSUER (never a secret key or token), and .gitignore un-ignores just that file", /^pk_(test|live)_[A-Za-z0-9+/=_-]{16,}$/.test(envProdKey) && envProdHost === new URL(cfg.vars.CLERK_ISSUER).host && JSON.stringify(envProdVars) === JSON.stringify(["VITE_CLERK_PUBLISHABLE_KEY"]) && !/sk_(test|live)_|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}/.test(envProd) && gitignore.includes(".env.*") && gitignore.includes("!.env.production") && gitignore.indexOf("!.env.production") > gitignore.indexOf(".env.*"));
   check("no secret token shapes in the backup API, config or backup code", !/ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk_(test|live)_[A-Za-z0-9]/.test(read("worker/index.ts") + wrangler + read("src/lib/backup.ts") + bridge));
+}
+
+// Winter Arc automatic YouTube refresh: 15-day preview windows, 5 new topics a month, locked upcoming months, /api/winter-arc
+{
+  const at = (y: number, m: number, d: number, h = 12) => new Date(y, m - 1, d, h);
+  // Schedule: each month is picked in the last 15 days of the month before it.
+  check("Winter Arc preview windows: November picks from 17 Oct, December from 16 Nov, January from 17 Dec, February from 17 Jan (and ends of February/March closed)", arcPreviewStart(2026, "november").getMonth() === 9 && arcPreviewStart(2026, "november").getDate() === 17 && arcPreviewStart(2026, "december").getMonth() === 10 && arcPreviewStart(2026, "december").getDate() === 16 && arcPreviewStart(2026, "january").getMonth() === 11 && arcPreviewStart(2026, "january").getDate() === 17 && arcPreviewStart(2026, "january").getFullYear() === 2026 && arcPreviewStart(2026, "february").getMonth() === 0 && arcPreviewStart(2026, "february").getDate() === 17 && arcPreviewStart(2026, "february").getFullYear() === 2027);
+  const plan = (d: Date) => arcPickPlan(d);
+  check("Winter Arc picking plan: opens on 17 October for November, adds the next month only inside the 15-day preview, and is closed 1 March–16 October", plan(at(2026, 10, 16)) === null && plan(at(2026, 10, 17))?.season === "2026–27" && plan(at(2026, 10, 17))?.allowed.join() === "november" && plan(at(2026, 11, 15))?.allowed.join() === "november" && plan(at(2026, 11, 16))?.allowed.join() === "november,december" && plan(at(2026, 12, 16))?.allowed.join() === "november,december" && plan(at(2026, 12, 17))?.allowed.join() === "november,december,january" && plan(at(2027, 1, 17))?.allowed.join() === "november,december,january,february" && plan(at(2027, 2, 28))?.allowed.length === 4 && plan(at(2027, 3, 1)) === null && plan(at(2028, 10, 16)) === null && plan(at(2028, 10, 17))?.season === "2028–29");
+
+  // Fake KV + fake YouTube that answers each topic query with a fresh video.
+  const makeKv = (initial: Record<string, string> = {}) => {
+    const store = new Map<string, string>(Object.entries(initial));
+    const puts: { key: string; ttl?: number }[] = [];
+    const kv: ArcKv = {
+      async get(key) { return store.get(key) ?? null; },
+      async put(key, value, options) { store.set(key, value); puts.push({ key, ttl: options?.expirationTtl }); },
+      async list(options) { return { keys: [...store.keys()].filter((k) => k.startsWith(options?.prefix ?? "")).map((name) => ({ name })), list_complete: true }; },
+    };
+    return { kv, store, puts };
+  };
+  let nextVideo = 0;
+  const ytFetch = (now: Date) => {
+    const calls: string[] = [];
+    const fn = (async (input: string) => {
+      const url = new URL(input);
+      calls.push(url.pathname + (url.searchParams.get("q") ? `?q=${url.searchParams.get("q")}` : ""));
+      if (url.hostname === "www.googleapis.com" && url.pathname === "/youtube/v3/search") {
+        const q = url.searchParams.get("q") ?? "";
+        const id = `yt${String(nextVideo++).padStart(9, "0")}`;
+        return Response.json({ items: [{ id: { videoId: id }, snippet: { title: `Winter Arc ${q} challenge day 1`, channelTitle: `Creator ${id}`, publishedAt: new Date(now.getTime() - 2 * 86_400_000).toISOString() } }] });
+      }
+      if (url.hostname === "www.googleapis.com" && url.pathname === "/youtube/v3/videos") {
+        const ids = (url.searchParams.get("id") ?? "").split(",").filter(Boolean);
+        return Response.json({ items: ids.map((id) => ({ id, contentDetails: { duration: "PT10M5S" }, statistics: { viewCount: "120000" } })) });
+      }
+      return new Response("nope", { status: 404 });
+    }) as unknown as typeof fetch;
+    return { fn, calls };
+  };
+
+  // Pure selection rules
+  const topic0 = ARC_TOPIC_PLANS.november[0];
+  const fresh = (over: Partial<ArcVideo> = {}): ArcVideo => ({ videoId: "abcdefghijk", title: "Winter Arc rules that changed my life", channel: "Fresh Creator", views: 50_000, publishedAt: new Date(at(2026, 10, 20).getTime() - 3 * 86_400_000).toISOString(), durationSec: 600, ...over });
+  check("Winter Arc pick rules: rejects videos older than 15 days, Shorts, clips under 90 seconds, off-topic titles and reused channels; accepts a fresh on-topic video", scoreArcVideo(fresh(), topic0, at(2026, 10, 20)) !== null && scoreArcVideo(fresh({ publishedAt: new Date(at(2026, 10, 20).getTime() - 16 * 86_400_000).toISOString() }), topic0, at(2026, 10, 20)) === null && scoreArcVideo(fresh({ publishedAt: new Date(at(2026, 10, 20).getTime() - 15 * 86_400_000).toISOString() }), topic0, at(2026, 10, 20)) !== null && scoreArcVideo(fresh({ durationSec: 45 }), topic0, at(2026, 10, 20)) === null && scoreArcVideo(fresh({ title: "Winter Arc rules #shorts" }), topic0, at(2026, 10, 20)) === null && scoreArcVideo(fresh({ title: "My cooking recipe for pasta" }), topic0, at(2026, 10, 20)) === null && scoreArcVideo(fresh(), topic0, at(2026, 10, 20), [], ["fresh creator"]) === null && scoreArcVideo(fresh(), topic0, at(2026, 10, 20), ["abcdefghijk"]) === null && parseIsoDuration("PT1H2M3S") === 3723 && parseIsoDuration("PT10M5S") === 605);
+  const pageHtml = `<script>var ytInitialData = {"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[{"videoRenderer":{"videoId":"zzzzzzzzzz1","title":{"runs":[{"text":"Winter Arc rules"}]},"ownerText":{"runs":[{"text":"Page Channel"}]},"publishedTimeText":{"simpleText":"2 days ago"},"viewCountText":{"simpleText":"1,200 views"},"lengthText":{"simpleText":"12:30"}}}]}}]}}}}};</script>`;
+  const parsed = parseSearchPage(pageHtml, at(2026, 10, 20));
+  check("Winter Arc public-page fallback parses video id, title, channel, age, views and length", parsed.length === 1 && parsed[0].videoId === "zzzzzzzzzz10" === false && parsed[0].videoId === "zzzzzzzzzz1" && parsed[0].channel === "Page Channel" && parsed[0].views === 1200 && parsed[0].durationSec === 750 && !!parsed[0].publishedAt && Math.round((at(2026, 10, 20).getTime() - Date.parse(parsed[0].publishedAt!)) / 86_400_000) === 2);
+
+  // Daily job: October preview picks November (5); December preview picks January, which stays locked until 1 January.
+  const kv1 = makeKv();
+  const yt10 = ytFetch(at(2026, 10, 20));
+  const rOct = await ensureArcPicks({ WINTER_ARC: kv1.kv, YOUTUBE_API_KEY: "test-key" }, at(2026, 10, 20), yt10.fn);
+  const storedOct = JSON.parse(kv1.store.get(arcPicksKey("2026–27")) ?? "null") as ArcPicksDoc | null;
+  check("Winter Arc job in October: picks 5 November challenges (one per topic, none repeated) and stores them in KV under arc-picks:v2:2026–27 with a 400-day TTL", rOct.ok && rOct.season === "2026–27" && rOct.preview === "november" && rOct.added === 5 && rOct.stored === 5 && storedOct !== null && storedOct.months.november?.length === 5 && Object.keys(storedOct.months).join() === "november" && new Set(storedOct.months.november!.map((p) => p.topic)).size === 5 && new Set(storedOct.months.november!.map((p) => p.videoId)).size === 5 && new Set(storedOct.months.november!.map((p) => p.channel)).size === 5 && storedOct.months.november!.every((p) => p.topic in Object.fromEntries(ARC_TOPIC_PLANS.november.map((t) => [t.id, 1])) && p.pickedAt === at(2026, 10, 20).toISOString()) && kv1.puts.length === 1 && kv1.puts[0].key === `${ARC_PICKS_PREFIX}2026–27` && kv1.puts[0].ttl === ARC_PICKS_TTL && yt10.calls.length === 10);
+  const ytAgain = ytFetch(at(2026, 10, 21));
+  const rAgain = await ensureArcPicks({ WINTER_ARC: kv1.kv, YOUTUBE_API_KEY: "test-key" }, at(2026, 10, 21), ytAgain.fn);
+  check("Winter Arc job does not call YouTube again once a month has its 5 picks", rAgain.ok && rAgain.added === 0 && rAgain.stored === 5 && ytAgain.calls.length === 0 && kv1.puts.length === 1);
+
+  // December 20: January is picked in its preview window and is NOT visible in the API yet.
+  const ytDec = ytFetch(at(2026, 12, 20));
+  const rDec = await ensureArcPicks({ WINTER_ARC: kv1.kv, YOUTUBE_API_KEY: "test-key" }, at(2026, 12, 20), ytDec.fn);
+  const storedDec = JSON.parse(kv1.store.get(arcPicksKey("2026–27")) ?? "null") as ArcPicksDoc;
+  check("Winter Arc job on 20 December: fills December (from its November preview) and picks 5 January challenges in December, one per January topic", rDec.ok && rDec.month === "december" && rDec.preview === "january" && rDec.added === 10 && rDec.stored === 15 && storedDec.months.december?.length === 5 && storedDec.months.january?.length === 5 && storedDec.months.february === undefined && storedDec.months.january!.every((p) => p.pickedAt === at(2026, 12, 20).toISOString()) && new Set([...storedDec.months.november!, ...storedDec.months.december!, ...storedDec.months.january!].map((p) => p.topic)).size === 15 && new Set([...storedDec.months.november!, ...storedDec.months.december!, ...storedDec.months.january!].map((p) => p.videoId)).size === 15);
+  const visDec = visibleArcMonths(storedDec, at(2026, 12, 20));
+  const visJan1 = visibleArcMonths(storedDec, at(2027, 1, 1));
+  check("Upcoming months stay locked: on 20 December the API shows only November and December, and January unlocks on 1 January", Object.keys(visDec).join() === "november,december" && Object.keys(visJan1).join() === "november,december,january" && visDec.november?.length === 5 && visDec.december?.length === 5 && visJan1.january?.length === 5 && Object.keys(visibleArcMonths(storedDec, at(2026, 10, 25))).length === 0 && Object.keys(visibleArcMonths(storedDec, at(2027, 3, 20))).length === 3);
+
+  // Off season: no calls, nothing added.
+  const ytMar = ytFetch(at(2027, 3, 5));
+  const rMar = await ensureArcPicks({ WINTER_ARC: kv1.kv, YOUTUBE_API_KEY: "test-key" }, at(2027, 3, 5), ytMar.fn);
+  check("Winter Arc job is idle from 1 March to 16 October", rMar.ok && rMar.added === 0 && rMar.reason === "off-season" && ytMar.calls.length === 0);
+  const rNoKv = await ensureArcPicks({}, at(2026, 11, 20), ytFetch(at(2026, 11, 20)).fn);
+  check("Winter Arc job without the WINTER_ARC KV binding reports no-store and does not call YouTube", !rNoKv.ok && rNoKv.reason === "no-store" && rNoKv.added === 0);
+  const badKv: ArcKv = { async get() { return "not json"; }, async put() { throw new Error("kv down"); } };
+  const ytNov = ytFetch(at(2026, 11, 20));
+  const rBadKv = await ensureArcPicks({ WINTER_ARC: badKv, YOUTUBE_API_KEY: "test-key" }, at(2026, 11, 20), ytNov.fn);
+  check("Winter Arc job survives a broken KV entry (starts fresh) and reports a failed write without crashing", !rBadKv.ok && rBadKv.reason === "no-store" && (await ensureArcPicks({ WINTER_ARC: makeKv().kv }, at(2026, 11, 20), (async () => new Response("x", { status: 500 })) as unknown as typeof fetch)).ok === true);
+
+  // Sanitising stored picks (server side).
+  const dirtyDoc = { season: "2026–27", months: { november: [{ ...storedDec.months.november![0], topicLabel: "hacked", task: "hacked task" }, { ...storedDec.months.november![1], videoId: "short" }, { ...storedDec.months.november![2], channel: storedDec.months.november![0].channel }, ...storedDec.months.november!.slice(3), ...storedDec.months.november!], march: storedDec.months.november }, updatedAt: storedDec.updatedAt };
+  const cleaned = cleanPicksDoc(dirtyDoc, "2026–27");
+  check("Stored picks are re-cleaned on read: caps 5 a month, drops bad ids, duplicate channels and unknown months, and restores topic label and task from the plan", cleaned !== null && cleaned.months.november?.length === 5 && Object.keys(cleaned.months).join() === "november" && cleaned.months.november?.[0].topicLabel === ARC_TOPIC_PLANS.november[0].label && cleaned.months.november?.[0].task === ARC_TOPIC_PLANS.november[0].task && cleanPicksDoc({ ...dirtyDoc, season: "2025–26" }, "2026–27") === null);
+
+  // HTTP route
+  const arcEnv = { ...envFor(), WINTER_ARC: kv1.kv };
+  const routeDeps: WorkerDeps = { fetch: ytFetch(at(2027, 1, 10)).fn, now: () => at(2027, 1, 10).getTime() };
+  const resJan = await handleArc(new Request("https://form.example/api/winter-arc?season=2026%E2%80%9327"), arcEnv, routeDeps);
+  const bodyJan = (await resJan.json()) as { season: string; configured: boolean; month: string | null; months: Record<string, unknown[]>; updatedAt: string | null };
+  const resNoKv = await handleArc(new Request("https://form.example/api/winter-arc?season=2026%E2%80%9327"), envFor(), routeDeps);
+  const bodyNoKv = (await resNoKv.json()) as { configured: boolean; months: Record<string, unknown[]> };
+  const resBad = await handleArc(new Request("https://form.example/api/winter-arc?season=2026-27"), arcEnv, routeDeps);
+  const resPost = await handleArc(new Request("https://form.example/api/winter-arc", { method: "POST" }), arcEnv, routeDeps);
+  const resAll = await handleArc(new Request("https://form.example/api/winter-arc?season=all"), arcEnv, routeDeps);
+  const bodyAll = (await resAll.json()) as { configured: boolean; seasons: Record<string, { months: Record<string, unknown[]> }> };
+  const resDefault = await handle(new Request("https://form.example/api/winter-arc"), arcEnv, routeDeps);
+  const bodyDefault = (await resDefault.json()) as { season: string; month: string | null; months: Record<string, unknown[]> };
+  const vFeb = visibleArcMonths(storedDec, at(2027, 2, 10));
+  const resFeb = await handleArc(new Request("https://form.example/api/winter-arc?season=2026%E2%80%9327"), arcEnv, { ...routeDeps, now: () => at(2027, 2, 10).getTime() });
+  const bodyFeb = (await resFeb.json()) as { months: Record<string, unknown[]> };
+  check("GET /api/winter-arc serves the live season's picks as public JSON, hides upcoming months, defaults to the current season, and handles missing KV, bad season and other methods", resJan.status === 200 && bodyJan.season === "2026–27" && bodyJan.configured === true && bodyJan.month === "january" && Object.keys(bodyJan.months).join() === "november,december,january" && bodyJan.months.january?.length === 5 && bodyJan.updatedAt !== null && resJan.headers.get("cache-control") === "public, max-age=300" && resNoKv.status === 200 && bodyNoKv.configured === false && Object.keys(bodyNoKv.months).length === 0 && resBad.status === 400 && resPost.status === 405 && resPost.headers.get("allow") === "GET, HEAD" && resAll.status === 200 && bodyAll.configured === true && bodyAll.seasons["2026–27"]?.months.january?.length === 5 && Object.keys(bodyAll.seasons["2026–27"]!.months).join() === "november,december,january" && resDefault.status === 200 && bodyDefault.season === "2026–27" && bodyDefault.month === "january" && bodyDefault.months.november?.length === 5 && Object.keys(bodyFeb.months).join() === "november,december,january" && Object.keys(vFeb).join() === "november,december,january");
+  const tickSrc = read("worker/index.ts");
+  check("Backup keeps Winter Arc slot ticks (2026–27:pick-january-3) and complete markers, and rejects old video-id pick ticks", (() => { const clean = cleanData({ ...sampleState(), arcChallenges: { "2026–27:pick-january-3": true, "2026–27:pick-february-5": true, "2026–27:arc-complete": true, "2026–27:pick-pk0s0ABCDEF": true, "2026–27:pick-january-6": true, "2026–27:pick-march-1": true } }); const ticks = clean && (clean.arcChallenges as Record<string, true>); return !!ticks && JSON.stringify(ticks) === JSON.stringify({ "2026–27:pick-january-3": true, "2026–27:pick-february-5": true, "2026–27:arc-complete": true }); })() && /"binding": "WINTER_ARC"/.test(read("wrangler.jsonc")) && /"crons": \["0 6 \* \* \*"\]/.test(read("wrangler.jsonc")) && /scheduled\(controller/.test(tickSrc) && tickSrc.includes("ensureArcPicks(env, new Date(controller.scheduledTime))"));
+  const mod = await import("../worker/index");
+  check("Worker default export has a daily scheduled handler that runs the Winter Arc refresh via waitUntil", typeof (mod.default as { scheduled?: unknown }).scheduled === "function" && await (async () => { const done: Promise<unknown>[] = []; (mod.default as { scheduled: (c: { scheduledTime: number }, e: Env, x: { waitUntil(p: Promise<unknown>): void }) => void }).scheduled({ scheduledTime: at(2027, 3, 5).getTime() }, envFor(), { waitUntil: (p) => { done.push(p); } }); return done.length === 1 && (await done[0] as { reason?: string }).reason === "off-season"; })());
+  check("Topic plans: 20 unique topics, five per month, each with its own query, keywords and one-line task", (() => { const all = Object.values(ARC_TOPIC_PLANS).flat(); const ids = all.map((t) => t.id); return Object.keys(ARC_TOPIC_PLANS).join() === "november,december,january,february" && Object.values(ARC_TOPIC_PLANS).every((list) => list.length === ARC_PICK_LIMITS.perMonth && list.every((t) => t.query.length > 3 && t.keywords.length > 0 && t.task.length > 10 && t.label.length > 1)) && new Set(ids).size === 20 && ARC_PICK_LIMITS.maxAgeDays === 15 && ARC_PICK_LIMITS.minSeconds === 90; })());
 }
 
 console.log(`\n${passed}/${passed + failures.length} backup checks passed`);

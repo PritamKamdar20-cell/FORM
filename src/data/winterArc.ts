@@ -35,6 +35,8 @@ export interface WinterArcChallenge {
   task: string;
   /** Automatic YouTube picks only: the topic badge shown above the title (e.g. "No sugar"). */
   topicLabel?: string;
+  /** Automatic YouTube picks only: the pick's 1–5 slot inside its own month (its saved tick key, so no video id is stored). */
+  slot?: number;
 }
 
 export interface WinterArcEdition {
@@ -407,22 +409,23 @@ export function winterArcCompleteOpen(now: Date = new Date()): boolean {
 
 /**
  * Tick key for a challenge picked automatically from YouTube:
- * "<season>:pick-<videoId>" (e.g. "2026–27:pick-dQw4w9WgXcQ"). The video id
- * makes the key unique without a hand-written slug.
+ * "<season>:pick-<month>-<1-5>" (e.g. "2026–27:pick-january-3"). Saved ticks
+ * never contain a video id — only that a slot in a month was completed — so
+ * the record stays a count of completed challenges.
  */
-export function arcPickKey(season: string, videoId: string): string {
-  return `${season}:pick-${videoId}`;
+export function arcPickKey(season: string, month: WinterArcMonthId, slot: number): string {
+  return `${season}:pick-${month}-${slot}`;
 }
 
-/** True for a saved tick of an automatic YouTube pick (any season, any 11-character video id). */
+/** True for a saved tick of an automatic YouTube pick: "season:pick-<month>-<1-5>". */
 export function isArcPickTickKey(key: string): boolean {
-  return /^\d{4}–\d{2}:pick-[A-Za-z0-9_-]{11}$/.test(key);
+  return /^\d{4}–\d{2}:pick-(?:november|december|january|february)-[1-5]$/.test(key);
 }
 
 /**
  * Keeps only real ticks: keys must be a challenge in the hand-picked data
- * ("season:challenge"), a challenge picked automatically from YouTube
- * ("season:pick-<videoId>") or a season's complete marker
+ * ("season:challenge"), an automatically picked challenge
+ * ("season:pick-<month>-<1-5>") or a season's complete marker
  * ("season:arc-complete"), and the value must be `true`. Anything else is dropped.
  */
 export function sanitizeArcChallenges(raw: unknown): Record<string, true> {
