@@ -1,6 +1,6 @@
 # Pull request: Winter Arc from YouTube every month, forever season records, and viewer-challenge picks
 
-**Branch:** `main` (29 commits on top of `e7d294b`; bundle `form-main.bundle` is at `b6a5115`, sha256 `33e02aecdb34dc9e…`)
+**Branch:** `main` (32 commits on top of `e7d294b`; bundle `form-main.bundle` is at `ee4b17e`, sha256 `d9a60deb14fd5c6e…`)
 
 ## Title
 
@@ -31,12 +31,15 @@ Winter Arc: automatic monthly YouTube picks, a record kept for every season, and
 21. `2563850` Keep Winter Arc feedback for one month, then clear it from saved data, reviews and the profile
 22. `b55fe33` Refresh the push bundle and pull request notes
 23. `c1b20ba` Keep Winter Arc feedback until 31 March after the season, then clear it for the whole season
-24. `2d548a5` Keep the training log for good, redesign the live session, add Previous/Next exercise and delete saved sessions
-25. `32581eb` Refresh the push bundle and pull request notes
-26. `7fa854c` Mirror the profile's name, birth date, gender, measurements, activity and goal to the signed-in account
-27. `e01527f` Refresh the push bundle and pull request notes
-28. `b6a5115` Keep games, yoga and other activity history, grouped by month, with delete
-29. Refresh the push bundle and pull request notes (this commit, on top of `b6a5115`)
+24. `f6e7328` Refresh the push bundle and pull request notes
+25. `2d548a5` Keep the training log for good, redesign the live session, add Previous/Next exercise and delete saved sessions
+26. `32581eb` Refresh the push bundle and pull request notes
+27. `7fa854c` Mirror the profile's name, birth date, gender, measurements, activity and goal to the signed-in account
+28. `e01527f` Refresh the push bundle and pull request notes
+29. `b6a5115` Keep games, yoga and other activity history, grouped by month, with delete
+30. `85c47dc` Refresh the push bundle and pull request notes
+31. `ee4b17e` Keep finished yoga sessions in Yoga's own session history, never in the gym logbook
+32. Refresh the push bundle and pull request notes (this commit, on top of `ee4b17e`)
 
 ## What changes
 
@@ -68,6 +71,54 @@ Winter Arc: automatic monthly YouTube picks, a record kept for every season, and
 - **Not verified here:** the real `user.update` call against Clerk (no signed-in Clerk session in
   this workspace; sign-up stalls at Turnstile). The patch uses Clerk's client-writable
   `firstName`, `lastName` and `unsafeMetadata`.
+
+### Yoga sessions keep their own history, apart from the gym logbook (`ee4b17e`)
+
+- **Request:** "Yoga session history goes into gym history". The gym **Session history** panel
+  and **Logbook** listed every finished session in `state.workouts`, and that panel sits in the
+  side column that both the Gym and Yoga divisions render, so a finished flow or pose session
+  showed up as gym history. Yoga now keeps its own session history and logbook; the gym panel,
+  its **all-time sessions** count and the **Logbook** only list gym sessions.
+- **Marking:** `WorkoutSession.division?: TrainingDivision` and `ActiveSession.division?:
+  TrainingDivision` (`src/types.ts`). Starting a flow, a custom flow or a session from a pose
+  sets `division: "yoga"`; finishing saves it on the session. Gym sessions carry no mark, so
+  stored data and the 12-field backup are unchanged.
+- **New `src/lib/sessions.ts`** (pure): `isYogaSession` (marked yoga, or — for sessions saved
+  before the mark — every move is a yoga pose or cat–cow), `sortSessions` (newest first by
+  start time, then day) and `splitSessionHistory` → `{ gym, yoga }`, every session in exactly
+  one, newest first.
+- **Training:** the Gym division's **Session history** panel is now gym-only, and the Yoga
+  division gets its own **Yoga session history** panel in the same side column ("Your yoga
+  logbook, newest first — kept apart from the gym one.", newest 5 rows "N poses · M sets",
+  "Open the yoga logbook" with the count, its own empty text). The session logbook modal
+  follows the division it was opened from: **Yoga logbook** vs **Logbook**.
+- **Yoga logbook:** `LogbookBody`/`SessionLogbook` take `variant: "gym" | "yoga"`. For yoga the
+  totals are Sessions / Sets / Poses (no Volume, no kg), rows read "N poses · M sets", the note
+  says "…every pose and hold in it." and the empty state is "No yoga sessions yet". Expanding a
+  session shows its poses and holds as before; deleting asks first with the same confirm.
+- **Tests fixed while here:** `check` in `scripts/verify.ts` now calls a function argument — five
+  checks written as `check("…", () => { … })` had been stored as truthy functions and never
+  ran. Once they ran for real: the SafetyDialog check reads `FormDemo.tsx` itself, the
+  "Session history…" check expects the split, one stale `})();` literal was dropped from the
+  timed-logger check and two README/row literals were brought up to date. New checks cover yoga
+  session detection (mark + pose fallback), the gym/yoga split and sort, the yoga logbook's
+  rendered totals and texts, the Yoga panel and its division guards, and the README.
+- **Result:** `bun run verify` 362/362, `bun run verify:backup` 115/115, tsc app + worker clean,
+  lint 14 warnings / 0 errors, build passes.
+- **Browser pass** (`/tmp/fcheck/yh1.mjs`, dev preview after HMR, seeded 2 gym sessions "Push
+  day" / "Pull day" and 1 legacy yoga session "Wind-down (old)" with no mark; desktop 1280 and
+  phone 390): gym panel and Logbook listed only the 2 gym sessions (VOLUME 640 kg, "2 all-time
+  sessions"); the Yoga division showed no gym panel and listed "Wind-down (old) | 2 poses · 2
+  sets" (recognised by its poses) with "Open the yoga logbook | 1". A real "Sunrise yoga flow"
+  was started (safety dialog), a set logged and the session finished: stored with
+  `division: "yoga"`, listed in Yoga's panel and **Yoga logbook** (SESSIONS 2 / SETS 3 / POSES
+  3, no kg), and absent from the gym panel, "all-time sessions" and Logbook, which stayed at
+  the 2 gym sessions. Expanding "Wind-down (old)" showed "Downward dog 40s, Child's pose 1:00";
+  delete → confirm → Cancel kept 2, Delete session left 1 session and updated the totals; after
+  a reload the stored sessions were 2 gym + 1 yoga with both panels unchanged. No overflow and
+  no console or page errors at either width.
+- **Not verified here / not changed:** ad fill, live Worker/KV picks, real Clerk `user.update`.
+  "Sets this week" still counts every logged set (gym and yoga) as the overall training week.
 
 ### Activity history for games, yoga and other activity (`b6a5115`)
 
@@ -324,7 +375,10 @@ Winter Arc: automatic monthly YouTube picks, a record kept for every season, and
 - Activity history (31 December 2026, seeded 14 activities at 1280 / 390 / 320): panel,
   dialog, user delete with Cancel/Remove, totals and reload persistence all pass (details in
   the activity history section above).
-- Current suite: `bun run verify` 357/357, `bun run verify:backup` 115/115, tsc app + worker
+- Yoga session history split (31 December 2026, 2 gym sessions + 1 unmarked legacy yoga session
+  + a real finished flow at 1280 and 390): gym panel/Logbook stayed gym-only, yoga panel and
+  Yoga logbook listed the yoga sessions, delete and reload persisted (details above).
+- Current suite: `bun run verify` 362/362, `bun run verify:backup` 115/115, tsc app + worker
   clean, lint 14 warnings / 0 errors, build passes.
 - Not verified here: the live Worker/KV picks (no Cloudflare credentials in
   this workspace) and Adsterra fill (needs approved zones).
