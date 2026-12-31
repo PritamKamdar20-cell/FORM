@@ -1,6 +1,6 @@
 # Pull request: Winter Arc from YouTube every month, forever season records, and viewer-challenge picks
 
-**Branch:** `main` (46 commits on top of `e7d294b`; bundle `form-main.bundle` is at `968ab7f`, sha256 `7199f03a3fefa558…`)
+**Branch:** `main` (48 commits on top of `e7d294b`; bundle `form-main.bundle` is at `860d116`, sha256 `0abc3961d25672a9…`)
 
 ## Title
 
@@ -54,6 +54,8 @@ Winter Arc: automatic monthly YouTube picks, a record kept for every season, and
 44. Refresh the push bundle and pull request notes (this commit, on top of `51118f7`)
 45. `968ab7f` Comment out the placeholder KV binding so wrangler deploy succeeds before the namespace exists
 46. Refresh the push bundle and pull request notes (this commit, on top of `968ab7f`)
+47. `860d116` Unwrap Clerk's /v1/me response envelope so the account email resolves for backups
+48. Refresh the push bundle and pull request notes (this commit, on top of `860d116`)
 
 ## What changes
 
