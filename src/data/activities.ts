@@ -1,4 +1,4 @@
-import type { ActivityDivision, ActivityKind, ActivityPreset, IntensityKey } from "../types";
+import type { ActivityDivision, ActivityKind, ActivityEntry, ActivityPreset, IntensityKey } from "../types";
 
 /**
  * Real-world activities with MET values from the Compendium of Physical
@@ -120,10 +120,19 @@ export const ACTIVITY_KINDS: ActivityKind[] = ["field", "racket", "outdoor", "wa
  * logged in the gym division, so the log only covers games, yoga and the rest:
  * field and racket sports are games, the yoga and pilates classes are yoga,
  * and walks, runs, swims, rides, winter days and other classes are "other".
+ *
+ * Takes either a preset (`id`) or a logged entry (`activityId` is the preset id
+ * there, while `id` is the entry's own id), so a logged yoga class stays yoga
+ * in the week totals, today's list and the history.
  */
-export function activityDivision(preset: Pick<ActivityPreset, "id" | "kind">): ActivityDivision {
-  if (preset.kind === "field" || preset.kind === "racket") return "games";
-  if (preset.kind === "fitness") return preset.id === "yoga" || preset.id === "pilates" ? "yoga" : "other";
+export function activityDivision(
+  activity: Pick<ActivityPreset, "id" | "kind"> | Pick<ActivityEntry, "activityId" | "kind">,
+): ActivityDivision {
+  if (activity.kind === "field" || activity.kind === "racket") return "games";
+  if (activity.kind === "fitness") {
+    const presetId = "activityId" in activity ? activity.activityId : activity.id;
+    return presetId === "yoga" || presetId === "pilates" ? "yoga" : "other";
+  }
   return "other";
 }
 

@@ -198,7 +198,8 @@
   padding-top: 14px;
 }
 
-.activity-log__head {
+.activity-log__head,
+.activity-history__head {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
@@ -208,13 +209,15 @@
   color: var(--ink-3);
 }
 
-.activity-log__head strong {
+.activity-log__head strong,
+.activity-history__head strong {
   font-family: "Archivo", sans-serif;
   font-size: 14px;
   color: var(--ink);
 }
 
-.activity-log ul {
+.activity-log ul,
+.activity-history__list {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -249,7 +252,8 @@
   color: var(--ink-3);
 }
 
-.activity-log li em {
+.activity-log li em,
+.activity-history__list li em {
   font-family: "Archivo", sans-serif;
   font-style: normal;
   font-size: 14px;
@@ -309,6 +313,309 @@
 .activity-form__burn span {
   font-size: 12px;
   opacity: 0.75;
+}
+
+/* Activity history: earlier days inside the panel, every entry in the dialog */
+
+.activity-history {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  display: grid;
+  gap: 8px;
+}
+
+.activity-history__list li {
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr) auto auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 8px 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.4);
+}
+
+.activity-book-row__date {
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--muted);
+}
+
+.activity-book-row__main {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.activity-book-row__main strong {
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.activity-book-row__main small {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.activity-book-row__kcal {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  color: var(--orange-2);
+  white-space: nowrap;
+}
+
+.activity-book-row__kcal svg {
+  flex: none;
+  color: var(--orange);
+}
+
+.activity-book-row__del {
+  width: 30px;
+  height: 30px;
+  color: var(--muted-2);
+  transition: background 0.15s, color 0.15s;
+}
+
+.activity-book-row__del:hover {
+  background: rgba(192, 57, 43, 0.1);
+  color: var(--danger);
+}
+
+.activity-book-row__del:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 1px;
+}
+
+.activity-history__hint,
+.activity-history__note {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.activity-history__all {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 2px;
+  padding: 10px 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--bone);
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ink);
+  text-align: left;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.activity-history__all:hover {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--cream);
+}
+
+.activity-history__all:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 2px;
+}
+
+.activity-history__all-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.activity-history__all em {
+  font-style: normal;
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 21px;
+  padding: 0 7px;
+  border-radius: 100px;
+  background: var(--ink);
+  color: var(--lime);
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  transition: background 0.15s, color 0.15s;
+}
+
+.activity-history__all:hover em {
+  background: var(--lime);
+  color: var(--ink);
+}
+
+/* The history dialog: totals, then every entry grouped by month */
+
+.activity-book {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.activity-book__totals {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  padding: 12px 4px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bone);
+}
+
+.activity-book__totals > div {
+  min-width: 0;
+  padding: 0 12px;
+  border-left: 1px solid var(--line);
+}
+
+.activity-book__totals > div:first-child {
+  border-left: 0;
+}
+
+.activity-book__totals dt {
+  margin-bottom: 3px;
+  font-size: 8.5px;
+  font-weight: 650;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.activity-book__totals dd {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 810;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.activity-book__totals dd small {
+  font-family: var(--font-body);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.activity-book__totals .activity-book__since {
+  font-size: 14px;
+  font-weight: 750;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+
+.activity-book__note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.activity-book__note svg {
+  flex: none;
+  color: var(--orange);
+}
+
+.activity-book__month > h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  font-variation-settings: "wdth" 86;
+}
+
+.activity-book__month > h3 span {
+  font-family: var(--font-body);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+
+.activity-book__month > ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.activity-book-row {
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr) auto auto;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+}
+
+@media (max-width: 560px) {
+  .activity-book__totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 12px;
+  }
+
+  .activity-book__totals > div:nth-child(odd) {
+    border-left: 0;
+  }
+
+  .activity-history__list li,
+  .activity-book-row {
+    grid-template-columns: 72px minmax(0, 1fr) auto;
+    row-gap: 4px;
+  }
+
+  .activity-history__list li .activity-book-row__kcal,
+  .activity-book-row .activity-book-row__kcal {
+    grid-column: 2;
+  }
+
+  .activity-history__list li .activity-book-row__del,
+  .activity-book-row .activity-book-row__del {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
+}
+
+@media (pointer: coarse) {
+  .activity-book-row__del {
+    width: 40px;
+    height: 40px;
+  }
+
+  .activity-history__all {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .activity-history__all,
+  .activity-history__all em,
+  .activity-book-row__del {
+    transition: none;
+  }
 }
 
 @media (max-width: 640px) {

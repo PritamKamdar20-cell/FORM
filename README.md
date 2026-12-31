@@ -25,7 +25,12 @@ Built with React 19, TypeScript and Vite.
   - **Other activity** — walks, runs, swims, rides, winter days and studio classes. Pin your usual
     ones to keep them at the top, just like games.
 
-  Every division counts toward the same week, today's log and session history.
+  Every division counts toward the same week, today's log and session history. **History** under
+  each activity list keeps every entry you log for that division — nothing is trimmed. The panel
+  shows the five newest entries from earlier days; **Open history** opens the full log (`Games
+  history`, `Yoga & pilates history` or `Other activity history`), grouped by month, newest first,
+  with totals (entries, minutes, energy and logging since). Trash on any row removes that one entry
+  after a confirmation and recalculates the totals and the week.
 - **Profile** — optional Clerk sign-in or sign-up (Google, Apple, Microsoft, email, phone number, username), name, date of birth, body numbers, goal, units and diet.
 - **About** — who builds FORM and how to get in touch.
 

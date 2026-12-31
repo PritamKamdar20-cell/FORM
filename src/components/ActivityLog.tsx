@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-import { Flame, Pin, Plus, Search, Timer, Trash2 } from "lucide-react";
-import type { ActivityDivision, ActivityKind, ActivityPreset, IntensityKey } from "../types";
+import { BookOpen, ChevronRight, Flame, Pin, Plus, Search, Timer, Trash2 } from "lucide-react";
+import type { ActivityDivision, ActivityEntry, ActivityKind, ActivityPreset, IntensityKey } from "../types";
 import type { PageAPI } from "../lib/pageTypes";
 import {
   ACTIVITY_KINDS,
@@ -19,6 +19,8 @@ import {
 import { dayKey, lastNDays, uid } from "../lib/calc";
 import { SectionHead, Stepper, Chip, EmptyState, Modal } from "./ui";
 import { useConfirm } from "../lib/confirm";
+import { ActivityHistoryDialog, ActivityHistoryPreview } from "./ActivityHistory";
+import { activityDateText, sortActivities } from "../lib/activityHistory";
 
 const INTENSITIES: IntensityKey[] = ["easy", "steady", "hard"];
 
@@ -62,6 +64,7 @@ export function ActivityLog({
   const [picked, setPicked] = useState<ActivityPreset | null>(null);
   const [minutes, setMinutes] = useState(45);
   const [intensity, setIntensity] = useState<IntensityKey>("steady");
+  const [histOpen, setHistOpen] = useState(false);
 
   const copy = COPY[division];
   const canPin = canPinDivision(division);
@@ -82,6 +85,14 @@ export function ActivityLog({
     .sort((a, b) => a.id.localeCompare(b.id));
   const weekMinutes = mine.reduce((s, a) => s + a.minutes, 0);
   const weekKcal = mine.reduce((s, a) => s + a.kcal, 0);
+  // Every entry of this division, all time, newest day first — the same list
+  // the history dialog shows, nothing trimmed.
+  const history = useMemo(
+    () => sortActivities(state.activities.filter((a) => activityDivision(a) === division)),
+    [state.activities, division],
+  );
+  const historyMinutes = history.reduce((s, a) => s + a.minutes, 0);
+  const historyKcal = history.reduce((s, a) => s + a.kcal, 0);
 
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -137,16 +148,17 @@ export function ActivityLog({
     notify(on ? `Pinned “${activity.name}”.` : `Unpinned “${activity.name}”.`);
   };
 
-  const remove = async (id: string, name: string) => {
+  const remove = async (entry: ActivityEntry) => {
     const ok = await askConfirm({
       title: "Remove this activity?",
-      body: `${name} will be taken out of your log and its calories removed from your week.`,
+      body: `${entry.name} on ${activityDateText(entry.date)} will be taken out of your log and its calories removed from your totals.`,
+      detail: "Your other entries stay exactly as they are. This cannot be undone.",
       confirmLabel: "Remove",
       destructive: true,
     });
     if (!ok) return;
-    update((s) => ({ ...s, activities: s.activities.filter((a) => a.id !== id) }));
-    notify("Activity removed.");
+    update((s) => ({ ...s, activities: s.activities.filter((a) => a.id !== entry.id) }));
+    notify("Activity removed from your history.");
   };
 
   return (
@@ -251,7 +263,7 @@ export function ActivityLog({
                   type="button"
                   className="icon-btn"
                   aria-label={`Remove ${a.name}`}
-                  onClick={() => void remove(a.id, a.name)}
+                  onClick={() => void remove(a)}
                 >
                   <Trash2 size={14} />
                 </button>
@@ -260,6 +272,32 @@ export function ActivityLog({
           </ul>
         )}
       </div>
+
+      <div className="activity-history">
+        <div className="activity-history__head">
+          <strong>History</strong>
+          <span>
+            {history.length === 0
+              ? "Nothing logged yet"
+              : `${history.length} ${history.length === 1 ? "entry" : "entries"} · ${historyMinutes.toLocaleString()} min · ${historyKcal.toLocaleString()} kcal`}
+          </span>
+        </div>
+        <ActivityHistoryPreview entries={history} today={today} onDelete={(a) => void remove(a)} />
+        <button type="button" className="activity-history__all" onClick={() => setHistOpen(true)}>
+          <BookOpen size={15} aria-hidden="true" />
+          <span className="activity-history__all-label">Open history</span>
+          <em>{history.length}</em>
+          <ChevronRight size={15} aria-hidden="true" />
+        </button>
+      </div>
+
+      <ActivityHistoryDialog
+        open={histOpen}
+        onClose={() => setHistOpen(false)}
+        division={division}
+        entries={history}
+        onDelete={(a) => void remove(a)}
+      />
 
       <Modal
         open={Boolean(picked)}
