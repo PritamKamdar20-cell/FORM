@@ -1,6 +1,6 @@
 # Pull request: Winter Arc from YouTube every month, forever season records, and viewer-challenge picks
 
-**Branch:** `main` (40 commits on top of `e7d294b`; bundle `form-main.bundle` is at `aec230c`, sha256 `a5c83686b4c4a396…`)
+**Branch:** `main` (42 commits on top of `e7d294b`; bundle `form-main.bundle` is at `8a78ea2`, sha256 `778756dceb4aecff…`)
 
 ## Title
 
@@ -48,6 +48,8 @@ Winter Arc: automatic monthly YouTube picks, a record kept for every season, and
 38. `5c6d30f` Unlimited coach chat history (no chat or message caps); document chat history and food photo in AGENTS.md
 39. `aec230c` Close the chat history on narrow screens when the last chat is deleted, so the Coach panel never goes blank
 40. Refresh the push bundle and pull request notes (this commit, on top of `aec230c`)
+41. `8a78ea2` Show the Adsterra banners on the Coach tab too
+42. Refresh the push bundle and pull request notes (this commit, on top of `8a78ea2`)
 
 ## What changes
 
