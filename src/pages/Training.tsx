@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
+  BookOpen,
   Check,
+  ChevronLeft,
   ChevronRight,
   Eye,
   Dumbbell,
@@ -20,7 +22,7 @@ import {
   Trophy,
   X,
 } from "lucide-react";
-import type { CustomFlow, Exercise, ExerciseGroup, SessionTemplate, TrainingDivision, TrainingPlan, WorkoutSet } from "../types";
+import type { CustomFlow, Exercise, ExerciseGroup, SessionTemplate, TrainingDivision, TrainingPlan, WorkoutSession, WorkoutSet } from "../types";
 import type { PageAPI } from "../lib/pageTypes";
 import {
   dayKey,
@@ -50,6 +52,7 @@ import {
   isTimedExercise,
 } from "../data/timed";
 import { SessionBuilder } from "../components/SessionBuilder";
+import { SessionLogbook } from "../components/SessionLogbook";
 import { FlowBuilder } from "../components/FlowBuilder";
 import { ActivityLog } from "../components/ActivityLog";
 import { FormDemo } from "../components/FormDemo";
@@ -124,6 +127,7 @@ export function Training({ state, profile, update, notify }: PageAPI) {
   const [flowSaved, setFlowSaved] = useState<string | null>(null);
   const [demo, setDemo] = useState<Exercise | null>(null);
   const [hold, setHold] = useState<HoldTimer | null>(null);
+  const [logOpen, setLogOpen] = useState(false);
   const [safety, setSafety] = useState<SafetyRequest | null>(null);
   const safetyResolver = useRef<((ok: boolean) => void) | null>(null);
 
@@ -222,6 +226,13 @@ export function Training({ state, profile, update, notify }: PageAPI) {
   const activeSets = active ? totalSets(active) : 0;
   const activeVolume = active ? volumeOf(active) : 0;
   const sessionStarted = Boolean(active);
+
+  // Where the logger is in the session's running order, for Previous / Next exercise.
+  const currentIndex = active && currentExerciseId ? active.exercises.findIndex((e) => e.exerciseId === currentExerciseId) : -1;
+  const currentInSession = currentIndex >= 0 ? active?.exercises[currentIndex] : undefined;
+  const prevExercise = currentIndex > 0 ? active?.exercises[currentIndex - 1] : undefined;
+  const nextExercise = currentIndex >= 0 ? active?.exercises[currentIndex + 1] : undefined;
+  const moveCount = active?.exercises.length ?? 0;
 
   const todaySessions = state.workouts.filter((w) => w.date === today);
   const todaySets = todaySessions.reduce((s, w) => s + totalSets(w), 0) + activeSets;
@@ -355,7 +366,7 @@ export function Training({ state, profile, update, notify }: PageAPI) {
       title: `Before you start ${info?.name ?? "this exercise"}`,
       subtitle: yoga
         ? "A custom yoga session with this pose. It starts a countdown so you can log the hold."
-        : "A custom session with this move. Add more moves or sets as you go.",
+        : "A custom session with this move. Log sets as you go.",
       moves: [exerciseId],
       confirmLabel: yoga ? "Start pose" : "Start exercise",
     });
@@ -371,7 +382,7 @@ export function Training({ state, profile, update, notify }: PageAPI) {
     }));
     setSelected(exerciseId);
     setHold(null);
-    notify(yoga ? "Yoga session started. Log each pose as you hold it." : "Custom session started. Add sets as you go.");
+    notify(yoga ? "Yoga session started. Log each pose as you hold it." : "Custom session started. Log a set to begin.");
   };
 
   const startFlow = async (template: SessionTemplate) => {
@@ -405,28 +416,10 @@ export function Training({ state, profile, update, notify }: PageAPI) {
   /** Starts a saved custom flow in the same logger the ready-made flows use. */
   const startCustomFlow = (flow: CustomFlow) => startFlow(flowToTemplate(flow));
 
-  const chooseExercise = async (value: string) => {
-    if (!active) return;
-    if (value.startsWith("lib:")) {
-      const id = value.slice(4);
-      const info = EXERCISE_MAP[id];
-      const ok = await askSafety({
-        title: `Before you add ${info?.name ?? "this exercise"}`,
-        subtitle: "It joins this session. Nothing is logged until you log a set or finish a hold.",
-        moves: [id],
-        confirmLabel: "Add to session",
-      });
-      if (!ok) return;
-      update((s) => {
-        if (!s.active) return s;
-        if (s.active.exercises.some((e) => e.exerciseId === id)) return s;
-        return { ...s, active: { ...s.active, exercises: [...s.active.exercises, { exerciseId: id, sets: [] }] } };
-      });
-      setSelected(id);
-      notify(`${EXERCISE_MAP[id]?.name ?? "Exercise"} added to this session.`);
-    } else {
-      setSelected(value);
-    }
+  /** Moves the logger to another exercise that is already in the session. */
+  const selectExercise = (exerciseId: string) => {
+    if (!active?.exercises.some((e) => e.exerciseId === exerciseId)) return;
+    setSelected(exerciseId);
   };
 
   const logSet = () => {
@@ -522,11 +515,30 @@ export function Training({ state, profile, update, notify }: PageAPI) {
       destructive: true,
     });
     if (!ok) return;
+    const list = active?.exercises ?? [];
+    const at = list.findIndex((e) => e.exerciseId === exerciseId);
+    // Stay next to where the removed move was, so the logger never points at a move that left.
+    const neighbour = list[at + 1] ?? list[at - 1];
     update((s) => {
       if (!s.active) return s;
       return { ...s, active: { ...s.active, exercises: s.active.exercises.filter((e) => e.exerciseId !== exerciseId) } };
     });
+    if (currentExerciseId === exerciseId) setSelected(neighbour?.exerciseId ?? "");
     notify("Exercise removed from the session.");
+  };
+
+  /** Deletes a finished session from the logbook, after asking. */
+  const removeWorkout = async (w: WorkoutSession) => {
+    const sets = totalSets(w);
+    const ok = await askConfirm({
+      title: "Delete this session?",
+      body: `${w.title} from ${prettyDateKey(w.date)} — ${sets} set${sets === 1 ? "" : "s"} — will be removed from your logbook for good. This cannot be undone.`,
+      confirmLabel: "Delete session",
+      destructive: true,
+    });
+    if (!ok) return;
+    update((s) => ({ ...s, workouts: s.workouts.filter((x) => x.id !== w.id) }));
+    notify("Session deleted from your logbook.");
   };
 
   const finishSession = () => {
@@ -632,197 +644,242 @@ export function Training({ state, profile, update, notify }: PageAPI) {
       </header>
 
       {active && (
-        <section className="panel active-session">
-          <div className="active-session__head">
-            <div>
-              <p className="kicker"><span className="live-dot" /> Session live · {elapsedLabel}</p>
-              <h2>{active.title}</h2>
+        <section className="panel session" aria-label="Live session">
+          <header className="session__bar">
+            <div className="session__id">
+              <p className="session__live">
+                <span className="live-dot" aria-hidden="true" /> Session live
+                <span className="session__clock">{elapsedLabel}</span>
+              </p>
+              <h2 className="session__title">{active.title}</h2>
             </div>
-            <div className="active-stats">
-              <div><strong>{activeSets}</strong><span>sets</span></div>
-              <div><strong>{Math.round(activeVolume).toLocaleString()}</strong><span>kg volume</span></div>
-              <div><strong>{active.exercises.length}</strong><span>moves</span></div>
-            </div>
-          </div>
+            <dl className="session__stats">
+              <div><dt>Sets</dt><dd>{activeSets}</dd></div>
+              <div><dt>Kg lifted</dt><dd>{Math.round(activeVolume).toLocaleString()}</dd></div>
+              <div><dt>Move</dt><dd>{currentInSession ? currentIndex + 1 : 0}<small>/{moveCount}</small></dd></div>
+            </dl>
+          </header>
 
-          <div className="active-session__grid">
-            <div className="active-exercises">
-              {active.exercises.map((ex) => {
-                const info = EXERCISE_MAP[ex.exerciseId];
-                const isCurrent = ex.exerciseId === currentExerciseId;
-                return (
-                  <div className={`active-exercise ${isCurrent ? "is-current" : ""}`} key={ex.exerciseId}>
-                    <button className="active-exercise__pick" onClick={() => setSelected(ex.exerciseId)}>
-                      <span className="active-exercise__group">{info ? GROUP_LABEL[info.group] : "Move"}</span>
-                      <strong>{info?.name ?? ex.exerciseId}</strong>
-                      <small>{ex.sets.length} sets logged</small>
-                    </button>
-                    <div className="set-pills">
-                      {ex.sets.map((set, i) => (
-                        <button key={i} className="set-pill" onClick={() => void removeSet(ex.exerciseId, i)} title="Delete this set">
-                          {setLabel(set)}
-                          <X size={10} />
+          {currentInSession ? (
+            <div className="session__body">
+              <nav className="session-rail" aria-label="Exercises in this session">
+                <p className="session-rail__label">Your moves</p>
+                <ol className="session-rail__list">
+                  {active.exercises.map((ex, i) => {
+                    const info = EXERCISE_MAP[ex.exerciseId];
+                    const isCurrent = ex.exerciseId === currentExerciseId;
+                    const logged = ex.sets.length;
+                    return (
+                      <li key={ex.exerciseId} className={`session-move ${isCurrent ? "is-current" : ""} ${logged > 0 ? "is-logged" : ""}`}>
+                        <button
+                          type="button"
+                          className="session-move__pick"
+                          onClick={() => selectExercise(ex.exerciseId)}
+                          aria-current={isCurrent ? "step" : undefined}
+                        >
+                          <span className="session-move__no" aria-hidden="true">{String(i + 1).padStart(2, "0")}</span>
+                          <span className="session-move__copy">
+                            <small>{info ? GROUP_LABEL[info.group] : "Move"}</small>
+                            <strong>{info?.name ?? ex.exerciseId}</strong>
+                            <em>{logged === 0 ? "No sets yet" : `${logged} set${logged === 1 ? "" : "s"} logged`}</em>
+                          </span>
+                          {logged > 0 && <Check className="session-move__flag" size={14} aria-hidden="true" />}
                         </button>
-                      ))}
-                      {ex.sets.length === 0 && <span className="set-pill set-pill--empty">No sets yet</span>}
-                    </div>
-                    <button className="icon-btn active-exercise__remove" onClick={() => void removeExercise(ex.exerciseId)} aria-label={`Remove ${info?.name ?? "exercise"}`} title="Remove this exercise">
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="set-logger">
-              <div className="set-logger__head">
-                <div>
-                  <p className="kicker">Set logger</p>
-                  <h3>Log the next one.</h3>
-                </div>
-                <span className="small-label">rest {active.rest ?? 90}s</span>
-              </div>
-
-              <label className="field field--tight">
-                <span>Exercise</span>
-                <select value={currentExerciseId} onChange={(e) => chooseExercise(e.target.value)}>
-                  <optgroup label="In this session">
-                    {active.exercises.map((e) => (
-                      <option key={e.exerciseId} value={e.exerciseId}>
-                        {EXERCISE_MAP[e.exerciseId]?.name ?? e.exerciseId}
-                      </option>
-                    ))}
-                  </optgroup>
-                  <optgroup label="Add another exercise">
-                    {EXERCISES.filter((e) => !active.exercises.some((s) => s.exerciseId === e.id)).map((e) => (
-                      <option key={e.id} value={`lib:${e.id}`}>
-                        {e.name} · {GROUP_LABEL[e.group]}
-                      </option>
-                    ))}
-                  </optgroup>
-                </select>
-              </label>
-
-              {currentExercise && (
-                <p className="exercise-cue">
-                  {currentExercise.cue}
-                  <button type="button" className="text-btn exercise-cue__form" onClick={() => setDemo(currentExercise)}>
-                    See form
-                  </button>
-                </p>
-              )}
-
-              {isTimed && hold ? (
-                <div className={`hold-logger ${hold.endsAt ? "is-running" : ""} ${hold.left === 0 ? "is-done" : ""}`}>
-                  <div className="hold-logger__clock">
-                    <Ring
-                      value={hold.left}
-                      max={hold.total}
-                      size={112}
-                      stroke={8}
-                      color={hold.left === 0 ? "var(--ink)" : "var(--orange)"}
-                      label={`${clockText(hold.left)} of ${clockText(hold.total)} remaining`}
-                    >
-                      <strong>{clockText(hold.left)}</strong>
-                      <span>{hold.left === 0 ? "done" : hold.endsAt ? "holding" : hold.left < hold.total ? "paused" : "ready"}</span>
-                    </Ring>
-                    <div className="hold-logger__controls">
-                      {hold.endsAt ? (
-                        <button type="button" className="btn btn--ghost" onClick={pauseHold}>
-                          <Pause size={15} /> Pause
+                        <button
+                          type="button"
+                          className="icon-btn session-move__remove"
+                          onClick={() => void removeExercise(ex.exerciseId)}
+                          aria-label={`Remove ${info?.name ?? "exercise"} from this session`}
+                          title="Remove this exercise"
+                        >
+                          <Trash2 size={14} />
                         </button>
-                      ) : (
-                        <button type="button" className="btn btn--primary" onClick={startHold} disabled={hold.left === 0}>
-                          <Play size={15} /> {hold.left > 0 && hold.left < hold.total ? "Resume" : "Start"}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="btn btn--ghost"
-                        onClick={rewindHold}
-                        disabled={hold.endsAt !== null || hold.left === hold.total}
-                      >
-                        <RotateCcw size={15} /> Reset
-                      </button>
-                    </div>
-                  </div>
-                  <div className="logger-input hold-logger__pick">
-                    <span>Hold time</span>
-                    <Stepper
-                      label="hold time"
-                      value={hold.total}
-                      onChange={setHoldTotal}
-                      step={holdStep(hold.total)}
-                      min={MIN_HOLD}
-                      max={MAX_HOLD}
-                      suffix="sec"
-                    />
-                    <small>
-                      Countdown {clockText(hold.total)} · suggested {durationText(holdSeconds(currentExerciseId))}
-                    </small>
-                  </div>
-                  <p className="hold-logger__hint">
-                    <Timer size={14} aria-hidden="true" />
-                    {hold.left === 0
-                      ? "Time's up. Log the hold, or press Reset to go again."
-                      : "Press Start, hold with good form, and log the hold when the countdown ends."}
-                  </p>
-                  <button className="btn btn--primary btn--block" onClick={logHold}>
-                    <Check size={17} /> Log hold
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <div className="logger-inputs">
-                    <div className="logger-input">
-                      <span>Weight</span>
-                      <Stepper label="weight" value={weight} onChange={setWeight} step={2.5} min={0} max={500} suffix="kg" />
-                      <small>{weight === 0 ? "bodyweight" : "add 2.5 kg a side"}</small>
-                    </div>
-                    <div className="logger-input">
-                      <span>Reps</span>
-                      <Stepper label="reps" value={reps} onChange={setReps} step={1} min={1} max={100} suffix="reps" />
-                      <small>aim for clean form</small>
-                    </div>
-                  </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </nav>
 
-                  <button className="btn btn--primary btn--block" onClick={logSet}>
-                    <Check size={17} /> Log set
-                  </button>
-                </>
-              )}
-
-              {restEnd ? (
-                <div className="rest-timer">
-                  <Ring value={restLeft} max={restTotal} size={64} stroke={6} color="var(--orange)">
-                    <strong>{restLeft}</strong>
-                    <span>sec</span>
-                  </Ring>
+              <div className="session-stage">
+                <div className="session-stage__head">
                   <div>
-                    <strong>Rest, then go again.</strong>
-                    <p>Breathe through your nose. Shake the arms out.</p>
+                    <p className="kicker">Now lifting · Exercise {currentIndex + 1} of {moveCount}</p>
+                    <h3>{currentExercise?.name ?? currentExerciseId}</h3>
+                    {currentExercise && (
+                      <p className="session-stage__meta">{GROUP_LABEL[currentExercise.group]} · {currentExercise.equipment}</p>
+                    )}
                   </div>
-                  <div className="rest-timer__actions">
-                    <button className="mini-action" onClick={() => startRest(restLeft + 30)}>+30s</button>
-                    <button className="mini-action" onClick={() => setRestEnd(null)}>Skip</button>
-                  </div>
+                  {currentExercise && (
+                    <button type="button" className="chip chip--ghost session-stage__form" onClick={() => setDemo(currentExercise)}>
+                      <Eye size={13} aria-hidden="true" /> See form
+                    </button>
+                  )}
                 </div>
-              ) : (
-                <div className="rest-hint">
-                  <Timer size={15} /> A {active.rest ?? 90}-second rest starts after each logged set.
-                </div>
-              )}
 
-              <div className="active-session__actions">
-                <button className="btn btn--ghost" onClick={() => setConfirm("discard")}>
-                  Discard
-                </button>
-                <button className="btn btn--ink" onClick={() => setConfirm("finish")}>
-                  Finish session <ChevronRight size={16} />
-                </button>
+                <div className="session-sets">
+                  <span className="session-sets__label">This session</span>
+                  <div className="set-pills">
+                    {currentInSession.sets.map((set, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        className="set-pill"
+                        onClick={() => void removeSet(currentInSession.exerciseId, i)}
+                        title="Delete this set"
+                        aria-label={`Delete set ${i + 1}: ${setLabel(set)}`}
+                      >
+                        <span className="set-pill__no" aria-hidden="true">{i + 1}</span>
+                        {setLabel(set)}
+                        <X size={11} aria-hidden="true" />
+                      </button>
+                    ))}
+                    {currentInSession.sets.length === 0 && <span className="set-pill set-pill--empty">Nothing logged yet</span>}
+                  </div>
+                </div>
+
+                {currentExercise && <p className="exercise-cue">{currentExercise.cue}</p>}
+
+                {isTimed && hold ? (
+                  <div className={`hold-logger ${hold.endsAt ? "is-running" : ""} ${hold.left === 0 ? "is-done" : ""}`}>
+                    <div className="hold-logger__clock">
+                      <Ring
+                        value={hold.left}
+                        max={hold.total}
+                        size={112}
+                        stroke={8}
+                        color={hold.left === 0 ? "var(--ink)" : "var(--orange)"}
+                        label={`${clockText(hold.left)} of ${clockText(hold.total)} remaining`}
+                      >
+                        <strong>{clockText(hold.left)}</strong>
+                        <span>{hold.left === 0 ? "done" : hold.endsAt ? "holding" : hold.left < hold.total ? "paused" : "ready"}</span>
+                      </Ring>
+                      <div className="hold-logger__controls">
+                        {hold.endsAt ? (
+                          <button type="button" className="btn btn--ghost" onClick={pauseHold}>
+                            <Pause size={15} /> Pause
+                          </button>
+                        ) : (
+                          <button type="button" className="btn btn--primary" onClick={startHold} disabled={hold.left === 0}>
+                            <Play size={15} /> {hold.left > 0 && hold.left < hold.total ? "Resume" : "Start"}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn--ghost"
+                          onClick={rewindHold}
+                          disabled={hold.endsAt !== null || hold.left === hold.total}
+                        >
+                          <RotateCcw size={15} /> Reset
+                        </button>
+                      </div>
+                    </div>
+                    <div className="logger-input hold-logger__pick">
+                      <span>Hold time</span>
+                      <Stepper
+                        label="hold time"
+                        value={hold.total}
+                        onChange={setHoldTotal}
+                        step={holdStep(hold.total)}
+                        min={MIN_HOLD}
+                        max={MAX_HOLD}
+                        suffix="sec"
+                      />
+                      <small>
+                        Countdown {clockText(hold.total)} · suggested {durationText(holdSeconds(currentExerciseId))}
+                      </small>
+                    </div>
+                    <p className="hold-logger__hint">
+                      <Timer size={14} aria-hidden="true" />
+                      {hold.left === 0
+                        ? "Time's up. Log the hold, or press Reset to go again."
+                        : "Press Start, hold with good form, and log the hold when the countdown ends."}
+                    </p>
+                    <button className="btn btn--primary btn--block" onClick={logHold}>
+                      <Check size={17} /> Log hold
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="logger-inputs">
+                      <div className="logger-input">
+                        <span>Weight</span>
+                        <Stepper label="weight" value={weight} onChange={setWeight} step={2.5} min={0} max={500} suffix="kg" />
+                        <small>{weight === 0 ? "bodyweight" : "add 2.5 kg a side"}</small>
+                      </div>
+                      <div className="logger-input">
+                        <span>Reps</span>
+                        <Stepper label="reps" value={reps} onChange={setReps} step={1} min={1} max={100} suffix="reps" />
+                        <small>aim for clean form</small>
+                      </div>
+                    </div>
+
+                    <button className="btn btn--primary btn--block" onClick={logSet}>
+                      <Check size={17} /> Log set
+                    </button>
+                  </>
+                )}
+
+                {restEnd ? (
+                  <div className="rest-timer">
+                    <Ring value={restLeft} max={restTotal} size={64} stroke={6} color="var(--orange)">
+                      <strong>{restLeft}</strong>
+                      <span>sec</span>
+                    </Ring>
+                    <div>
+                      <strong>Rest, then go again.</strong>
+                      <p>Breathe through your nose. Shake the arms out.</p>
+                    </div>
+                    <div className="rest-timer__actions">
+                      <button className="mini-action" onClick={() => startRest(restLeft + 30)}>+30s</button>
+                      <button className="mini-action" onClick={() => setRestEnd(null)}>Skip</button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rest-hint">
+                    <Timer size={15} /> A {active.rest ?? 90}-second rest starts after each logged set.
+                  </div>
+                )}
+
+                <div className="session-steps" aria-label="Move between exercises">
+                  <button
+                    type="button"
+                    className="session-step session-step--prev"
+                    onClick={() => prevExercise && selectExercise(prevExercise.exerciseId)}
+                    disabled={!prevExercise}
+                  >
+                    <ChevronLeft size={18} aria-hidden="true" />
+                    <span>
+                      <small>Previous</small>
+                      <strong>{prevExercise ? (EXERCISE_MAP[prevExercise.exerciseId]?.name ?? prevExercise.exerciseId) : "First exercise"}</strong>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="session-step session-step--next"
+                    onClick={() => nextExercise && selectExercise(nextExercise.exerciseId)}
+                    disabled={!nextExercise}
+                  >
+                    <span>
+                      <small>Next exercise</small>
+                      <strong>{nextExercise ? (EXERCISE_MAP[nextExercise.exerciseId]?.name ?? nextExercise.exerciseId) : "Last exercise"}</strong>
+                    </span>
+                    <ChevronRight size={18} aria-hidden="true" />
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
+          ) : (
+            <p className="session-empty">No exercises left in this session. Discard it to start again from a split or the library.</p>
+          )}
+
+          <footer className="session__foot">
+            <button type="button" className="session-discard" onClick={() => setConfirm("discard")}>
+              <Trash2 size={14} aria-hidden="true" /> Discard session
+            </button>
+            <button type="button" className="session-finish" onClick={() => setConfirm("finish")}>
+              Finish session <ChevronRight size={17} aria-hidden="true" />
+            </button>
+          </footer>
         </section>
       )}
 
@@ -1099,10 +1156,10 @@ export function Training({ state, profile, update, notify }: PageAPI) {
               hint={
                 division === "yoga"
                   ? active
-                    ? "Add any pose to the live session."
+                    ? "A session is live above. Finish or discard it before starting a flow from here."
                     : "Browse poses and start a custom floor session."
                   : active
-                    ? "Add any move to the live session."
+                    ? "A session is live above. Finish or discard it before starting another from here."
                     : "Browse moves and start a custom session."
               }
             />
@@ -1166,12 +1223,15 @@ export function Training({ state, profile, update, notify }: PageAPI) {
                   <h3>{ex.name}</h3>
                   <p>{ex.cue}</p>
                   <div className="library-card__actions">
-                    <button
-                      className="text-btn"
-                      onClick={() => (active ? chooseExercise(`lib:${ex.id}`) : startWithExercise(ex.id))}
-                    >
-                      {active ? <><Plus size={14} /> Add to session</> : <><Play size={13} /> Start with this</>}
-                    </button>
+                    {active ? (
+                      <span className="library-card__live">
+                        <span className="live-dot" aria-hidden="true" /> Session live
+                      </span>
+                    ) : (
+                      <button className="text-btn" onClick={() => startWithExercise(ex.id)}>
+                        <Play size={13} /> Start with this
+                      </button>
+                    )}
                     <button className="text-btn" onClick={() => setDemo(ex)}>
                       <Eye size={13} /> Form
                     </button>
@@ -1200,8 +1260,9 @@ export function Training({ state, profile, update, notify }: PageAPI) {
                   body="Build a custom session or start a day from your plan. Logged sets appear here."
                 />
               ) : (
+                <>
                 <ul className="history-list">
-                  {history.slice(0, 8).map((w) => (
+                  {history.slice(0, 5).map((w) => (
                     <li key={w.id}>
                       <div className="history-list__date">
                         <strong>{prettyDateKey(w.date).split(" ").slice(0, 2).join(" ")}</strong>
@@ -1215,9 +1276,30 @@ export function Training({ state, profile, update, notify }: PageAPI) {
                         </span>
                       </div>
                       <span className="history-list__pct">{Math.round(pct(totalSets(w), 15))}%</span>
+                      <button
+                        type="button"
+                        className="icon-btn history-list__del"
+                        onClick={() => void removeWorkout(w)}
+                        aria-label={`Delete session: ${w.title}`}
+                        title="Delete session"
+                      >
+                        <Trash2 size={13} aria-hidden="true" />
+                      </button>
                     </li>
                   ))}
                 </ul>
+                {history.length > 5 && (
+                  <p className="history-panel__note">
+                    Newest 5 shown · all {history.length} sessions kept for good
+                  </p>
+                )}
+                <button type="button" className="history-panel__all" onClick={() => setLogOpen(true)}>
+                  <BookOpen size={15} aria-hidden="true" />
+                  <span className="history-panel__all-label">Open the logbook</span>
+                  <em>{history.length}</em>
+                  <ChevronRight size={15} aria-hidden="true" />
+                </button>
+                </>
               )}
             </section>
 
@@ -1289,6 +1371,7 @@ export function Training({ state, profile, update, notify }: PageAPI) {
         {demo && <FormDemo exercise={demo} />}
       </Modal>
 
+      <SessionLogbook open={logOpen} onClose={() => setLogOpen(false)} sessions={history} onDelete={(w) => void removeWorkout(w)} />
       <SessionBuilder
         open={planOpen}
         onClose={() => setPlanOpen(false)}

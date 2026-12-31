@@ -44,6 +44,8 @@ import { fetchArcPicks, picksCount, sanitizeArcPicks, type WinterArcPicks } from
 import { WinterArcCard } from "../src/components/WinterArcCard";
 import { WinterRecordCard } from "../src/components/WinterRecordCard";
 import { ArcFeedbackDialog } from "../src/components/ArcFeedbackDialog";
+import { LogbookBody, SessionLogbook, groupSessionsByMonth, sessionMonthKey, sessionMonthLabel } from "../src/components/SessionLogbook";
+import { backupData } from "../src/lib/backup";
 import { MOTION, MUSCLE_SPOTS } from "../src/data/motion";
 import { COMMONS_PHOTOS, DB_PHOTOS, EXTRA_PHOTOS, FREE_EXERCISE_DB_BASE, mediaFor } from "../src/data/formMedia";
 import { ageHint, ageOf, ageOn, birthDateFromAge, parseBirthDate } from "../src/lib/age";
@@ -867,12 +869,11 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
       && confirmBody.length > 0 && confirmBody.includes("setSafety(null)") && confirmBody.includes("setPoses((list) =>") && confirmBody.includes("sanitizeFlowPoses([...list, id])")
       && flowBuilder.includes("<SafetyDialog request={safety} onCancel={() => setSafety(null)} onConfirm={confirmAddPose} />");
   });
-  check("Training: a warning comes before starting a move, adding one to a session, starting a flow or starting a plan day; cancelling does nothing", (() => {
+  check("Training: a warning comes before starting a move, starting a flow or starting a plan day; cancelling does nothing", (() => {
     const bodyOf = (start: string) => training.slice(training.indexOf(start), training.indexOf("\n  };", training.indexOf(start)));
     const withBody = bodyOf("const startWithExercise = async (exerciseId: string) => {");
     const planBody = bodyOf("const startPlan = async (plan: TrainingPlan, dayIndex?: number) => {");
     const flowBody = bodyOf("const startFlow = async (template: SessionTemplate) => {");
-    const chooseBody = bodyOf("const chooseExercise = async (value: string) => {");
     const warnThen = (body: string, call: string, gate: string) => {
       const a = body.indexOf(call);
       const b = body.indexOf(gate);
@@ -885,10 +886,227 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
       && withBody.includes("const ok = await askSafety({") && withBody.includes("confirmLabel: yoga ? \"Start pose\" : \"Start exercise\"") && warnThen(withBody, "const ok = await askSafety({", "if (!ok) return;")
       && planBody.includes("const planOk = await askSafety({") && planBody.includes("confirmLabel: \"Start workout\"") && planBody.includes("moves: planIds,") && warnThen(planBody, "const planOk = await askSafety({", "if (!planOk) return;")
       && flowBody.includes("const flowOk = await askSafety({") && flowBody.includes("confirmLabel: \"Start flow\"") && flowBody.includes("moves: flowIds,") && warnThen(flowBody, "const flowOk = await askSafety({", "if (!flowOk) return;")
-      && chooseBody.includes("const ok = await askSafety({") && chooseBody.includes("confirmLabel: \"Add to session\"") && warnThen(chooseBody, "const ok = await askSafety({", "if (!ok) return;")
       && training.includes("const startCustomFlow = (flow: CustomFlow) => startFlow(flowToTemplate(flow));")
-      && training.includes("onClick={() => (active ? chooseExercise(`lib:${ex.id}`) : startWithExercise(ex.id))}")
-      && training.includes("onStart={startPlan}") && training.includes("onStart={startCustomFlow}");
+      && training.includes("onClick={() => startWithExercise(ex.id)}")
+      && training.includes("onStart={startPlan}") && training.includes("onStart={startCustomFlow}")
+      && !training.includes("chooseExercise") && !training.includes("Add to session") && !training.includes("Add another exercise") && !training.includes("lib:");
+  })());
+  check("Redesigned live session: a dark ink console with a paper logger stage, the session's moves on a rail, and quiet discard / loud finish", (() => {
+    const liveAt = training.indexOf('aria-label="Live session"');
+    const panelAt = training.indexOf("{active && (", liveAt - 400);
+    const footAt = training.indexOf('className="session__foot"', liveAt);
+    const nextAt = training.indexOf("<SessionLogbook", liveAt);
+    const live = panelAt > 0 && nextAt > panelAt ? training.slice(panelAt, nextAt) : "";
+    return live.length > 0
+      && live.includes('<section className="panel session" aria-label="Live session">')
+      && live.includes('className="session__live"') && live.includes('<span className="live-dot" aria-hidden="true" /> Session live') && live.includes('className="session__clock">{elapsedLabel}</span>')
+      && live.includes('className="session__title">{active.title}</h2>')
+      && live.includes("<dt>Sets</dt>") && live.includes("<dt>Kg lifted</dt>") && live.includes("<dt>Move</dt>")
+      && live.includes('className="session-rail__label">Your moves</p>')
+      && live.includes("active.exercises.map((ex, i) => {") && live.includes('aria-current={isCurrent ? "step" : undefined}')
+      && live.includes('className="session-move__pick"') && live.includes("onClick={() => selectExercise(ex.exerciseId)}")
+      && live.includes('className="icon-btn session-move__remove"') && live.includes("onClick={() => void removeExercise(ex.exerciseId)}")
+      && live.includes('className="session-stage"') && live.includes("Now lifting · Exercise {currentIndex + 1} of {moveCount}")
+      && live.includes('className="chip chip--ghost session-stage__form"')
+      && live.includes('<div className="set-pills">') && live.includes('className="set-pill"') && live.includes('className="set-pill set-pill--empty">Nothing logged yet')
+      && live.includes('className="session-steps"') && footAt > liveAt
+      && live.includes('<button type="button" className="session-discard" onClick={() => setConfirm("discard")}>') && live.includes("Discard session")
+      && live.includes('<button type="button" className="session-finish" onClick={() => setConfirm("finish")}>') && live.includes("Finish session <ChevronRight size={17} aria-hidden=\"true\" />")
+      && training.includes('title={confirm === "finish" ? "Finish this session?" : "Discard this session?"}') && training.includes('description={confirm === "finish" ? "It will be saved to your session history." : "Everything logged in this session will be lost."}')
+      && trainingCss.includes(".panel.session {") && trainingCss.includes(".session-stage {") && trainingCss.includes("background: var(--paper);")
+      && trainingCss.includes(".session__stats dd {") && trainingCss.includes("color: var(--lime);")
+      && trainingCss.includes("@keyframes session-pulse") && trainingCss.includes(".session-step--next {") && trainingCss.includes(".session-finish {")
+      && /@media \(prefers-reduced-motion: reduce\) \{\s*\.live-dot \{\s*animation: none;/.test(trainingCss)
+      && !trainingCss.includes(".active-session__grid") && !trainingCss.includes(".active-session {") && !trainingCss.includes(".set-logger {")
+      && !readFileSync("src/styles/responsive.css", "utf8").includes(".active-session");
+  })());
+  check("A live session cannot have moves added to it: no exercise picker inside the session, the library shows Session live, selectExercise only switches between moves already in it", (() => {
+    const liveAt = training.indexOf('aria-label="Live session"');
+    const endAt = training.indexOf("Open the logbook", liveAt);
+    const live = liveAt > 0 && endAt > liveAt ? training.slice(liveAt, endAt) : "";
+    return live.length > 0 && !live.includes("<select") && !live.includes("<option") && !live.includes("optgroup") && !live.includes("Add another") && !live.includes("Add to session")
+      && training.includes("const inSession = active?.exercises.map((e) => e.exerciseId) ?? [];")
+      && training.includes("const selectExercise = (exerciseId: string) => {")
+      && training.includes("if (!active?.exercises.some((e) => e.exerciseId === exerciseId)) return;")
+      && training.includes("setSelected(exerciseId);")
+      && !training.includes("setSelected(e.target.value)") && !training.includes("setSelected(value)") && !training.includes("setSelected(`")
+      && training.includes('library-card__live') && training.includes("<span className=\"live-dot\" aria-hidden=\"true\" /> Session live")
+      && training.includes("A session is live above. Finish or discard it before starting another from here.")
+      && training.includes("A session is live above. Finish or discard it before starting a flow from here.")
+      && !training.includes("Add any move to the live session.") && !training.includes("Add any pose to the live session.");
+  })());
+  check("Previous / Next exercise step through the session's moves, name the neighbour that comes next, and stop at either end", (() => {
+    return training.includes("const currentIndex = active && currentExerciseId ? active.exercises.findIndex((e) => e.exerciseId === currentExerciseId) : -1;")
+      && training.includes("const currentInSession = currentIndex >= 0 ? active?.exercises[currentIndex] : undefined;")
+      && training.includes("const prevExercise = currentIndex > 0 ? active?.exercises[currentIndex - 1] : undefined;")
+      && training.includes("const nextExercise = currentIndex >= 0 ? active?.exercises[currentIndex + 1] : undefined;")
+      && training.includes("const moveCount = active?.exercises.length ?? 0;")
+      && training.includes('className="session-steps" aria-label="Move between exercises"')
+      && training.includes('className="session-step session-step--prev"') && training.includes('className="session-step session-step--next"')
+      && training.includes("onClick={() => prevExercise && selectExercise(prevExercise.exerciseId)}") && training.includes("disabled={!prevExercise}")
+      && training.includes("onClick={() => nextExercise && selectExercise(nextExercise.exerciseId)}") && training.includes("disabled={!nextExercise}")
+      && training.includes("<small>Previous</small>") && training.includes("<small>Next exercise</small>")
+      && training.includes('prevExercise ? (EXERCISE_MAP[prevExercise.exerciseId]?.name ?? prevExercise.exerciseId) : "First exercise"')
+      && training.includes('nextExercise ? (EXERCISE_MAP[nextExercise.exerciseId]?.name ?? nextExercise.exerciseId) : "Last exercise"')
+      // removing the current move hands the logger to its neighbour
+      && training.includes("const neighbour = list[at + 1] ?? list[at - 1];")
+      && training.includes('if (currentExerciseId === exerciseId) setSelected(neighbour?.exerciseId ?? "");')
+      && training.includes("No exercises left in this session. Discard it to start again from a split or the library.")
+      && trainingCss.includes(".session-steps {") && trainingCss.includes("grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);") && trainingCss.includes(".session-step:disabled {");
+  })());
+  check("Session history shows the newest five, says every session is kept, and opens the Logbook for the whole log", () => {
+    const historyAt = training.indexOf('className="panel history-panel"');
+    const panel = historyAt > 0 ? training.slice(historyAt, training.indexOf("</section>", historyAt)) : "";
+    return panel.length > 0
+      && panel.includes('title="Session history" hint="Your logbook, newest first."')
+      && panel.includes("{history.slice(0, 5).map((w) => (") && !panel.includes("history.slice(0, 8)")
+      && panel.includes("Newest 5 shown · all {history.length} sessions kept for good")
+      && panel.includes('className="history-panel__all" onClick={() => setLogOpen(true)}')
+      && panel.includes("Open the logbook") && panel.includes("<em>{history.length}</em>")
+      && training.includes("const history = useMemo(") && !training.includes("workouts.slice") && !training.includes("splice(")
+      && training.includes("const [logOpen, setLogOpen] = useState(false);")
+      && training.includes("<SessionLogbook open={logOpen} onClose={() => setLogOpen(false)} sessions={history} onDelete={(w) => void removeWorkout(w)} />")
+      && readFileSync("src/components/SessionLogbook.tsx", "utf8").includes('description="Every session you finish is kept here for good — nothing is trimmed. Delete any you don\'t want, and it\'s gone for good."');
+  });
+  check("The logbook lists every finished session, grouped by month newest first, with totals; opening a session reveals every set", (() => {
+    // 42 sessions across six months of two years, deliberately out of order, some of them timed holds.
+    const months = ["2025-07", "2025-08", "2026-10", "2026-11", "2026-12", "2027-01"];
+    const sessions: WorkoutSession[] = [];
+    // Seven sessions a month, in date order, so each month's sessions are consecutive.
+    for (let i = 0; i < 42; i += 1) {
+      const month = months[Math.floor(i / 7)];
+      const day = String((i % 27) + 1).padStart(2, "0");
+      const timed = i % 5 === 0;
+      sessions.push({
+        id: `log-${i}`,
+        date: `${month}-${day}`,
+        title: `Session ${i}`,
+        startedAt: 1_700_000_000_000 + i * 1000,
+        exercises: timed
+          ? [{ exerciseId: "plank", sets: [{ reps: 0, weight: 0, seconds: 60 }] }]
+          : [{ exerciseId: "bench", sets: [{ reps: 8, weight: 40 }, { reps: 8, weight: 40 }] }],
+      });
+    }
+    const undated: WorkoutSession = { id: "log-undated", date: "not-a-date", title: "Undated session", exercises: [] };
+    const groups = groupSessionsByMonth(sessions);
+    const withUndated = groupSessionsByMonth([...sessions, undated]);
+    const flat = groups.flatMap((g) => g.sessions);
+    const labels = groups.map((g) => g.label);
+    const desc = flat.every((w, i) => i === 0 || (flat[i - 1].startedAt ?? 0) >= (w.startedAt ?? 0));
+    const monthKeys = groups.map((g) => g.key);
+    const helpers = sessionMonthKey("2026-12-24") === "2026-12" && sessionMonthKey("not-a-date") === "earlier" && sessionMonthLabel("2026-12") === "December 2026" && sessionMonthLabel("2027-01") === "January 2027" && sessionMonthLabel("earlier") === "Earlier";
+
+    const html = renderToStaticMarkup(createElement(LogbookBody, { sessions }));
+    const emptyHtml = renderToStaticMarkup(createElement(LogbookBody, { sessions: [] }));
+    const closedHtml = renderToStaticMarkup(createElement(SessionLogbook, { open: false, onClose: () => undefined, sessions }));
+    const everyTitle = sessions.every((w) => html.includes(`<strong>${w.title}</strong>`));
+    const rows = (html.match(/logbook-row__toggle/g) ?? []).length;
+    const monthHeads = (html.match(/<section class="logbook__month"/g) ?? []).length;
+    const setPills = (html.match(/logbook-pill/g) ?? []).length;
+    // Session i is timed when i % 5 === 0 → 9 timed sessions; the rest carry 2 sets each.
+    const timedCount = sessions.filter((w) => w.exercises[0]?.exerciseId === "plank").length;
+    const timedSets = timedCount;
+    const repSets = (42 - timedCount) * 2;
+    const setsTotal = timedSets + repSets;
+    // Each rep session is 8 reps × 40 kg twice → 640 kg of volume.
+    const volume = (42 - timedCount) * 640;
+    return helpers && groups.length === 6 && flat.length === sessions.length && desc && timedCount === 9
+      && withUndated.length === 7 && withUndated[withUndated.length - 1].label === "Earlier" && withUndated[withUndated.length - 1].sessions[0].id === "log-undated"
+      && monthKeys[0] === "2027-01" && labels[0] === "January 2027" && labels[labels.length - 1] === "July 2025"
+      && labels.includes("December 2026")
+      && groups.find((g) => g.key === "2026-12")?.sessions.length === 7
+      && everyTitle && rows === sessions.length && monthHeads === 6
+      && html.includes(", newest first. Open a session to see every set in it.") && html.includes('class="logbook__note"')
+      && html.includes(">42</dd>") && html.includes(">Logging since</dt>") && html.includes('class="logbook__since">July 2025</dd>') && html.includes("2,640") === false
+      && html.includes(`${setsTotal.toLocaleString()}`) && html.includes(`${volume.toLocaleString()}`)
+      && !html.includes("logbook-row__sets") && setPills === 0
+      && html.includes("Every session you finish") === false
+      && emptyHtml.includes("No sessions yet") && emptyHtml.includes("Finished sessions stay in your logbook for good.") && !emptyHtml.includes("logbook__month")
+      && closedHtml === "";
+  })());
+  check("Saved sessions can be deleted one at a time: a trash button on every logbook row and history row, a destructive confirm first, and only that session leaves the log", (() => {
+    const logbookSrc = readFileSync("src/components/SessionLogbook.tsx", "utf8");
+    const store = readFileSync("src/lib/store.ts", "utf8");
+    const bodyOf = (start: string) => training.slice(training.indexOf(start), training.indexOf("\n  };", training.indexOf(start)));
+    const removeBody = bodyOf("const removeWorkout = async (w: WorkoutSession) => {");
+    const confirmAt = removeBody.indexOf("const ok = await askConfirm({");
+    const destructiveAt = removeBody.indexOf("destructive: true,");
+    const updateAt = removeBody.indexOf("update((s) => ({ ...s, workouts: s.workouts.filter((x) => x.id !== w.id) }))");
+    const notifyAt = removeBody.indexOf('notify("Session deleted from your logbook.");');
+    const historyAt = training.indexOf('className="panel history-panel"');
+    const panel = historyAt > 0 ? training.slice(historyAt, training.indexOf("</section>", historyAt)) : "";
+
+    const keep = [{ id: "a", date: "2026-12-01", title: "Kept", exercises: [] }, { id: "b", date: "2026-12-02", title: "Deleted", exercises: [] }, { id: "c", date: "2026-12-03", title: "Also kept", exercises: [] }];
+    const after = normalizeState({ ...emptyState, workouts: keep.filter((w) => w.id !== "b") });
+    const backupAfter = backupData(after);
+    // The rows render a delete button only when the owner passes a delete handler.
+    const withDelete = renderToStaticMarkup(createElement(LogbookBody, { sessions: keep as WorkoutSession[], onDelete: () => undefined }));
+    const noDelete = renderToStaticMarkup(createElement(LogbookBody, { sessions: keep as WorkoutSession[] }));
+
+    return confirmAt > -1 && destructiveAt > confirmAt && updateAt > destructiveAt && notifyAt > updateAt
+      && removeBody.includes("title: \"Delete this session?\"")
+      && removeBody.includes("confirmLabel: \"Delete session\"")
+      && removeBody.includes("will be removed from your logbook for good. This cannot be undone.")
+      && removeBody.includes("if (!ok) return;") && updateAt > removeBody.indexOf("if (!ok) return;")
+      && removeBody.includes("if (!ok) return;") && updateAt > removeBody.indexOf("if (!ok) return;")
+      && /totalSets\(w\)/.test(removeBody) && /prettyDateKey\(w\.date\)/.test(removeBody)
+      && panel.includes("onClick={() => void removeWorkout(w)}") && panel.includes("Delete session: ${w.title}") && panel.includes('className="icon-btn history-list__del"')
+      && training.includes("<SessionLogbook open={logOpen} onClose={() => setLogOpen(false)} sessions={history} onDelete={(w) => void removeWorkout(w)} />")
+      && (logbookSrc.match(/onDelete\?: \(session: WorkoutSession\) => void;/g) ?? []).length === 2
+      && logbookSrc.includes("{onDelete && (") && logbookSrc.includes("onClick={() => onDelete(w)}")
+      && logbookSrc.includes("aria-label={`Delete saved session: ${w.title}, ${prettyDateKey(w.date)}`}") && logbookSrc.includes('title="Delete session"')
+      && logbookSrc.includes("<LogbookBody sessions={sessions} onDelete={onDelete} />")
+      // the toggle and the delete button are siblings, never nested buttons
+      && logbookSrc.indexOf('className="logbook-row__head"') > 0 && logbookSrc.indexOf('className="logbook-row__head"') < logbookSrc.indexOf('className="logbook-row__toggle"') && logbookSrc.indexOf('className="logbook-row__toggle"') < logbookSrc.indexOf('className="icon-btn logbook-row__delete"')
+      && (withDelete.match(/logbook-row__delete/g) ?? []).length === 3 && (withDelete.match(/logbook-row__toggle/g) ?? []).length === 3
+      && !noDelete.includes("logbook-row__delete") && (noDelete.match(/logbook-row__toggle/g) ?? []).length === 3
+      // deleting removes one session and keeps the rest; the store never trims anything by itself
+      && after.workouts.length === 2 && after.workouts.map((w) => w.id).join(",") === "a,c" && backupAfter.workouts.length === 2
+      && !/workouts\.filter|workouts\.splice|workouts\.slice/.test(store);
+  })());
+  check("A long workout log is kept whole on this device and in the email backup, and backups can carry thousands of sessions", (() => {
+    const workouts: WorkoutSession[] = Array.from({ length: 600 }, (_, i) => ({
+      id: `w${i}`,
+      date: `2026-${String((i % 12) + 1).padStart(2, "0")}-${String((i % 27) + 1).padStart(2, "0")}`,
+      title: `Push · day ${i}`,
+      startedAt: 1_700_000_000_000 + i * 86_400_000,
+      exercises: [{ exerciseId: "bench", sets: [{ reps: 8, weight: 40 + (i % 20) }, { reps: 8, weight: 42.5 }] }],
+    }));
+    const normalized = normalizeState({ ...emptyState, workouts });
+    const backup = backupData(normalized);
+    const worker = readFileSync("worker/index.ts", "utf8");
+    const backupSrc = readFileSync("src/lib/backup.ts", "utf8");
+    const store = readFileSync("src/lib/store.ts", "utf8");
+    return normalized.workouts.length === 600 && JSON.stringify(normalized.workouts) === JSON.stringify(workouts)
+      && backup.workouts.length === 600 && backup.workouts[599].id === "w599"
+      && store.includes("workouts: Array.isArray(parsed.workouts) ? parsed.workouts : [],") && !/workouts\s*=\s*workouts\.slice|workouts\.splice|workouts\.shift|workouts\.pop/.test(store)
+      && backupSrc.includes("workouts: state.workouts") && !/workouts\s*=\s*.*\.slice\(/.test(backupSrc)
+      && worker.includes("workouts: src.workouts") && worker.includes("const MAX_BODY_BYTES = 4 * 1024 * 1024;")
+      && worker.includes("application/vnd.github.raw+json") && worker.includes("(the limit is 4 MB)");
+  })());
+  check("Live session and logbook styles: ink console, paper stage, step buttons, set pills, logbook rows and button, responsive rail, reduced motion", () => {
+    const cssAll = readFileSync("src/styles/training.css", "utf8");
+    return cssAll.includes(".panel.session {") && cssAll.includes(".session__bar {") && cssAll.includes(".session-rail__list {") && cssAll.includes(".session-move.is-current {")
+      && cssAll.includes(".session-stage__head {") && cssAll.includes(".set-pill {") && cssAll.includes(".set-pill__no {") && cssAll.includes(".session-steps {")
+      && cssAll.includes(".session-step--prev:hover:not(:disabled) {") && cssAll.includes(".session-step--next {") && cssAll.includes(".session-step:disabled {")
+      && cssAll.includes(".session__foot {") && cssAll.includes(".session-discard {") && cssAll.includes(".session-finish {") && cssAll.includes(".session-empty {")
+      && cssAll.includes(".library-card__live {") && cssAll.includes(".history-panel__all {") && cssAll.includes(".history-panel__note {")
+      && cssAll.includes(".logbook {") && cssAll.includes(".logbook__totals {") && cssAll.includes(".logbook__month > h3 {") && cssAll.includes(".logbook-row__head {") && cssAll.includes(".logbook-row__toggle {") && cssAll.includes(".logbook-row__delete {") && cssAll.includes(".logbook-row__sets {") && cssAll.includes(".logbook-pill {") && cssAll.includes(".history-list__del {")
+      && cssAll.includes("@media (max-width: 980px) {\n  .session__body {") && cssAll.includes("flex-direction: row;\n    gap: 6px;\n    overflow-x: auto;") && cssAll.includes("@media (pointer: coarse) {\n  .session-move__remove {")
+      && cssAll.includes("@media (prefers-reduced-motion: reduce) {\n  .live-dot {\n    animation: none;") && cssAll.includes("@media (prefers-reduced-motion: reduce) {\n  .history-panel__all,");
+  });
+  check("README documents the live session console, Previous / Next exercise, no moves added mid-session, the forever Logbook and the 4 MB backup", (() => {
+    const readme = readFileSync("README.md", "utf8");
+    const flat = readme.replace(/\s+/g, " ");
+    return readme.includes("## Live session and logbook")
+      && flat.includes("**Previous** and **Next exercise** step the logger through the moves in the session")
+      && flat.includes("A live session cannot have moves added to it: there is no exercise picker inside the session")
+      && flat.includes("the library shows **Session live** instead of a start button")
+      && flat.includes("Every finished session is kept for good.")
+      && flat.includes("**Open the logbook** opens the **Logbook**, which lists every session ever saved, grouped by month (newest first)")
+      && flat.includes("A backup can be up to **4 MB**") && flat.includes("re-reads the same file as raw bytes")
+      && flat.includes("Finished sessions are only removed when you delete them.") && flat.includes("Every row in the logbook and in the **Session history** panel has a delete button (the trash icon)")
+      && !readme.includes("or added to a session, FORM shows a safety warning");
   })());
   check("Timed logger: rep-less moves get a countdown ring with start, pause, resume, reset, hold-time stepper and Log hold; reps stay untouched", () => {
     return training.includes("type HoldTimer = { total: number; left: number; endsAt: number | null };")

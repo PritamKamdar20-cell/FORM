@@ -83,7 +83,7 @@ function makeFakes() {
   const repo: Repo = new Map();
   const calls: string[] = [];
   const me = { email_addresses: [{ id: "ema_primary", email_address: "Asha@Example.com" }, { id: "ema_other", email_address: "other@example.com" }], primary_email_address_id: "ema_primary" };
-  const state = { meStatus: 200, me, ghStatus: 0, ghString: "", conflictOnce: false, jwksDown: false, meCalls: 0, ghToken: "gh_test" };
+  const state = { meStatus: 200, me, ghStatus: 0, ghString: "", conflictOnce: false, jwksDown: false, meCalls: 0, rawCalls: 0, ghToken: "gh_test" };
   const repoPath = (url: string) => url.replace("https://api.github.com/repos/owner/form-backups/contents/", "").replace(/\?ref=.*$/, "");
   const fetchImpl = async (input: string, init: RequestInit = {}): Promise<Response> => {
     const method = (init.method ?? "GET").toUpperCase();
@@ -106,6 +106,16 @@ function makeFakes() {
       const existing = repo.get(key);
       if (method === "GET") {
         if (!existing) return Response.json({ message: "Not Found" }, { status: 404 });
+        // Like GitHub: the raw media type returns the bytes; JSON inlines
+        // content only up to 1 MB and answers `encoding: "none"` above that.
+        const accept = new Headers(init.headers).get("accept") ?? "";
+        if (accept.includes("application/vnd.github.raw")) {
+          state.rawCalls += 1;
+          return new Response(existing.text, { status: 200, headers: { "content-type": "application/json" } });
+        }
+        if (Buffer.byteLength(existing.text, "utf8") > 1024 * 1024) {
+          return Response.json({ type: "file", sha: existing.sha, encoding: "none", content: "", size: Buffer.byteLength(existing.text, "utf8") });
+        }
         const b64 = Buffer.from(existing.text, "utf8").toString("base64");
         return Response.json({ type: "file", sha: existing.sha, encoding: "base64", content: b64.replace(/(.{60})/g, "$1\n") });
       }
@@ -326,8 +336,9 @@ check("cleanData rejects missing or misshapen fields", cleanData(null) === null 
 
   const bad = await handle(req("PUT", "/api/backup", token, { data: { food: "nope" } }), envFor(), deps(f));
   check("PUT with a bad body → 400 and nothing stored", bad.status === 400 && f.repo.size === 0);
-  const big = await handle(req("PUT", "/api/backup", token, { data: { ...backupData(state), water: { big: "x".repeat(600 * 1024) } } }), envFor(), deps(f));
-  check("PUT over 512 KB → 413", big.status === 413 && (await big.json()).error === "too_large" && f.repo.size === 0);
+  const big = await handle(req("PUT", "/api/backup", token, { data: { ...backupData(state), water: { big: "x".repeat(5 * 1024 * 1024) } } }), envFor(), deps(f));
+  const bigBody = await big.json();
+  check("PUT over 4 MB → 413", big.status === 413 && bigBody.error === "too_large" && /4 MB/.test(bigBody.message ?? "") && f.repo.size === 0);
 
   const put = await handle(req("PUT", "/api/backup", token, { data: { ...backupData(state), account: { userId: "user_2abc" } } }), envFor(), deps(f));
   const saved = await put.json();
@@ -387,6 +398,41 @@ check("cleanData rejects missing or misshapen fields", cleanData(null) === null 
   const del = await handle(req("DELETE", "/api/backup", token), envFor(), deps(f));
   const del2 = await handle(req("DELETE", "/api/backup", token), envFor(), deps(f));
   check("DELETE removes the file, and again reports nothing to delete", del.status === 200 && (await del.json()).deleted === true && !f.repo.has("users/asha%40example.com.json") && del2.status === 200 && (await del2.json()).deleted === false);
+}
+
+/* ----------------------------------- 3b. a long workout log beyond 1 MB */
+
+{
+  const f = makeFakes();
+  const token = await signToken({ email: "Asha@Example.com" });
+  // 5,000 finished sessions is decades of training — past GitHub's 1 MB inline limit.
+  const sessions = Array.from({ length: 5000 }, (_, i) => ({
+    id: `w${i}`,
+    date: `2026-01-01`,
+    title: `Push day ${i}`,
+    exercises: [
+      { exerciseId: "bench", sets: [{ reps: 8, weight: 40 + (i % 30), done: true }, { reps: 8, weight: 42.5, done: true }] },
+      { exerciseId: "plank", sets: [{ seconds: 60, done: true }] },
+    ],
+  }));
+  const state = sampleState({ workouts: sessions });
+  const payload = { ...backupData(state), profile: { ...state.profile, name: "Asha Rao" } };
+  const text = JSON.stringify(payload);
+  check("the long-log fixture is over 1 MB", Buffer.byteLength(text, "utf8") > 1024 * 1024, String(Buffer.byteLength(text, "utf8")));
+  const put = await handle(req("PUT", "/api/backup", token, { data: payload }), envFor(), deps(f));
+  check("a log over 1 MB still saves (200)", put.status === 200);
+  const stored = f.repo.get("users/asha%40example.com.json");
+  check("every session is stored, none trimmed", !!stored && (JSON.parse(stored.text) as BackupFile).data.workouts.length === 5000);
+  const get = await handle(req("GET", "/api/backup", token), envFor(), deps(f));
+  const got = await get.json();
+  check("a log over 1 MB loads back in full via the raw fallback", get.status === 200 && f.state.rawCalls === 1 && got.backup.data.workouts.length === 5000 && got.backup.data.workouts[4999].id === "w4999" && canonicalJson(got.backup.data) === canonicalJson(payload));
+
+  // Over the 4 MB ceiling is still refused.
+  const huge = { ...payload, workouts: [...sessions, ...sessions, ...sessions, ...sessions] };
+  const tooBig = await handle(req("PUT", "/api/backup", token, { data: huge }), envFor(), deps(f));
+  check("a log over 4 MB is refused with 413", tooBig.status === 413 && Buffer.byteLength(JSON.stringify(huge), "utf8") > 4 * 1024 * 1024);
+  const still = await handle(req("GET", "/api/backup", token), envFor(), deps(f));
+  check("the refused save left the stored log untouched", still.status === 200 && (await still.json()).backup.data.workouts.length === 5000);
 }
 
 /* ------------------------------------------- 4. email from Clerk /v1/me */

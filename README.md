@@ -17,7 +17,7 @@ Built with React 19, TypeScript and Vite.
 - **Nutrition** — calorie and macro summary, meals, seven-day chart, water today, and a food library / custom-entry log.
 - **Water** — daily hydration goal, logged a glass at a time.
 - **Training** — split into four divisions:
-  - **Gym / calisthenics** — live session logger and **Custom session + split** (below), plus the exercise library with a reference photo and an anatomy plate showing the worked muscles (red = primary, yellow = supporting).
+  - **Gym / calisthenics** — live session console, **Custom session + split** (below), and the **Logbook** with every session ever finished, plus the exercise library with a reference photo and an anatomy plate showing the worked muscles (red = primary, yellow = supporting).
   - **Games** — team and racket sports such as football, cricket, basketball, badminton and tennis.
     Pin a game (the pin on its card) to keep it at the top of the list.
   - **Yoga** — ready-made yoga flows, **Custom flow** (below), the yoga pose library, and a log for
@@ -72,13 +72,41 @@ suggested time or your last logged hold), press **Start**, pause, resume or rese
 **Log hold** when the countdown ends. Holds are stored in seconds with no weight, so they count as
 sets but add nothing to volume; session history leaves out "kg" when a session had no weight.
 
-Before an exercise or yoga pose is started or added to a session, FORM shows a safety warning:
+Before an exercise or yoga pose is started, FORM shows a safety warning:
 the same basic warning for every move (warm up, move with control, stop on sharp or joint pain,
 chest pain, dizziness, unusual breathlessness or numbness, and check with a doctor first if you
 are pregnant, under 18, over 65, recovering from injury or surgery, or have a heart,
 blood-pressure, joint or bone condition) and a list of who should skip or check first for that
 move or pose. When a whole flow or plan day is about to start, the warning lists every move in
 it. Cancelling does nothing. This is general guidance, not medical advice.
+
+## Live session and logbook
+
+An active session is a dark console card above the rest of Training. Its top bar shows the session
+name, a ticking clock and running totals (**Sets**, **Kg lifted**, **Move n / N**). Below it, the
+**moves rail** lists only the exercises already in this session, in order, with the live one marked
+(vertical on desktop; a swipeable strip on tablet and phone); the trash icon on a move removes it
+from the session after a confirmation. The **stage** on the right is the logger for the current
+move: its sets so far as numbered pills (click a pill to delete that set), the form hint, the
+reps/weight steppers or the countdown ring for timed moves, **Log set** / **Log hold**, and the
+rest timer after each set. **Previous** and **Next exercise** step the logger through the moves
+in the session and show the neighbouring move's name; they are disabled on the first and last
+move. The footer holds **Discard session** (asks first) and **Finish session**, which saves the
+session to history.
+
+A live session cannot have moves added to it: there is no exercise picker inside the session, and
+the library shows **Session live** instead of a start button while one is running. Finish or
+discard the session, then start the next one from a split, the library or **Custom session**.
+
+Every finished session is kept for good. `state.workouts` is never trimmed on this device or in
+the email backup. The **Session history** panel on Training shows the newest five; below them,
+**Open the logbook** opens the **Logbook**, which lists every session ever saved, grouped by
+month (newest first) with totals for sessions, sets, volume and the month logging began. Open any
+session in the logbook to see its moves and every set logged in it.
+
+Finished sessions are only removed when you delete them. Every row in the logbook and in the
+**Session history** panel has a delete button (the trash icon); it asks for confirmation first,
+then removes that one session from the device, the logbook and the email backup for good.
 
 ## Winter Arc challenges (November–February)
 
@@ -445,6 +473,10 @@ new device brings everything back. Signed out, nothing leaves the browser.
 - The backup is one JSON file per email: `users/<email>.json` (for example
   `users/asha%40example.com.json`) in the backup GitHub repository, read and written through the
   GitHub Contents API.
+- The whole workout log goes into the backup with no trimming. A backup can be up to **4 MB**
+  (the Worker answers `413 too_large` above that): roughly five thousand sessions of sets and
+  holds. GitHub's contents API only inlines files up to 1 MB, so for a longer backup the Worker
+  re-reads the same file as raw bytes; a log that grows past 1 MB keeps loading on a new device.
 - On sign-in the app reads the backup. A device with nothing saved yet loads it straight away. A
   device that already has its own data is asked **Load your saved data?** first; Cancel keeps the
   device's data and the Profile card then offers **Back up this device** and **Load saved data**.

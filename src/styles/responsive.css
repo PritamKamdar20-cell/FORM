@@ -259,14 +259,6 @@
     height: 13px;
   }
 
-  .active-session__grid {
-    grid-template-columns: 1fr;
-  }
-
-  .set-pills {
-    max-width: 50%;
-  }
-
   .train-grid {
     grid-template-columns: 1fr;
   }
@@ -461,50 +453,6 @@
   .water-week__foot {
     grid-template-columns: 1fr;
     gap: 6px;
-  }
-
-  .active-session {
-    padding: 17px;
-  }
-
-  .active-session__head {
-    gap: 12px;
-  }
-
-  .active-stats {
-    gap: 16px;
-    width: 100%;
-    padding-top: 0;
-    border-top: 1px solid var(--line);
-    padding-top: 10px;
-  }
-
-  .active-exercise {
-    flex-wrap: wrap;
-  }
-
-  .set-pills {
-    max-width: 100%;
-    justify-content: flex-start;
-    padding-top: 0;
-    margin-left: 0;
-    width: 100%;
-  }
-
-  .set-logger {
-    padding: 14px;
-  }
-
-  .logger-inputs {
-    grid-template-columns: 1fr;
-  }
-
-  .logger-input .stepper {
-    min-height: 42px;
-  }
-
-  .rest-timer > div:nth-child(2) {
-    display: none;
   }
 
   .library-panel {

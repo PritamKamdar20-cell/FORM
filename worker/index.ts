@@ -61,7 +61,7 @@ export type WorkerDeps = {
 };
 
 const GITHUB_API = "https://api.github.com";
-const MAX_BODY_BYTES = 512 * 1024;
+const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const JWKS_MIN_AGE_MS = 30_000;
 
 function json(data: unknown, status = 200, headers: Record<string, string> = {}): Response {
@@ -254,13 +254,33 @@ async function readBackup(cfg: RepoCfg, path: string, deps: WorkerDeps): Promise
   }
   if (res.status === 404) return { ok: true, sha: "", doc: null };
   if (!res.ok) return { ok: false, status: 502, error: "github_error", message: ghMessage(res.status, "reading the backup") };
-  const body = (await res.json().catch(() => null)) as { type?: string; sha?: string; content?: string } | null;
+  const body = (await res.json().catch(() => null)) as
+    | { type?: string; sha?: string; content?: string; encoding?: string; size?: number }
+    | null;
   if (!body || body.type !== "file" || typeof body.sha !== "string" || typeof body.content !== "string") {
     return { ok: false, status: 502, error: "bad_backup", message: "The backup file in the repository could not be read." };
   }
+  // The contents API only inlines files up to 1 MB; a longer log comes back
+  // with an empty `content` and `encoding: "none"`. Fetch the same file as raw
+  // bytes instead, so a log that grows past 1 MB keeps loading.
+  let text: string;
+  if (body.content.length > 0 && body.encoding !== "none") {
+    text = fromBase64(body.content);
+  } else {
+    let rawRes: Response;
+    try {
+      rawRes = await deps.fetch(contentsUrl(cfg, path), {
+        headers: { ...ghHeaders(cfg.token), accept: "application/vnd.github.raw+json" },
+      });
+    } catch {
+      return { ok: false, status: 502, error: "github_unreachable", message: "GitHub could not be reached. Check your connection and try again." };
+    }
+    if (!rawRes.ok) return { ok: false, status: 502, error: "github_error", message: ghMessage(rawRes.status, "reading the backup") };
+    text = await rawRes.text().catch(() => "");
+  }
   let doc: unknown = null;
   try {
-    doc = JSON.parse(fromBase64(body.content));
+    doc = JSON.parse(text);
   } catch {
     doc = null;
   }
@@ -521,7 +541,7 @@ export async function handleBackup(request: Request, env: Env, deps: WorkerDeps)
   // PUT: the browser sends { data } and the API stamps who and when.
   const raw = await request.text();
   if (new TextEncoder().encode(raw).length > MAX_BODY_BYTES) {
-    return fail(413, "too_large", "This backup is too large to save (the limit is 512 KB).");
+    return fail(413, "too_large", "This backup is too large to save (the limit is 4 MB).");
   }
   let body: { data?: unknown } | null = null;
   try {
