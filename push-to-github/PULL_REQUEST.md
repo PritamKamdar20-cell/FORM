@@ -1,6 +1,6 @@
 # Pull request: Winter Arc from YouTube every month, forever season records, and viewer-challenge picks
 
-**Branch:** `main` (21 commits on top of `e7d294b`; bundle `form-main.bundle` is at `2563850`)
+**Branch:** `main` (23 commits on top of `e7d294b`; bundle `form-main.bundle` is at `c1b20ba`)
 
 ## Title
 
@@ -29,29 +29,35 @@ Winter Arc: automatic monthly YouTube picks, a record kept for every season, and
 19. `842bb1d` Show positive Winter Arc feedback as reviews at the place of Winter Arc, masking bad words without hiding any feedback
 20. `c9dfa97` Refresh the push bundle and pull request notes
 21. `2563850` Keep Winter Arc feedback for one month, then clear it from saved data, reviews and the profile
+22. `b55fe33` Refresh the push bundle and pull request notes
+23. `c1b20ba` Keep Winter Arc feedback until 31 March after the season, then clear it for the whole season
 
 ## What changes
 
-### Winter Arc feedback lasts one month (`2563850`)
+### Winter Arc feedback lasts until 31 March after the season (`c1b20ba`)
 
-- **One month, then cleared**: each feedback entry stays for one calendar
-  month after it was saved (`at`), counted in UTC and clamped to the last
-  day of a shorter month (31 January → 28/29 February). Once that month is
-  up the entry is removed from saved data — on load, whenever a season's
-  counts change, when new feedback is added, and on backup (the Worker drops
-  expired entries before storing a backup and uses the request clock).
-- **No longer shown anywhere**: expired feedback disappears from Today's
-  "Winter Arc reviews" block (which disappears entirely when a season has no
-  live feedback left) and from Profile's Winter Arc record card.
-- **Counts stay for good**: only the feedback expires — the season's
+- **Kept through the arc and March, cleared on 31 March**: every feedback
+  entry from a Winter Arc season (November–February) stays until 31 March,
+  00:00 UTC, of the year the season ends (Winter Arc 2026–27 → 31 March
+  2027) — no matter whether it was saved in November or in February. From
+  then the season's feedback is removed from saved data — on load, whenever
+  a season's counts change, when new feedback is added, and on backup (the
+  Worker drops cleared feedback before storing a backup, using the request
+  clock).
+- **No longer shown anywhere**: cleared feedback disappears from Today's
+  "Winter Arc reviews" block (the block goes away entirely) and from
+  Profile's Winter Arc record card.
+- **Counts stay for good**: only the feedback is cleared — the season's
   `done`, `total`, `complete` and `auto` and its completion mark are kept.
-- Checks: app checks 328/328, backup checks 108/108, type-check clean
+  (An earlier commit `2563850` made each entry last one month from when it
+  was saved; `c1b20ba` replaces that with the 31 March season cutoff.)
+- Checks: app checks 328/328, backup checks 109/109, type-check clean
   (app + Worker), lint 0 errors, build OK; verified in a headless browser
-  on desktop and phone widths with two old (20–21 Jan 2027) and two fresh
-  (23–24 Feb 2027) entries: the old ones were pruned from localStorage and
-  absent from Today and Profile while ticks and counts stayed, the fresh
-  ones still showed as a masked review and in Profile, and the result was
-  the same after reload.
+  on desktop and phone widths with four entries saved in Nov, Dec, Jan and
+  Feb: shown (November entry included, bad words masked) on 25 Feb 2027 and
+  on 30 Mar 2027 23:59:30 UTC; on 31 Mar 2027 00:00:30 UTC the reviews
+  block and Profile feedback were gone and localStorage held no `feedback`
+  key, while ticks and the 4-of-20 completed counts stayed; no page errors.
 
 ### Winter Arc reviews (`842bb1d`)
 
