@@ -1,6 +1,6 @@
 # Pull request: Winter Arc from YouTube every month, forever season records, and viewer-challenge picks
 
-**Branch:** `main` (11 commits on top of `e7d294b`; bundle `form-main.bundle` is at `1480ce5`)
+**Branch:** `main` (12 commits on top of `e7d294b`; bundle `form-main.bundle` is at `46aff8b`)
 
 ## Title
 
@@ -19,10 +19,11 @@ Winter Arc: automatic monthly YouTube picks, a record kept for every season, and
 9. `8cc37d6` Allow repicking November and December Winter Arc picks from a queued KV request
 10. `200832d` Refresh the push bundle
 11. `1480ce5` Keep every Winter Arc season's record for good, labelled by season, and pick viewer-challenge videos
+12. `46aff8b` Refresh the built-in Winter Arc 2026–27 list to 20 real viewer-challenge videos
 
 ## What changes
 
-### Winter Arc, latest state (`1480ce5`)
+### Winter Arc, latest state (`46aff8b`)
 
 - **Monthly picks from YouTube**: the Worker's daily job (`worker/winterArc.ts`,
   cron `0 6 * * *` UTC) picks 5 fresh videos per month on 20 unique topics
@@ -34,8 +35,9 @@ Winter Arc: automatic monthly YouTube picks, a record kept for every season, and
   least 90 seconds, no Shorts, topic keywords or "Winter Arc" in the title,
   no repeated video, channel or topic across the season.
 - **Viewer-challenge videos only** (`1480ce5`): a title must hand a challenge
-  to the viewer ("you", "your", "try", "join", "accept", "who's in"…) and
-  creator-diary titles ("I did 75 Soft for 30 days", results, transformation,
+  to the viewer ("you", "your", "try", "join", "accept", "who's in"…) or be
+  a rules / how-to explainer ("75 Soft Challenge Rules Explained", "How to
+  Start Journaling"); the 75 Soft query is "75 soft challenge rules". Creator-diary titles ("I did 75 Soft for 30 days", results, transformation,
   before-and-after, recap) are rejected unless the title also invites the
   viewer in ("challenge yourself", "join me", "try this challenge", "your
   turn"…). The search queries ask for challenges in every topic (for example
@@ -70,8 +72,14 @@ Winter Arc: automatic monthly YouTube picks, a record kept for every season, and
 - **Completion window**: ticks and Mark as complete open only on 18 February
   and run to the last day of February (28, or 29 in leap years). Before that,
   ticks are disabled and the card says when ticking opens.
-- **Fallback**: if the API returns nothing (local dev or missing KV), the
-  card falls back to the hand-picked edition in `src/data/winterArc.ts`.
+- **Fallback** (`46aff8b`): if the API returns nothing (local dev or missing
+  KV), the card falls back to the hand-picked edition in
+  `src/data/winterArc.ts`. The built-in 2026–27 edition was refreshed on
+  31 December 2026 to **20 challenges — 5 November, 5 December, 5 January,
+  5 February** — one real YouTube video per topic, each uploaded in the two
+  weeks before the refresh, each about taking the challenge on (rules
+  explainers, habit plans, fresh-start challenges), all checked with YouTube's
+  oEmbed.
 
 ### Earlier commits in this branch
 
@@ -93,5 +101,8 @@ Winter Arc: automatic monthly YouTube picks, a record kept for every season, and
   writes `arcRecords["2026–27"]`; with the API then switched off, Profile
   after reload still lists "Winter Arc 2026–27" with its saved counts, and
   saved state contains no video id.
+- Browser pass at 31 December 2026 with the API off: Today shows the
+  refreshed built-in list (November 0/5, December 0/5, January and February
+  locked), with the new YouTube links.
 - Not verified here: the live Worker/KV picks (no Cloudflare credentials in
   this workspace) and Adsterra fill (needs approved zones).
