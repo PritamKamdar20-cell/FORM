@@ -22,9 +22,10 @@
  *   Short or clip (at least 90 seconds) and is not a speech, podcast or
  *   compilation.
  * - The video hands a challenge to the viewer ("try this for 30 days", "join
- *   the challenge", "you should..."), not a diary of the creator completing
- *   it ("I did 75 Soft for 30 days", results / transformation / recap titles
- *   are turned away).
+ *   the challenge", "you should...", or a rules / how-to explainer such as
+ *   "75 Soft Challenge Rules Explained"), not a diary of the creator
+ *   completing it ("I did 75 Soft for 30 days", results / transformation /
+ *   recap titles are turned away).
  * - The title has to match the topic or say "Winter Arc"; the topic decides
  *   the one-line challenge task.
  *
@@ -65,7 +66,7 @@ export const ARC_TOPIC_PLANS: Record<WinterArcMonthId, ArcTopic[]> = {
     { id: "workout-streak", label: "Workout streak", query: "30 day workout challenge", keywords: ["workout", "gym", "exercise", "training"], task: "Move for 30 minutes every day this month — home workout, gym or a brisk walk." },
   ],
   january: [
-    { id: "75-soft", label: "75 Soft", query: "75 soft challenge", keywords: ["75 soft", "75soft"], task: "Start 75 Soft: 45 minutes of movement, 3 L of water, 10 pages, no alcohol." },
+    { id: "75-soft", label: "75 Soft", query: "75 soft challenge rules", keywords: ["75 soft", "75soft"], task: "Start 75 Soft: 45 minutes of movement, 3 L of water, 10 pages, no alcohol." },
     { id: "project-50", label: "Project 50", query: "project 50 challenge", keywords: ["project 50", "project50"], task: "Try Project 50: up before 8, no phone for the first hour, an hour of movement." },
     { id: "dry-january", label: "Dry January", query: "dry january", keywords: ["dry january", "alcohol", "sober"], task: "Go alcohol-free for January." },
     { id: "journaling", label: "Journaling", query: "journaling daily habit", keywords: ["journal"], task: "Write five minutes every night: one win, one lesson, tomorrow's one job." },
@@ -197,13 +198,16 @@ const DISCOURAGED = ["motivational speech", "speeches", "compilation", "podcast"
 
 /**
  * The video has to hand a challenge to the viewer: second person ("you",
- * "your", "yourself") or an invitation ("try", "join", "accept", "start",
- * "challenge yourself", "who's in"...). A title without any of these is about
- * the creator, not the viewer, and is not picked.
+ * "your", "yourself"), an invitation ("try", "join", "accept", "start",
+ * "challenge yourself", "who's in"...) or a rules / how-to explainer that
+ * lays the challenge out for the viewer ("75 Soft Challenge Rules Explained",
+ * "How to Start Journaling", "step-by-step plan"). A title without any of
+ * these is about the creator, not the viewer, and is not picked.
  */
 const VIEWER_CUES: RegExp[] = [
   /\b(?:you|your|yours|yourself|yourselves|u|ur)\b/,
   /\b(?:try|join|accept|start|begin|commit|do this|let'?s|lets|who'?s in|who'?s with|your turn|here'?s (?:your|the|a) challenge|new challenge|challenge for)\b/,
+  /\b(?:challenge rules|daily rules|rules explained|explained|step[- ]by[- ]step|how to (?:start|begin|do|take)|guide|what to (?:track|do|eat|expect))\b/,
 ];
 /** A title that clearly gives the viewer a challenge to take on (scores higher). */
 const CHALLENGE_INVITE: RegExp[] = [
@@ -237,8 +241,9 @@ const CREATOR_DIARY: RegExp[] = [
  * Scores one video for one topic, or returns null when it must not be picked:
  * wrong id, already used, a Short, shorter than 90 seconds, published more
  * than 15 days before `now`, not about this topic or Winter Arc at all, not
- * addressed to the viewer (no "you" / "try" / "join"), or a creator diary
- * ("I did it", results, transformation) without an explicit challenge invite.
+ * addressed to the viewer (no "you" / "try" / "join" / rules explainer), or a
+ * creator diary ("I did it", results, transformation) without an explicit
+ * challenge invite.
  */
 export function scoreArcVideo(
   video: ArcVideo,

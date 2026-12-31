@@ -146,7 +146,9 @@ document per season (`arc-picks:v2:<season>`, expiring after 400 days) and a dai
 - Each pick is one video for one topic from `ARC_TOPIC_PLANS` (five per month, twenty in all), and
   the title must match the topic or say "Winter Arc". The video has to **give a challenge to the
   viewer**, not show the creator completing one: a title needs a second-person or invitation cue
-  ("you", "your", "try", "join", "accept", "who's in"…) and creator-diary titles ("I did 75 Soft
+  ("you", "your", "try", "join", "accept", "who's in"…) or be a rules / how-to explainer
+  ("75 Soft Challenge Rules Explained", "How to Start Journaling", "step-by-step plan"), and
+  creator-diary titles ("I did 75 Soft
   for 30 days", results, transformation, before-and-after, recap) are turned away unless the title
   also invites the viewer in ("challenge yourself", "join me", "try this challenge", "your turn"…).
   The search queries ask for challenges in every topic (for example "winter arc challenge",
@@ -197,7 +199,9 @@ A month's picks can be redone without editing the picks document. The queue is o
    request or cron run.
 
 **Fallback list (hand-picked data).** When no picks exist for a season, the app shows
-`src/data/winterArc.ts`. It is refreshed in two rhythms:
+`src/data/winterArc.ts`. The built-in `2026–27` edition currently lists 20 challenges — 5 for
+November, 5 for December, 5 for January and 5 for February, one per topic, each video about taking
+the challenge on — and was refreshed on 31 December 2026. It is refreshed in two rhythms:
 
 **Every November — a new edition.** Add a new edition at the top of `WINTER_ARC_EDITIONS` so
 the fallback follows that winter's trends:
