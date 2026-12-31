@@ -126,13 +126,13 @@ edition in `src/data/winterArc.ts` instead.
   where `key` is the tick it was written for (`2026–27:pick-february-3` or
   `2026–27:arc-complete`) — still no video id or title. Unknown changes are dropped and the note
   is trimmed on load and on backup, like every other saved field.
-- **Feedback lasts one month.** Each feedback entry stays for one calendar month after it was
-  saved (`at`), counted in UTC and clamped to the last day of a shorter month (31 January →
-  28/29 February). Once that month is up the entry is cleared: it is dropped from saved data when
-  the app loads, when a season's counts change, when new feedback is added, and on backup (the
-  Worker drops expired entries before storing a backup), and it no longer shows in Today's
-  reviews block or in Profile. The season's counts and completion stay for good — only the
-  feedback expires.
+- **Feedback lasts until 31 March after the season.** A season's feedback is kept through Winter
+  Arc (November–February) and the rest of March, then cleared on 31 March, 00:00 UTC, of the year
+  the season ends (Winter Arc 2026–27 → 31 March 2027) — no matter whether an entry was saved in
+  November or in February. From then it is removed from saved data: dropped when the app loads,
+  when a season's counts change, when new feedback is added, and on backup (the Worker drops
+  cleared feedback before storing a backup). It also stops showing in Today's reviews block and
+  in Profile. The season's counts and completion stay for good — only the feedback is cleared.
 - **Reviews at the place of Winter Arc.** As soon as a season has feedback, the bottom of the
   Today Winter Arc card shows a **Winter Arc reviews** block ("What changed after Winter Arc
   2026–27"). Only positive feedback is shown there, newest first, as review cards with the
@@ -143,17 +143,16 @@ edition in `src/data/winterArc.ts` instead.
   ("better", "more energy", "amazing", "helped"…); bad words are masked first and never count
   against it. Feedback that is not positive is not shown as a review but is **not hidden**: it
   stays listed in Profile and the block says how many more entries are kept as plain feedback.
-  After the season ends the block keeps showing the most recent season with feedback. Entries
-  older than a month are gone (see above), and when every entry in a season has expired the block
-  disappears.
+  After the season ends the block keeps showing the most recent season with feedback, right up to
+  30 March; on 31 March that season's feedback is cleared (see above) and the block disappears.
 - Profile has a **Winter Arc record** card listing every season, newest first. A season marked
   complete shows a tick, "Challenge completed · x of y tried" and a Completed tag; the others show
   how many of their challenges were completed. Automatic seasons count their pick ticks, so the
   record stays a count of completed challenges even though no video is ever saved in user data.
   When feedback was saved for a season, it is listed under that season too: "What changed", the
   challenge label ("February challenge 3", "Whole arc" or the hand-picked challenge name), the
-  picked change pills and any note — with bad words masked there too, never removed. Feedback
-  older than a month is no longer listed; the season and its counts stay.
+  picked change pills and any note — with bad words masked there too, never removed. Once the
+  season's feedback is cleared on 31 March it is no longer listed; the season and its counts stay.
 - Every season's record is kept **for good, labelled by its season** (for example
   "Winter Arc 2026–27"). The card copies each season's counts and completion mark into your saved
   data as `arcRecords["2026–27"] = { done, total, complete, auto }` (plus the optional `feedback`

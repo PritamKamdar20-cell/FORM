@@ -1064,18 +1064,20 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
     { key: `${season}:pick-february-3`, changes: ["Sharper focus"], note: "This shit is amazing, my focus is better.", at: A3 },
     { key: `${season}:arc-complete`, changes: [], note: "I walked every day.", at: A4 },
   ];
-  const reviews = arcReviews(fbList, FEB_NOW);
+  const reviews = arcReviews(fbList, season, FEB_NOW);
   check("arcReviews keeps only positive feedback, newest first, labelled by challenge, with bad words masked and the rest of the note kept", JSON.stringify(reviews) === JSON.stringify([
     { key: `${season}:pick-february-3`, label: "February challenge 3", changes: ["Sharper focus"], note: "This s*** is amazing, my focus is better.", at: A3 },
     { key: `${season}:pick-february-1`, label: "February challenge 1", changes: ["More energy"], note: "Felt great, honestly.", at: A1 },
-  ]) && arcReviews([], FEB_NOW).length === 0 && arcReviews(undefined, FEB_NOW).length === 0, JSON.stringify(reviews).slice(0, 220));
+  ]) && arcReviews([], season, FEB_NOW).length === 0 && arcReviews(undefined, season, FEB_NOW).length === 0, JSON.stringify(reviews).slice(0, 220));
 
   const recA = { [season]: { done: 4, total: 20, complete: true, auto: true, feedback: fbList } };
   const recB = { "2025–26": { done: 2, total: 20, complete: false, auto: false, feedback: [{ key: "2025–26:arc-complete", changes: ["Better mood"], note: "Calmer.", at: A1 }] } };
   const boardA = arcReviewBoard(recA, season, FEB_NOW);
   check("arcReviewBoard shows the season the card is on when it has feedback, counts every entry saved (none hidden) and lists only the positive ones as reviews", !!boardA && boardA.season === season && boardA.saved === 4 && boardA.reviews.length === 2 && boardA.reviews[0].key === `${season}:pick-february-3`);
   const mixed = { ...recA, ...recB };
-  check("arcReviewBoard falls back to the most recent season with feedback when the card's season has none, and prefers the card's season when it has any — even if only non-positive", !!arcReviewBoard(mixed, "2027–28", FEB_NOW) && arcReviewBoard(mixed, "2027–28", FEB_NOW)!.season === season && arcReviewBoard(mixed, "2025–26", FEB_NOW)!.season === "2025–26" && arcReviewBoard(mixed, "2025–26", FEB_NOW)!.saved === 1 && arcReviewBoard({ "2025–26": { ...recB["2025–26"], feedback: [{ key: "2025–26:arc-complete", changes: ["Better mood"], note: "not good, I hated it", at: A1 }] } }, season, FEB_NOW)!.reviews.length === 0 && arcReviewBoard({}, season, FEB_NOW) === null && arcReviewBoard(undefined, season, FEB_NOW) === null);
+  // In February 2026 both 2025–26 (cleared 31 March 2026) and 2026–27 are still kept.
+  const BOARD_NOW = new Date(2026, 1, 25, 12).getTime();
+  check("arcReviewBoard falls back to the most recent season with feedback when the card's season has none, and prefers the card's season when it has any — even if only non-positive", !!arcReviewBoard(mixed, "2027–28", BOARD_NOW) && arcReviewBoard(mixed, "2027–28", BOARD_NOW)!.season === season && arcReviewBoard(mixed, "2025–26", BOARD_NOW)!.season === "2025–26" && arcReviewBoard(mixed, "2025–26", BOARD_NOW)!.saved === 1 && arcReviewBoard({ "2025–26": { ...recB["2025–26"], feedback: [{ key: "2025–26:arc-complete", changes: ["Better mood"], note: "not good, I hated it", at: A1 }] } }, season, BOARD_NOW)!.reviews.length === 0 && arcReviewBoard({}, season, FEB_NOW) === null && arcReviewBoard(undefined, season, FEB_NOW) === null);
 
   const arcApi = { state: emptyState, update: () => {}, now: new Date(2027, 1, 25, 12), picks: null } as unknown as { state: AppState; update: (fn: (s: AppState) => AppState) => void; now?: Date; picks?: WinterArcPicks | null };
   const noFbHtml = renderToStaticMarkup(createElement(WinterArcCard, arcApi));
@@ -1087,7 +1089,7 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
   check("Winter Arc card with only non-positive feedback shows no review cards but says the feedback is saved in Profile — nothing hidden", negHtml.includes("arc-reviews") && negHtml.includes("No positive reviews yet. Your 1 feedback entry is saved in Profile — nothing is hidden.") && !negHtml.includes('class="arc-reviews__item"') && !negHtml.includes("I hated every second"));
   const oneHtml = renderToStaticMarkup(createElement(WinterArcCard, { ...arcApi, state: { ...emptyState, arcRecords: { [season]: { done: 1, total: 20, complete: false, auto: true, feedback: fbList.slice(0, 1) } } } }));
   check("Winter Arc card says '1 positive review' in the singular and omits the plain-feedback line when every entry is a review", oneHtml.includes("1 positive review from your feedback") && !oneHtml.includes("arc-reviews__more") && !oneHtml.includes("more feedback"));
-  const oldSeasonHtml = renderToStaticMarkup(createElement(WinterArcCard, { ...arcApi, state: { ...emptyState, arcRecords: recB } }));
+  const oldSeasonHtml = renderToStaticMarkup(createElement(WinterArcCard, { ...arcApi, now: new Date(2026, 1, 25, 12), state: { ...emptyState, arcRecords: recB } }));
   check("After the season, the card keeps showing the most recent season's reviews at the place of Winter Arc, labelled by that season", oldSeasonHtml.includes("What changed after Winter Arc 2025–26") && oldSeasonHtml.includes("1 positive review from your feedback") && oldSeasonHtml.includes("“Calmer.”") && !oldSeasonHtml.includes("2026–27 ·"));
 
   const censorRecHtml = renderToStaticMarkup(createElement(WinterRecordCard, {
@@ -1103,73 +1105,80 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
   check("README explains Winter Arc reviews: positive feedback shown at the place of Winter Arc, bad words masked (f***), nothing hidden, the rest kept in Profile", readmeRev.includes("**Winter Arc reviews**") && readmeRev.includes("Only positive feedback is shown there") && readmeRev.includes("`f***`") && readmeRev.includes("**not hidden**") && readmeRev.includes("Profile"));
 }
 
-// Winter Arc feedback lasts one month: after that it is cleared from saved data, reviews and Profile; counts stay
+// Winter Arc feedback is kept until 31 March after the season, then cleared from saved data, reviews and Profile; counts stay
 {
   const season = "2026–27";
-  const jan31 = Date.UTC(2027, 0, 31, 10, 0, 0);
-  const febEnd = Date.UTC(2027, 1, 28, 10, 0, 0);
-  check("A feedback entry expires one calendar month (UTC) after it was saved, clamped to the last day of a shorter month", arcFeedbackExpiry(jan31) === febEnd && arcFeedbackExpiry(Date.UTC(2028, 0, 31, 10)) === Date.UTC(2028, 1, 29, 10) && arcFeedbackExpiry(Date.UTC(2027, 1, 20, 10)) === Date.UTC(2027, 2, 20, 10) && arcFeedbackExpiry(Date.UTC(2027, 2, 31, 10)) === Date.UTC(2027, 3, 30, 10) && arcFeedbackExpiry(Date.UTC(2027, 11, 15, 8)) === Date.UTC(2028, 0, 15, 8) && arcFeedbackExpiry(Date.UTC(2027, 3, 30, 23, 59)) === Date.UTC(2027, 4, 30, 23, 59), String(arcFeedbackExpiry(jan31)));
-  check("arcFeedbackLive is true for the whole month (up to but not including the expiry instant) and false after, for missing or junk times", arcFeedbackLive(jan31, jan31) && arcFeedbackLive(jan31, febEnd - 1) && !arcFeedbackLive(jan31, febEnd) && !arcFeedbackLive(jan31, febEnd + 1) && arcFeedbackLive(jan31, jan31 + 15 * 86_400_000) && !arcFeedbackLive(0, 1) && !arcFeedbackLive(-5, 1) && !arcFeedbackLive(NaN, 1) && !arcFeedbackLive(Infinity, 1), "boundary");
+  const cutoff = Date.UTC(2027, 2, 31); // 31 March 2027, 00:00 UTC
+  const mar30 = cutoff - 1; // 30 March 2027 23:59:59.999 UTC
+  const febNow = Date.UTC(2027, 1, 25, 12); // 25 February 2027
+  const novAt = Date.UTC(2026, 10, 10, 9); // saved in November 2026
+  const febAt = Date.UTC(2027, 1, 27, 9); // saved in February 2027
+  const fb = (key: string, note: string, at: number, s = season) => ({ key: `${s}:${key}`, changes: ["More energy"], note, at });
 
-  const nowFeb = Date.UTC(2027, 1, 25, 12);
-  const expiredAt = Date.UTC(2027, 0, 20, 9);
-  const freshAt = Date.UTC(2027, 1, 24, 9);
-  const fb = (key: string, note: string, at: number) => ({ key: `${season}:${key}`, changes: ["More energy"], note, at });
-  const clean = sanitizeArcFeedback([fb("pick-february-1", "Old one.", expiredAt), fb("pick-february-2", "Fresh one.", freshAt), fb("pick-february-3", "No time.", 0)], season, nowFeb);
-  check("sanitizeArcFeedback drops feedback older than a month (and entries with no usable time) and keeps fresh ones", clean.length === 1 && clean[0].key === `${season}:pick-february-2` && clean[0].note === "Fresh one.", JSON.stringify(clean));
-  const cleaned = sanitizeArcRecords({ [season]: { done: 7, total: 20, complete: false, auto: true, feedback: [fb("pick-february-1", "Old one.", expiredAt)] }, "2025–26": { done: 20, total: 20, complete: true, auto: false, feedback: [{ key: "2025–26:arc-complete", changes: ["More energy"], note: "Still fresh.", at: freshAt }] } }, nowFeb) as unknown as Record<string, Record<string, unknown>>;
-  check("sanitizeArcRecords removes an all-expired feedback list (no feedback key) but keeps the season's counts, and keeps fresh feedback on other seasons", JSON.stringify(cleaned[season]) === JSON.stringify({ done: 7, total: 20, complete: false, auto: true }) && Array.isArray(cleaned["2025–26"].feedback) && (cleaned["2025–26"].feedback as unknown[]).length === 1 && cleaned["2025–26"].done === 20 && cleaned["2025–26"].complete === true, JSON.stringify(cleaned));
+  check("A Winter Arc season's feedback is cleared on 31 March (00:00 UTC) of the year the season ends, whatever month it was saved in", arcFeedbackExpiry(season) === cutoff && arcFeedbackExpiry("2027–28") === Date.UTC(2028, 2, 31) && arcFeedbackExpiry("2025–26") === Date.UTC(2026, 2, 31) && arcFeedbackExpiry("junk") === 0 && arcFeedbackExpiry("2026-27") === 0, String(arcFeedbackExpiry(season)));
+  check("arcFeedbackLive is true for the whole season and the rest of March (up to but not including 31 March 00:00 UTC) and false from 31 March on or for junk seasons", arcFeedbackLive(season, Date.UTC(2026, 10, 1)) && arcFeedbackLive(season, Date.UTC(2027, 1, 28, 23, 59, 59)) && arcFeedbackLive(season, mar30) && !arcFeedbackLive(season, cutoff) && !arcFeedbackLive(season, cutoff + 1) && !arcFeedbackLive("2025–26", Date.UTC(2027, 0, 15)) && arcFeedbackLive("2025–26", Date.UTC(2026, 2, 30, 23, 59, 59)) && !arcFeedbackLive("junk", 1), "boundary");
 
-  const recAllOld = { [season]: { done: 3, total: 20, complete: true, auto: false, feedback: [fb("arc-complete", "Old.", expiredAt)] } };
-  const mapAfter = withArcRecord(recAllOld, season, { done: 4, total: 20, complete: true, auto: false }, nowFeb);
-  check("withArcRecord clears feedback older than a month when the season's counts change (no feedback key left), while counts are updated", JSON.stringify(mapAfter[season]) === JSON.stringify({ done: 4, total: 20, complete: true, auto: false }) && !("feedback" in mapAfter[season]), JSON.stringify(mapAfter[season]));
-  const justExpired = withArcRecord(recAllOld, season, { done: 3, total: 20, complete: true, auto: false }, Date.UTC(2027, 1, 20, 9));
-  check("Once the month is up, even an unchanged record drops its expired feedback instead of returning the stored object", justExpired !== recAllOld && justExpired[season].feedback === undefined, JSON.stringify(justExpired));
-  const recMixed = { [season]: { done: 3, total: 20, complete: true, auto: false, feedback: [fb("pick-february-1", "Old.", expiredAt), fb("pick-february-2", "Fresh.", freshAt)] } };
-  const mapMixed = withArcRecord(recMixed, season, { done: 3, total: 20, complete: true, auto: false }, nowFeb);
-  check("withArcRecord keeps only fresh feedback when some entries expired", Array.isArray(mapMixed[season].feedback) && mapMixed[season].feedback!.length === 1 && mapMixed[season].feedback![0].key === `${season}:pick-february-2` && mapMixed[season].feedback !== recMixed[season].feedback, JSON.stringify(mapMixed[season].feedback));
+  const cleanLive = sanitizeArcFeedback([fb("pick-february-1", "Saved in November.", novAt), fb("pick-february-2", "Saved in February.", febAt), fb("pick-february-3", "No time.", 0)], season, febNow);
+  check("sanitizeArcFeedback keeps feedback from every month of the season (November and February alike) through the arc and March, and only drops entries with no usable save time", cleanLive.length === 2 && cleanLive[0].note === "Saved in November." && cleanLive[1].note === "Saved in February.", JSON.stringify(cleanLive));
+  const cleanBefore = sanitizeArcFeedback([fb("pick-february-1", "Saved in November.", novAt)], season, mar30);
+  const cleanAtCutoff = sanitizeArcFeedback([fb("pick-february-1", "Saved in November.", novAt), fb("pick-february-2", "Saved in February.", febAt)], season, cutoff);
+  check("sanitizeArcFeedback keeps November feedback on 30 March and drops the whole season's feedback on 31 March", cleanBefore.length === 1 && cleanBefore[0].note === "Saved in November." && cleanAtCutoff.length === 0, JSON.stringify(cleanAtCutoff));
+  const cleanedBefore = sanitizeArcRecords({ [season]: { done: 7, total: 20, complete: false, auto: true, feedback: [fb("pick-february-1", "Kept.", novAt)] } }, mar30) as unknown as Record<string, Record<string, unknown>>;
+  const cleaned = sanitizeArcRecords({ [season]: { done: 7, total: 20, complete: false, auto: true, feedback: [fb("pick-february-1", "Cleared.", novAt)] }, "2025–26": { done: 20, total: 20, complete: true, auto: false, feedback: [{ key: "2025–26:arc-complete", changes: ["Better mood"], note: "Cleared too.", at: febAt }] } }, cutoff) as unknown as Record<string, Record<string, unknown>>;
+  check("sanitizeArcRecords removes a season's feedback on 31 March (no feedback key left) but keeps the season's counts, and keeps it right up to 30 March", Array.isArray(cleanedBefore[season].feedback) && (cleanedBefore[season].feedback as unknown[]).length === 1 && JSON.stringify(cleaned[season]) === JSON.stringify({ done: 7, total: 20, complete: false, auto: true }) && JSON.stringify(cleaned["2025–26"]) === JSON.stringify({ done: 20, total: 20, complete: true, auto: false }), JSON.stringify(cleaned));
 
-  const recForAdd = { [season]: { done: 2, total: 20, complete: false, auto: true, feedback: [fb("pick-february-1", "Old.", expiredAt), fb("pick-february-2", "Recent.", freshAt)] } };
-  const added = addArcFeedback(recForAdd, season, fb("pick-february-5", "Brand new.", nowFeb), nowFeb);
-  check("addArcFeedback prunes feedback older than a month and adds the new entry", Array.isArray(added[season].feedback) && added[season].feedback!.length === 2 && added[season].feedback!.every((f) => f.key !== `${season}:pick-february-1`) && added[season].feedback!.some((f) => f.note === "Brand new.") && added[season].done === 2, JSON.stringify(added[season].feedback));
+  const recAll = { [season]: { done: 3, total: 20, complete: true, auto: false, feedback: [fb("arc-complete", "From November.", novAt)] } };
+  const atCutoff = withArcRecord(recAll, season, { done: 4, total: 20, complete: true, auto: false }, cutoff);
+  check("withArcRecord clears a season's feedback on 31 March when the counts change (no feedback key left), while the counts update", JSON.stringify(atCutoff[season]) === JSON.stringify({ done: 4, total: 20, complete: true, auto: false }) && !("feedback" in atCutoff[season]), JSON.stringify(atCutoff[season]));
+  const unchangedAtCutoff = withArcRecord(recAll, season, { done: 3, total: 20, complete: true, auto: false }, cutoff);
+  check("On 31 March even an unchanged record drops the cleared feedback instead of returning the stored object, while up to 30 March the same stored list is kept", unchangedAtCutoff !== recAll && unchangedAtCutoff[season].feedback === undefined && withArcRecord(recAll, season, { done: 3, total: 20, complete: true, auto: false }, mar30) === recAll && withArcRecord(recAll, season, { done: 4, total: 20, complete: true, auto: false }, mar30)[season].feedback === recAll[season].feedback, JSON.stringify(unchangedAtCutoff));
 
-  const oldPos = fb("pick-february-2", "This is amazing and I feel better.", expiredAt);
-  const newPos = fb("pick-february-3", "Felt great, honestly.", freshAt);
-  check("arcReviews ignores feedback older than a month, even when it is positive", arcReviews([oldPos], nowFeb).length === 0 && arcReviews([oldPos, newPos], nowFeb).length === 1 && arcReviews([oldPos, newPos], nowFeb)[0].key === `${season}:pick-february-3` && arcReviews([oldPos], Date.UTC(2027, 1, 20, 9)).length === 0 && arcReviews([oldPos], Date.UTC(2027, 1, 20, 9) - 1).length === 1, JSON.stringify(arcReviews([oldPos, newPos], nowFeb)));
-  const boardOld = arcReviewBoard({ [season]: { done: 3, total: 20, complete: true, auto: false, feedback: [oldPos] } }, season, nowFeb);
-  const boardMixed = arcReviewBoard({ [season]: { done: 3, total: 20, complete: true, auto: false, feedback: [oldPos, newPos] }, "2025–26": { done: 20, total: 20, complete: true, auto: false, feedback: [fb("arc-complete", "Felt amazing.", freshAt)] } }, season, nowFeb);
-  check("arcReviewBoard ignores feedback older than a month: no block when everything expired, and it only counts live entries in the season and in the fallback", boardOld === null && !!boardMixed && boardMixed.season === season && boardMixed.saved === 1 && boardMixed.reviews.length === 1 && arcReviewBoard({ "2025–26": { done: 20, total: 20, complete: true, auto: false, feedback: [fb("arc-complete", "Felt amazing.", freshAt)] } }, season, nowFeb)!.season === "2025–26", JSON.stringify(boardMixed));
+  const addedLive = addArcFeedback(recAll, season, fb("pick-february-5", "Brand new.", febAt), febNow);
+  const addedAtCutoff = addArcFeedback(recAll, season, fb("pick-february-5", "Too late.", cutoff), cutoff);
+  check("addArcFeedback keeps the season's older feedback and adds the new entry before 31 March, and clears the season's feedback (including the new entry) once 31 March has come", addedLive[season].feedback?.length === 2 && addedAtCutoff[season].feedback === undefined && addedAtCutoff[season].done === 3 && JSON.stringify(addedAtCutoff[season]) === JSON.stringify({ done: 3, total: 20, complete: true, auto: false }), JSON.stringify(addedAtCutoff[season]));
 
-  const rows = winterArcRecord({ arcChallenges: {}, arcRecords: { [season]: { done: 3, total: 20, complete: false, auto: true, feedback: [fb("pick-february-2", "Old.", expiredAt), fb("pick-february-3", "Fresh.", freshAt)] } } }, null, nowFeb);
-  const row = rows.find((r) => r.season === season)!;
-  check("winterArcRecord rows drop feedback older than a month but keep the season's counts", row.feedback.length === 1 && row.feedback[0].note === "Fresh." && row.tried === 3 && row.total === 20, JSON.stringify(row));
+  const posNov = fb("pick-february-1", "This is amazing and I feel better.", novAt);
+  const posFeb = fb("pick-february-2", "Felt great, honestly.", febAt);
+  const rLive = arcReviews([posNov, posFeb], season, febNow);
+  check("arcReviews shows positive feedback saved in November right through to 30 March and drops the whole season on 31 March", rLive.length === 2 && rLive[1].key === `${season}:pick-february-1` && arcReviews([posNov], season, mar30).length === 1 && arcReviews([posNov, posFeb], season, cutoff).length === 0, JSON.stringify(arcReviews([posNov, posFeb], season, cutoff)));
+  const recPos = { [season]: { done: 3, total: 20, complete: true, auto: false, feedback: [posNov, posFeb] } };
+  const boardLive = arcReviewBoard(recPos, season, mar30);
+  const boardCutoff = arcReviewBoard(recPos, season, cutoff);
+  const pastRec = { "2025–26": { done: 20, total: 20, complete: true, auto: false, feedback: [{ key: "2025–26:arc-complete", changes: [], note: "Felt amazing.", at: novAt }] } };
+  check("arcReviewBoard keeps the season's reviews through 30 March, returns null once 31 March has cleared them, and ignores a past season after its own 31 March", !!boardLive && boardLive.season === season && boardLive.saved === 2 && boardLive.reviews.length === 2 && boardCutoff === null && arcReviewBoard(pastRec, season, Date.UTC(2026, 3, 1)) === null && arcReviewBoard(pastRec, season, Date.UTC(2026, 1, 25))!.season === "2025–26", JSON.stringify(boardLive));
 
-  // Arc card: its clock is the `now` prop (25 Feb 2027 12:00), so these dates are relative to that.
+  const rowAt = winterArcRecord({ arcChallenges: {}, arcRecords: recPos }, null, cutoff).find((r) => r.season === season)!;
+  const rowBefore = winterArcRecord({ arcChallenges: {}, arcRecords: recPos }, null, mar30).find((r) => r.season === season)!;
+  check("winterArcRecord rows keep the season's feedback until 30 March and drop it on 31 March, keeping the season's counts", rowAt.feedback.length === 0 && rowAt.tried === 3 && rowAt.total === 20 && rowAt.completed === true && rowBefore.feedback.length === 2, JSON.stringify(rowAt));
+
+  // Arc card: its clock is the `now` prop. 31 March 2027 00:00 UTC is the cutoff for 2026–27.
   const arcApi = { state: emptyState, update: () => {}, now: new Date(2027, 1, 25, 12), picks: null } as unknown as { state: AppState; update: (fn: (s: AppState) => AppState) => void; now?: Date; picks?: WinterArcPicks | null };
   const plainRec = { [season]: { done: 3, total: 20, complete: true, auto: false } };
-  const expiredRec = { [season]: { done: 3, total: 20, complete: true, auto: false, feedback: [fb("pick-february-2", "Felt amazing and better.", Date.UTC(2027, 0, 20, 9))] } };
-  const freshRec = { [season]: { done: 3, total: 20, complete: true, auto: false, feedback: [fb("pick-february-2", "Felt amazing and better.", Date.UTC(2027, 1, 24, 9))] } };
-  const plainHtml = renderToStaticMarkup(createElement(WinterArcCard, { ...arcApi, state: { ...emptyState, arcRecords: plainRec } }));
-  const expiredHtml = renderToStaticMarkup(createElement(WinterArcCard, { ...arcApi, state: { ...emptyState, arcRecords: expiredRec } }));
-  const freshHtml = renderToStaticMarkup(createElement(WinterArcCard, { ...arcApi, state: { ...emptyState, arcRecords: freshRec } }));
-  check("Winter Arc card shows no reviews once the feedback is older than a month — the card is identical to one with no feedback, counts unchanged — and still shows fresh feedback", expiredHtml === plainHtml && !expiredHtml.includes("arc-reviews") && freshHtml.includes("arc-reviews") && freshHtml.includes("What changed after Winter Arc") && freshHtml.includes("1 positive review from your feedback"), expiredHtml.slice(0, 120));
-  const monthBefore = (at: number) => renderToStaticMarkup(createElement(WinterArcCard, { ...arcApi, now: new Date(Date.UTC(2027, 1, 25, 12)), state: { ...emptyState, arcRecords: { [season]: { done: 3, total: 20, complete: true, auto: false, feedback: [fb("pick-february-2", "Felt amazing and better.", at)] } } } }));
-  check("On the card, feedback saved a month before its date is gone, while feedback saved one millisecond later is still shown", !monthBefore(Date.UTC(2027, 0, 25, 12)).includes("arc-reviews") && monthBefore(Date.UTC(2027, 0, 25, 12) + 1).includes("arc-reviews"));
+  const withRec = { [season]: { done: 3, total: 20, complete: true, auto: false, feedback: [posNov] } };
+  const renderAt = (ms: number, records: unknown) =>
+    renderToStaticMarkup(createElement(WinterArcCard, { ...arcApi, now: new Date(ms), state: { ...emptyState, arcRecords: records } } as unknown as Parameters<typeof WinterArcCard>[0]));
+  const plainAtCutoff = renderAt(cutoff, plainRec);
+  const clearedAtCutoff = renderAt(cutoff, withRec);
+  const lastMoment = renderAt(mar30, withRec);
+  const duringArc = renderAt(Date.UTC(2026, 11, 15, 12), withRec);
+  check("Winter Arc card shows November feedback during the arc and on 30 March; on 31 March the reviews block is gone and the card is identical to one with no feedback (counts unchanged)", clearedAtCutoff === plainAtCutoff && !clearedAtCutoff.includes("arc-reviews") && duringArc.includes("arc-reviews") && duringArc.includes("What changed after Winter Arc 2026–27") && duringArc.includes("This is amazing and I feel better.") && lastMoment.includes("arc-reviews") && lastMoment.includes("1 positive review from your feedback") && lastMoment.includes("What changed after Winter Arc 2026–27"), clearedAtCutoff.slice(0, 120));
+  check("The reviews block is gone at exactly 31 March 00:00 UTC but still shown one millisecond earlier", !renderAt(cutoff, withRec).includes("arc-reviews") && renderAt(cutoff - 1, withRec).includes("arc-reviews"));
 
-  // Profile uses the real clock, so these dates are relative to Date.now().
-  const day = 86_400_000;
-  const realOld = fb("pick-february-2", "Felt amazing and better.", Date.now() - 32 * day);
-  const realFresh = fb("pick-february-2", "Felt amazing and better.", Date.now() - day);
-  const profPlain = renderToStaticMarkup(createElement(WinterRecordCard, { state: { ...emptyState, arcRecords: plainRec } }));
-  const profOld = renderToStaticMarkup(createElement(WinterRecordCard, { state: { ...emptyState, arcRecords: { [season]: { done: 3, total: 20, complete: true, auto: false, feedback: [realOld] } } } }));
-  const profFresh = renderToStaticMarkup(createElement(WinterRecordCard, { state: { ...emptyState, arcRecords: { [season]: { done: 3, total: 20, complete: true, auto: false, feedback: [realFresh] } } } }));
-  check("Profile's record card stops showing feedback once it is older than a month — the card matches one with no feedback and keeps the season's counts — while fresh feedback still shows", profOld === profPlain && !profOld.includes("winter-record__feedback") && profOld.includes("winter-record__list") && profFresh.includes("winter-record__feedback") && profFresh.includes("Felt amazing and better."), profOld.slice(0, 100));
+  // Profile reads the real clock: use a season that is still kept now and a past one whose 31 March has passed.
+  const y = new Date().getUTCFullYear();
+  const keyOf = (start: number) => `${start}–${String((start + 1) % 100).padStart(2, "0")}`;
+  const liveSeason = arcFeedbackLive(keyOf(y), Date.now()) ? keyOf(y) : keyOf(y + 1);
+  const pastSeason = "2025–26";
+  const profPlain = renderToStaticMarkup(createElement(WinterRecordCard, { state: { ...emptyState, arcRecords: { [pastSeason]: { done: 3, total: 20, complete: true, auto: false } } } }));
+  const profCleared = renderToStaticMarkup(createElement(WinterRecordCard, { state: { ...emptyState, arcRecords: { [pastSeason]: { done: 3, total: 20, complete: true, auto: false, feedback: [{ key: `${pastSeason}:arc-complete`, changes: [], note: "Felt amazing and better.", at: Date.UTC(2026, 0, 20) }] } } } }));
+  const profFresh = renderToStaticMarkup(createElement(WinterRecordCard, { state: { ...emptyState, arcRecords: { [liveSeason]: { done: 3, total: 20, complete: true, auto: false, feedback: [{ key: `${liveSeason}:arc-complete`, changes: ["Better sleep"], note: "Felt amazing and better.", at: Date.now() - 86_400_000 }] } } } }));
+  check("Profile's record card stops showing a season's feedback once its 31 March has passed — the card matches one with no feedback and keeps the season's counts — while feedback for a season still within its time shows", profCleared === profPlain && !profCleared.includes("winter-record__feedback") && profCleared.includes("winter-record__list") && profFresh.includes("winter-record__feedback") && profFresh.includes("Felt amazing and better."), profCleared.slice(0, 100));
 
   const storeSrc = readFileSync("src/lib/store.ts", "utf8");
   const arcDataSrc = readFileSync("src/data/winterArc.ts", "utf8");
   const workerSrc = readFileSync("worker/index.ts", "utf8");
   const readmeTtl = readFileSync("README.md", "utf8").replace(/\s+/g, " ");
-  check("One-month lifetime wiring: saved data is cleaned on load (sanitizeArcRecords), the Worker backup drops expired feedback (cleanData with the request clock), and the README says feedback lasts a month and then is cleared", storeSrc.includes("sanitizeArcRecords(parsed.arcRecords)") && arcDataSrc.includes("export function arcFeedbackExpiry(at: number): number {") && arcDataSrc.includes("export function arcFeedbackLive(at: number, now: number = Date.now()): boolean {") && workerSrc.includes("function arcFeedbackExpiry(at: number): number {") && workerSrc.includes("const data = cleanData(body?.data, deps.now());") && /feedback lasts one month/i.test(readmeTtl) && readmeTtl.includes("cleared") && readmeTtl.includes("Worker drops expired entries"));
+  check("31 March lifetime wiring: saved data is cleaned on load (sanitizeArcRecords), the Worker backup drops cleared feedback (cleanData with the request clock), and the README says feedback is kept until 31 March and cleared then", storeSrc.includes("sanitizeArcRecords(parsed.arcRecords)") && arcDataSrc.includes("export function arcFeedbackExpiry(season: string): number {") && arcDataSrc.includes("export function arcFeedbackLive(season: string, now: number = Date.now()): boolean {") && workerSrc.includes("function arcFeedbackExpiry(season: string): number {") && workerSrc.includes("const data = cleanData(body?.data, deps.now());") && readmeTtl.includes("Feedback lasts until 31 March") && readmeTtl.includes("cleared on 31 March") && readmeTtl.includes("Worker drops cleared feedback"));
 }
 
 // Report

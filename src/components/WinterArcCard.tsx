@@ -72,8 +72,9 @@ function shortDay(key: string): string {
  * the bottom (the place of Winter Arc): only positive feedback appears as a
  * review, with bad words masked ("f***") and the rest of the note kept.
  * Feedback that is not positive stays listed as plain feedback in Profile.
- * Feedback only stays for a month after it was saved, so the block drops
- * entries once their month is up (the season's counts stay).
+ * A season's feedback is kept until 31 March after the season ends (end of
+ * February) and cleared then, so the block drops it once that day has come
+ * (the season's counts stay).
  */
 export function WinterArcCard({ state, update, now, confirm, picks: fixedPicks }: Props) {
   // The day the card is showing. Fixed when the card mounts (or passed in by a

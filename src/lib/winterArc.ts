@@ -314,10 +314,9 @@ export function withArcRecord(
   const current = records ?? {};
   if (!record) return current;
   const prev = current[season];
-  // Feedback lasts a month: drop anything older, reuse the stored list when all of it is still fresh.
+  // Feedback is cleared on 31 March after the season: drop the stored list once that day has come, reuse it before.
   const prevFb = prev?.feedback;
-  const fresh = prevFb?.filter((f) => arcFeedbackLive(f.at, now));
-  const keptFb = fresh && fresh.length ? (fresh.length === prevFb!.length ? prevFb : fresh) : undefined;
+  const keptFb = prevFb?.length && arcFeedbackLive(season, now) ? prevFb : undefined;
   const kept: ArcSeasonRecord = keptFb ? { ...record, feedback: keptFb } : record;
   if (prev && prev.done === kept.done && prev.total === kept.total && prev.complete === kept.complete && prev.auto === kept.auto && prev.feedback === kept.feedback) {
     return current;
@@ -340,9 +339,14 @@ export function addArcFeedback(
   const current = records ?? {};
   const prev = current[season];
   if (!prev) return current;
-  // Adding also clears feedback older than its month.
+  // Adding also clears feedback once the season's 31 March cutoff has passed.
   const feedback = sanitizeArcFeedback([...(prev.feedback ?? []).filter((f) => f.key !== entry.key), entry], season, now);
-  if (feedback.length === 0) return current;
+  if (feedback.length === 0) {
+    if (!prev.feedback?.length) return current;
+    // Nothing left to keep (the season's feedback was cleared on 31 March, or the entry was empty): drop the stale list.
+    const { feedback: _cleared, ...rest } = prev;
+    return { ...current, [season]: rest };
+  }
   return { ...current, [season]: { ...prev, feedback } };
 }
 
@@ -386,9 +390,9 @@ export interface ArcReviewBoard {
  * the rest of the note kept. Feedback that is not positive is left out of the
  * reviews but still counted in `saved` and still listed in Profile.
  */
-export function arcReviews(feedback: ArcFeedback[] | undefined, now: number = Date.now()): ArcReview[] {
+export function arcReviews(feedback: ArcFeedback[] | undefined, season: string, now: number = Date.now()): ArcReview[] {
   return [...(feedback ?? [])]
-    .filter((f) => arcFeedbackLive(f.at, now) && isPositiveFeedback(f))
+    .filter((f) => arcFeedbackLive(season, now) && f.at > 0 && isPositiveFeedback(f))
     .reverse()
     .map((f) => ({
       key: f.key,
@@ -411,15 +415,15 @@ export function arcReviewBoard(
   now: number = Date.now(),
 ): ArcReviewBoard | null {
   const kept = records ?? {};
-  // Only feedback still within its month counts — older entries are gone.
-  const live = (season: string) => (kept[season]?.feedback ?? []).filter((f) => arcFeedbackLive(f.at, now));
+  // Only seasons whose feedback is still kept count — cleared on 31 March, they are gone.
+  const live = (s: string) => (arcFeedbackLive(s, now) ? (kept[s]?.feedback ?? []) : []);
   const seasons = Object.keys(kept)
     .filter((season) => live(season).length > 0)
     .sort((a, b) => b.localeCompare(a));
   if (seasons.length === 0) return null;
   const season = live(preferredSeason).length > 0 ? preferredSeason : seasons[0];
   const feedback = live(season);
-  return { season, reviews: arcReviews(feedback, now), saved: feedback.length };
+  return { season, reviews: arcReviews(feedback, season, now), saved: feedback.length };
 }
 
 /**
@@ -455,8 +459,8 @@ export function winterArcRecord(
     const doc = docs.get(season);
     const rec = kept[season];
     const marked = saved[arcCompleteKey(season)] === true;
-    // Feedback stays for a month after it was saved; the season's counts stay for good.
-    const feedback = (rec?.feedback ?? []).filter((f) => arcFeedbackLive(f.at, now));
+    // Feedback is kept until 31 March after the season, then cleared; the season's counts stay for good.
+    const feedback = arcFeedbackLive(season, now) ? (rec?.feedback ?? []) : [];
     if (doc) {
       const { tried, total } = autoTally(season, doc, saved);
       rows.push({ season, theme: edition?.theme ?? AUTO_ARC_THEME, completed: marked, tried, total, feedback });

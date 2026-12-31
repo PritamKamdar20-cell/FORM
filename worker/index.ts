@@ -354,25 +354,24 @@ interface CleanArcFeedback {
 }
 
 /**
- * Feedback lasts one month from when it was saved (`at`), UTC: the same date
- * and time next month, clamped to the last day of a shorter month (31 January
- * → 28/29 February). The season's counts stay; only the feedback is cleared.
+ * When a season's feedback is cleared: 31 March, 00:00 UTC, of the year the
+ * season ends. Winter Arc runs November–February ("2026–27" ends on the last
+ * day of February 2027); its feedback is kept through the arc and the rest of
+ * March, then removed on 31 March. The season's counts stay.
  */
-function arcFeedbackExpiry(at: number): number {
-  const d = new Date(at);
-  const day = d.getUTCDate();
-  const next = new Date(at);
-  next.setUTCMonth(next.getUTCMonth() + 1);
-  if (next.getUTCDate() !== day) next.setUTCDate(0);
-  return next.getTime();
+function arcFeedbackExpiry(season: string): number {
+  const m = /^(\d{4})–\d{2}$/.exec(season);
+  if (!m) return 0;
+  return Date.UTC(Number(m[1]) + 1, 2, 31);
 }
 
-function arcFeedbackLive(at: number, now: number): boolean {
-  return Number.isFinite(at) && at > 0 && now < arcFeedbackExpiry(at);
+function arcFeedbackLive(season: string, now: number): boolean {
+  const end = arcFeedbackExpiry(season);
+  return end > 0 && now < end;
 }
 
 function cleanArcFeedback(raw: unknown, season: string, now: number): CleanArcFeedback[] {
-  if (!Array.isArray(raw)) return [];
+  if (!Array.isArray(raw) || !arcFeedbackLive(season, now)) return [];
   const out: CleanArcFeedback[] = [];
   const prefix = `${season}:`;
   for (const item of raw) {
@@ -389,8 +388,8 @@ function cleanArcFeedback(raw: unknown, season: string, now: number): CleanArcFe
     const note = typeof v.note === "string" ? v.note.replace(/\s+/g, " ").trim().slice(0, ARC_FEEDBACK_NOTE_MAX).trim() : "";
     if (changes.length === 0 && note === "") continue;
     const at = typeof v.at === "number" && Number.isFinite(v.at) && v.at > 0 ? Math.min(4102444800000, Math.round(v.at)) : 0;
-    // Old feedback is dropped on backup: it only stays for a month.
-    if (!arcFeedbackLive(at, now)) continue;
+    // An entry needs the time it was saved; a cleared season never gets here.
+    if (at === 0) continue;
     const entry: CleanArcFeedback = { key, changes, note, at };
     const seen = out.findIndex((e) => e.key === key);
     if (seen >= 0) out[seen] = entry;

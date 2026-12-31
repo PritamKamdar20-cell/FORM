@@ -471,23 +471,22 @@ export const ARC_FEEDBACK_NOTE_MAX = 280;
 export const ARC_FEEDBACK_MAX = 40;
 
 /**
- * When a feedback entry expires: one month after it was saved (`at`), UTC —
- * the same date and time next month, clamped to the last day of a shorter
- * month (31 January → 28/29 February). Feedback stays for that month, then
- * it is cleared and no longer shown (the season's counts stay for good).
+ * When a Winter Arc season's feedback is cleared: 31 March, 00:00 UTC, of the
+ * year the season ends. Winter Arc runs November–February, so season "2026–27"
+ * ends on the last day of February 2027 and its feedback is kept through the
+ * arc and the rest of March, then removed on 31 March — no matter whether it
+ * was saved in November or in February. The season's counts stay for good.
  */
-export function arcFeedbackExpiry(at: number): number {
-  const d = new Date(at);
-  const day = d.getUTCDate();
-  const next = new Date(at);
-  next.setUTCMonth(next.getUTCMonth() + 1);
-  if (next.getUTCDate() !== day) next.setUTCDate(0);
-  return next.getTime();
+export function arcFeedbackExpiry(season: string): number {
+  const m = /^(\d{4})–\d{2}$/.exec(season);
+  if (!m) return 0;
+  return Date.UTC(Number(m[1]) + 1, 2, 31);
 }
 
-/** True while a feedback entry saved at `at` is still within its month at `now`. */
-export function arcFeedbackLive(at: number, now: number = Date.now()): boolean {
-  return Number.isFinite(at) && at > 0 && now < arcFeedbackExpiry(at);
+/** True while a season's feedback is still kept at `now` (before its 31 March 00:00 UTC cutoff). */
+export function arcFeedbackLive(season: string, now: number = Date.now()): boolean {
+  const end = arcFeedbackExpiry(season);
+  return end > 0 && now < end;
 }
 
 /** True when `key` is a tick of `season`: its complete marker, an automatic pick slot or a hand-picked slug. */
@@ -503,10 +502,11 @@ function arcFeedbackKeyForSeason(key: string, season: string): boolean {
  * `ARC_FEEDBACK_CHANGES`, the note is trimmed to `ARC_FEEDBACK_NOTE_MAX`, and
  * `at` is a whole epoch time. Entries without a change or a note are dropped,
  * a repeated key keeps its latest entry, at most `ARC_FEEDBACK_MAX` are kept,
- * and entries older than a month (see `arcFeedbackLive`) are removed.
+ * and every entry is removed once the season's feedback is cleared on 31 March
+ * (see `arcFeedbackLive`). Entries need the time they were saved (`at`).
  */
 export function sanitizeArcFeedback(raw: unknown, season: string, now: number = Date.now()): ArcFeedback[] {
-  if (!Array.isArray(raw) || !arcSeasonKeyOk(season)) return [];
+  if (!Array.isArray(raw) || !arcSeasonKeyOk(season) || !arcFeedbackLive(season, now)) return [];
   const out: ArcFeedback[] = [];
   for (const item of raw) {
     if (out.length >= ARC_FEEDBACK_MAX) break;
@@ -520,8 +520,8 @@ export function sanitizeArcFeedback(raw: unknown, season: string, now: number = 
     const note = typeof v.note === "string" ? v.note.replace(/\s+/g, " ").trim().slice(0, ARC_FEEDBACK_NOTE_MAX).trim() : "";
     if (changes.length === 0 && note === "") continue;
     const at = typeof v.at === "number" && Number.isFinite(v.at) && v.at > 0 ? Math.min(4102444800000, Math.round(v.at)) : 0;
-    // Feedback stays for a month after it was saved; after that it is gone.
-    if (!arcFeedbackLive(at, now)) continue;
+    // An entry needs the time it was saved; a cleared season never gets here.
+    if (at === 0) continue;
     const entry: ArcFeedback = { key, changes, note, at };
     const seen = out.findIndex((e) => e.key === key);
     if (seen >= 0) out[seen] = entry;
@@ -533,7 +533,7 @@ export function sanitizeArcFeedback(raw: unknown, season: string, now: number = 
 /**
  * Keeps only well-formed Winter Arc records: a season key like "2026–27" and
  * whole-number counts, done never above total, plus optional sanitized
- * feedback about what changed (entries older than a month are removed).
+ * feedback about what changed (removed once the season's feedback is cleared on 31 March).
  * Anything else is dropped. Records never hold a video id or a title.
  */
 export function sanitizeArcRecords(raw: unknown, now: number = Date.now()): Record<string, ArcSeasonRecord> {

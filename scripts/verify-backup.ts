@@ -241,22 +241,29 @@ check("cleanData caps a season's Winter Arc feedback at 40 entries and keeps rec
   const plainRec = plain ? (plain as Record<string, unknown>).arcRecords as Record<string, Record<string, unknown>> : {};
   return list.length === 40 && list[0]?.key === "2026–27:slug-0" && list[39]?.key === "2026–27:slug-39" && JSON.stringify(plainRec["2026–27"]) === JSON.stringify({ done: 1, total: 20, complete: false, auto: true });
 })());
-check("cleanData drops Winter Arc feedback older than a month and keeps feedback saved within the month, leaving the season's counts in place", (() => {
+check("cleanData clears a season's Winter Arc feedback once its 31 March cutoff has passed and keeps the season's counts, while a live season keeps feedback saved in any month (November and February alike)", (() => {
   const { arcRecords: _rec, ...base } = backupData(sampleState());
   const DAY = 86_400_000;
-  const d = cleanData({
+  const CUTOFF = Date.UTC(2027, 2, 31);
+  const raw = {
     ...base,
     arcRecords: {
       "2026–27": { done: 5, total: 20, complete: true, auto: true, feedback: [
-        { key: "2026–27:arc-complete", changes: ["Better sleep"], note: "Old.", at: NOW - 32 * DAY },
-        { key: "2026–27:pick-february-3", changes: ["More energy"], note: "Fresh.", at: NOW - 5 * DAY },
+        { key: "2026–27:arc-complete", changes: ["Better sleep"], note: "From November.", at: NOW - 60 * DAY },
+        { key: "2026–27:pick-february-3", changes: ["More energy"], note: "From February.", at: NOW - DAY },
       ] },
-      "2025–26": { done: 20, total: 20, complete: true, auto: false, feedback: [{ key: "2025–26:arc-complete", changes: ["Better mood"], note: "Gone.", at: NOW - 31 * DAY }] },
+      "2025–26": { done: 20, total: 20, complete: true, auto: false, feedback: [{ key: "2025–26:arc-complete", changes: ["Better mood"], note: "Cleared before.", at: NOW - DAY }] },
     },
-  }, NOW);
-  const rec = d ? (d as Record<string, unknown>).arcRecords as Record<string, Record<string, unknown>> : {};
-  const kept = rec["2026–27"]?.feedback as { key: string; note: string }[] | undefined;
-  return !!d && Array.isArray(kept) && kept.length === 1 && kept[0].key === "2026–27:pick-february-3" && kept[0].note === "Fresh." && rec["2026–27"].done === 5 && rec["2026–27"].complete === true && JSON.stringify(rec["2025–26"]) === JSON.stringify({ done: 20, total: 20, complete: true, auto: false }) && !JSON.stringify(d).includes("Old.") && !JSON.stringify(d).includes("Gone.");
+  };
+  const live = cleanData(raw, NOW);
+  const cleared = cleanData(raw, CUTOFF);
+  const before = cleanData(raw, CUTOFF - 1);
+  const liveRec = live ? (live as Record<string, unknown>).arcRecords as Record<string, Record<string, unknown>> : {};
+  const clearedRec = cleared ? (cleared as Record<string, unknown>).arcRecords as Record<string, Record<string, unknown>> : {};
+  const beforeRec = before ? (before as Record<string, unknown>).arcRecords as Record<string, Record<string, unknown>> : {};
+  const kept = liveRec["2026–27"]?.feedback as { key: string; note: string }[] | undefined;
+  const keptBefore = beforeRec["2026–27"]?.feedback as unknown[] | undefined;
+  return !!live && !!cleared && !!before && Array.isArray(kept) && kept.length === 2 && kept[0].note === "From November." && kept[1].note === "From February." && JSON.stringify(liveRec["2025–26"]) === JSON.stringify({ done: 20, total: 20, complete: true, auto: false }) && JSON.stringify(clearedRec["2026–27"]) === JSON.stringify({ done: 5, total: 20, complete: true, auto: true }) && JSON.stringify(clearedRec["2025–26"]) === JSON.stringify({ done: 20, total: 20, complete: true, auto: false }) && Array.isArray(keptBefore) && keptBefore.length === 2 && !JSON.stringify(live).includes("Cleared before.") && !JSON.stringify(cleared).includes("From November.");
 })());
 check("cleanData keeps only well-formed Winter Arc ticks and drops junk (including old Arc Scout pick keys)", (() => {
   const { arcChallenges: _arc, ...base } = backupData(sampleState());
@@ -336,25 +343,33 @@ check("cleanData rejects missing or misshapen fields", cleanData(null) === null 
 
   {
     const DAY = 86_400_000;
+    const CUTOFF = Date.UTC(2027, 2, 31);
     const withFb = {
       ...backupData(state),
       arcRecords: {
         "2026–27": { done: 3, total: 20, complete: false, auto: true, feedback: [
-          { key: "2026–27:arc-complete", changes: ["Better sleep"], note: "Too old for the backup.", at: NOW - 31 * DAY },
-          { key: "2026–27:pick-february-3", changes: ["More energy"], note: "Still fresh.", at: NOW - 2 * DAY },
+          { key: "2026–27:arc-complete", changes: ["Better sleep"], note: "Saved in November.", at: NOW - 60 * DAY },
+          { key: "2026–27:pick-february-3", changes: ["More energy"], note: "Saved in February.", at: NOW - 2 * DAY },
         ] },
-        "2025–26": { done: 20, total: 20, complete: true, auto: false, feedback: [{ key: "2025–26:arc-complete", changes: ["Better mood"], note: "Expired.", at: NOW - 31 * DAY }] },
+        "2025–26": { done: 20, total: 20, complete: true, auto: false, feedback: [{ key: "2025–26:arc-complete", changes: ["Better mood"], note: "Cleared before.", at: NOW - 2 * DAY }] },
       },
     };
-    const r = await handle(req("PUT", "/api/backup", token, { data: withFb }), envFor(), deps(f));
-    const storedDoc = f.repo.get("users/asha%40example.com.json");
-    const putDoc = storedDoc ? (JSON.parse(storedDoc.text) as BackupFile) : null;
-    const rec = putDoc ? (putDoc.data.arcRecords as unknown as Record<string, { done: number; total: number; complete: boolean; auto: boolean; feedback?: { key: string; note: string }[] }>) : {};
-    const kept = rec["2026–27"]?.feedback ?? [];
-    const ok = r.status === 200 && !!putDoc && kept.length === 1 && kept[0].key === "2026–27:pick-february-3" && kept[0].note === "Still fresh." && rec["2026–27"].done === 3 && !("feedback" in (rec["2025–26"] ?? {})) && rec["2025–26"]?.done === 20 && !storedDoc!.text.includes("Too old for the backup.") && !storedDoc!.text.includes("Expired.");
+    const putAt = async (clock: number) => {
+      const r = await handle(req("PUT", "/api/backup", token, { data: withFb }), envFor(), { fetch: (input, init) => f.fetchImpl(input, init), now: () => clock });
+      const text = f.repo.get("users/asha%40example.com.json")?.text ?? "";
+      const doc = text ? (JSON.parse(text) as BackupFile) : null;
+      const rec = doc ? (doc.data.arcRecords as unknown as Record<string, { done: number; total: number; complete: boolean; auto: boolean; feedback?: { key: string; note: string }[] }>) : {};
+      return { status: r.status, text, rec };
+    };
+    const live = await putAt(NOW);
+    const before = await putAt(CUTOFF - 1);
+    const atCutoff = await putAt(CUTOFF);
     // Restore the earlier backup for the checks that follow.
     if (stored) f.repo.set("users/asha%40example.com.json", stored);
-    check("PUT /api/backup drops Winter Arc feedback older than a month (using the Worker clock) before saving, and keeps fresh feedback with the season's counts", ok, JSON.stringify(kept));
+    const liveKept = live.rec["2026–27"]?.feedback ?? [];
+    const beforeKept = before.rec["2026–27"]?.feedback ?? [];
+    check("PUT /api/backup keeps a live season's feedback (November and February entries alike), drops feedback for a season already cleared on 31 March using the Worker clock, and keeps the counts", live.status === 200 && liveKept.length === 2 && liveKept[0].note === "Saved in November." && liveKept[1].note === "Saved in February." && live.rec["2026–27"].done === 3 && !("feedback" in (live.rec["2025–26"] ?? {})) && live.rec["2025–26"]?.done === 20 && !live.text.includes("Cleared before.") && beforeKept.length === 2 && JSON.stringify(live.rec["2026–27"]) === JSON.stringify(before.rec["2026–27"]), JSON.stringify(liveKept));
+    check("PUT /api/backup drops a season's feedback on 31 March 00:00 UTC (it is still saved one millisecond earlier) and leaves the season's counts", atCutoff.status === 200 && atCutoff.rec["2026–27"]?.feedback === undefined && JSON.stringify(atCutoff.rec["2026–27"]) === JSON.stringify({ done: 3, total: 20, complete: false, auto: true }) && !atCutoff.text.includes("Saved in November.") && !atCutoff.text.includes("Saved in February."), JSON.stringify(atCutoff.rec["2026–27"]));
   }
 
   f.state.conflictOnce = true;
