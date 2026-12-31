@@ -24,11 +24,15 @@ export const AD_SIZE: Record<AdKind, { width: number; height: number }> = {
 export const AD_TABS: Tab[] = ["today", "nutrition", "water", "training"];
 
 /**
- * Sandbox for every ad frame: scripts and pop-up tabs only — no same-origin,
- * so ad code cannot read FORM's saved data, and no top navigation, so it
- * cannot replace the app.
+ * Sandbox for every ad frame. `allow-same-origin` has to be there: without it
+ * the frame has an opaque origin, and Adsterra's invoke.js gets `SecurityError`
+ * on `localStorage`, `sessionStorage` and `document.cookie` and renders
+ * nothing (that was the second "ads are not working" report). The rest stays
+ * as tight as an ad can take: no top navigation, forms or modals. Because the
+ * frame is now same-origin with the app, treat Adsterra's script as trusted
+ * first-party code — it runs with the same access any script on the page has.
  */
-export const AD_SANDBOX = "allow-scripts allow-popups allow-popups-to-escape-sandbox";
+export const AD_SANDBOX = "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox";
 
 const ZONE_KEY = /^[A-Za-z0-9]{16,64}$/;
 

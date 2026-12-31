@@ -243,9 +243,10 @@ smartlinks or interstitials:
 Profile (settings), About and onboarding never show a banner. Both banners are labelled "Ad".
 There is no hide-ads or show-ads option: ads cannot be hidden in the app (Profile's Ads note says
 so), and the popup appears on every load with Cancel as its only button. Each banner runs in a
-sandboxed frame
-(`public/ad-frame.html`, loaded from the site's own address so Adsterra can see which site it is)
-that cannot read FORM's data or navigate the page.
+frame that loads `public/ad-frame.html` from the site's own address, so Adsterra can see which
+site it is. The frame may run scripts and open ad clicks in new tabs and is same-origin, because
+Adsterra's script reads cookies and browser storage (without same-origin it throws and shows
+nothing); it cannot navigate the page or open forms and modals on its own.
 
 To turn ads on:
 
@@ -263,12 +264,29 @@ To turn ads on:
 
    The popup key is optional: without it, the popup shows the 728×90 or 320×50 banner for the
    screen size instead.
-3. In the Cloudflare dashboard open your Worker → Settings → Build → Build variables and
-   secrets, add the same names as plain text (a zone key is public — it is sent to every
-   browser — so it is not a secret), then redeploy so the build picks them up.
+3. For production, the keys live in `.env.production` (tracked on purpose, like the public Clerk
+   publishable key — a zone key is public: it is sent to every browser and sits in the built
+   JavaScript). Vite loads that file on every `bun run build`, so a Cloudflare Workers Build from
+   GitHub picks the keys up without any dashboard setup. If you would rather keep them out of
+   the repo, remove them from `.env.production` and instead add the same names to your Worker →
+   Settings → Build → Build variables and secrets (plain text, not secrets).
 
 Leave a key out and that size simply shows no ad (no empty box). With no key set at all the app
 behaves exactly as before and the "Ads" card is not shown on Profile.
+
+**If ads are still blank**, check these in order:
+
+1. Is the ad code in the live site at all? On the deployed site open the page source (or search
+   the built JavaScript for `ad-frame`). If nothing about ads appears in the browser, the build
+   did not have the keys — make sure the commit with `.env.production` was pushed and the Worker
+   redeployed.
+2. In the Adsterra publisher panel, is the site added and approved, and are the zones themselves
+   active (not paused, not pending moderation)? New sites and new zones can serve blank for a
+   while.
+3. An ad blocker or a browser's tracking protection will stop the banners; a private test
+   browser or a server/cloud IP is never served ads, so test in a normal browser.
+4. If you see the "Ad" box (or the opening popup) but its inside is empty, the ad code ran and
+   Adsterra filled nothing — that is an Adsterra-side fill question, not a layout bug.
 
 If you expect visitors from the EU or UK, ad networks need consent before tracking, so check
 Adsterra's consent (CMP/GDPR) requirements in your publisher account before sharing there.

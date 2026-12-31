@@ -9,12 +9,12 @@ type Placement = "top" | "bottom";
  * fixed) it is docked directly above that bar. Banners only: no ad at all when
  * no zone key is set, and there is no way to hide ads in the app.
  *
- * The ad runs in an iframe with an opaque origin (`sandbox` without
- * `allow-same-origin`), so the third-party script cannot read FORM's saved
- * data or reach into the page. Without `allow-top-navigation` a click can only
- * open a new tab, never replace the app. The frame loads a real page on FORM's
- * own origin (`public/ad-frame.html`), not a `srcDoc`, so Adsterra can see the
- * site's hostname and fill the banner.
+ * The ad runs in an iframe that loads a real page on FORM's own origin
+ * (`public/ad-frame.html`), not a `srcDoc`, so Adsterra can see the site's
+ * hostname and fill the banner. The frame is sandboxed without top navigation,
+ * forms or modals, so a click can only open a new tab, never replace the app.
+ * `allow-same-origin` is required by Adsterra's script (it reads cookies and
+ * storage); see `AD_SANDBOX` in `src/lib/ads.ts`.
  */
 export function AdSlot({ placement }: { placement: Placement }) {
   const kind: AdKind = useSmallScreen() ? "mobile" : "desktop";

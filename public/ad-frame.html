@@ -24,7 +24,8 @@
       // Adsterra banner tag, served as a real page on FORM's own origin so the
       // network can see which site it is (a srcDoc frame has no hostname). The
       // banner iframe points here as /ad-frame.html?zone=<key>&size=desktop|mobile|popup
-      // and stays sandboxed, so this page cannot read FORM's saved data.
+      // and stays sandboxed (no top navigation, forms or modals). It is
+      // same-origin on purpose: Adsterra's script reads cookies and storage.
       (function () {
         var query = new URLSearchParams(window.location.search);
         var zone = (query.get("zone") || "").trim();
