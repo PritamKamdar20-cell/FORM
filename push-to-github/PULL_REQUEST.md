@@ -1,6 +1,6 @@
 # Pull request: Winter Arc from YouTube every month, forever season records, and viewer-challenge picks
 
-**Branch:** `main` (25 commits on top of `e7d294b`; bundle `form-main.bundle` is at `2d548a5`, sha256 `3c51db43fbb0912c…`)
+**Branch:** `main` (27 commits on top of `e7d294b`; bundle `form-main.bundle` is at `7fa854c`, sha256 `29e3117507963be2…`)
 
 ## Title
 
@@ -31,8 +31,41 @@ Winter Arc: automatic monthly YouTube picks, a record kept for every season, and
 21. `2563850` Keep Winter Arc feedback for one month, then clear it from saved data, reviews and the profile
 22. `b55fe33` Refresh the push bundle and pull request notes
 23. `c1b20ba` Keep Winter Arc feedback until 31 March after the season, then clear it for the whole season
+24. `2d548a5` Keep the training log for good, redesign the live session, add Previous/Next exercise and delete saved sessions
+25. `32581eb` Refresh the push bundle and pull request notes
+26. `7fa854c` Mirror the profile's name, birth date, gender, measurements, activity and goal to the signed-in account
+27. Refresh the push bundle and pull request notes (this commit, on top of `7fa854c`)
 
 ## What changes
+
+### Profile mirrored onto the signed-in account (`7fa854c`)
+
+- **Request:** "Sync history user first name, last name, middle name, date of birth, gender,
+  measurements, activity, goal to user account". The email-keyed backup already carries the whole
+  profile and history; this adds a push-only mirror of the profile's core fields onto the Clerk
+  user itself, so they follow the sign-in.
+- **What is written:** first and last name on the Clerk user (`firstName`, `lastName`), and a
+  `formProfile` record under `unsafeMetadata` with first / middle / last name, date of birth,
+  gender, height, weight, units, activity and goal. Other unsafe-metadata keys are kept.
+- **How:** `splitAccountName`, `accountProfileMeta` and `accountProfilePatch` in
+  `src/lib/clerk.ts` derive the record and return `null` when the account already matches
+  (key-order-insensitive, no timestamp, so no repeated writes). The signed-in card on Profile
+  (`src/components/AccountCard.tsx`, new `profile` prop) saves after a 900 ms pause whenever the
+  profile changes, shows **Saving your profile to your account…** and then in-step status, and on
+  failure shows the error with **Try again**.
+- **On the card:** a new "Profile synced to your sign-in" block lists First name, Middle name,
+  Last name, Date of birth, Gender, Measurements, Units, Activity and Goal.
+- **One way:** FORM never reads `formProfile` back into the profile, saved state or backup; the
+  12-field backup, `SyncedAccount`, `buildAccountSnapshot` and `sanitizeAccount` are unchanged.
+- **Checks:** `scripts/verify.ts` 348/348, `scripts/verify-backup.ts` 115/115, both typechecks
+  clean, lint 0 errors (14 existing warnings), build OK. In Chromium at desktop (1280) and phone
+  (390) widths with a stand-in Clerk module: first load sends the expected patch (extra metadata
+  kept); changing weight 62 → 60 sends a second patch with only `weightKg` different; a failing
+  save shows the error and **Try again** completes it; no repeat writes after settling, no
+  console errors, no horizontal overflow, two-column layout on both widths.
+- **Not verified here:** the real `user.update` call against Clerk (no signed-in Clerk session in
+  this workspace; sign-up stalls at Turnstile). The patch uses Clerk's client-writable
+  `firstName`, `lastName` and `unsafeMetadata`.
 
 ### Forever training log, redesigned live session, delete saved sessions (`2d548a5`)
 
