@@ -88,9 +88,6 @@ import {
 import { emptyState, normalizeState, sanitizeAccount } from "../src/lib/store";
 import { COACH_SUGGESTIONS, COACH_UNAVAILABLE_TEXT, appendCoachMessage, askCoach, coachErrorText, historyForQuestion } from "../src/lib/coach";
 import {
-  COACH_BACKUP_CHAT_MAX,
-  COACH_CHAT_MAX,
-  COACH_CHATS_MAX,
   COACH_MESSAGE_MAX,
   COACH_NEW_TITLE,
   COACH_TITLE_MAX,
@@ -290,7 +287,7 @@ check("cleanData: an older backup without pins, flows, Winter Arc or chat histor
   return !!old && JSON.stringify(old.pins) === "[]" && JSON.stringify(old.flows) === "[]" && JSON.stringify(old.arcChallenges) === "{}" && JSON.stringify(old.arcRecords) === "{}" && JSON.stringify(old.coachChats) === "[]" && !!junk && JSON.stringify(junk.pins) === JSON.stringify(["walk", "swim"])
     && upgraded.length === 1 && upgraded[0].id === "chat-legacy" && upgraded[0].title === "Old question about protein" && upgraded[0].messages.length === 2 && upgraded[0].pinned === false && upgraded[0].createdAt === 5 && upgraded[0].updatedAt === 9;
 })());
-check("cleanCoachChat keeps only user/coach messages, cleans text, caps text at 4000, drops junk, keeps the newest 40 and clamps junk times", (() => {
+check("cleanCoachChat keeps only user/coach messages, cleans text, caps text at 4000, drops junk, keeps every message (no count cap) and clamps junk times", (() => {
   const many = Array.from({ length: 45 }, (_, i) => ({ role: i % 2 ? "coach" : "user", text: `message ${i}`, at: 1_000 + i }));
   const kept = cleanCoachChat(many);
   const dirty = cleanCoachChat([
@@ -303,7 +300,7 @@ check("cleanCoachChat keeps only user/coach messages, cleans text, caps text at 
     "junk",
     { role: "coach", text: "ok", at: 1e15 },
   ]);
-  return kept.length === 40 && kept[0].text === "message 5" && kept[39].text === "message 44" && kept[39].at === 1044
+  return kept.length === 45 && kept[0].text === "message 0" && kept[44].text === "message 44" && kept[44].at === 1044
     && dirty.length === 3 && dirty[0].role === "user" && dirty[0].text === "hi\n\nthere" && dirty[0].at === 0
     && dirty[1].text.length === 4000 && dirty[1].at === 0
     && dirty[2].text === "ok" && dirty[2].at === 4_102_444_800_000
@@ -612,13 +609,13 @@ check("cleanData rejects missing or misshapen fields", cleanData(null) === null 
   check("backupData carries profile, onboarding, food, water, workouts, active, plans, activities, pins, flows, Winter Arc ticks and records, and the coach chat history — no account/version",
     JSON.stringify(Object.keys(data)) === JSON.stringify(THIRTEEN_FIELDS) && JSON.stringify(data.pins) === JSON.stringify(["football", "walk"]) && JSON.stringify(data.flows) === JSON.stringify(sampleState().flows) && JSON.stringify(data.arcChallenges) === JSON.stringify({ [ARC_TICK]: true }) && JSON.stringify(data.arcRecords) === JSON.stringify({ "2026–27": { done: 3, total: 20, complete: false, auto: true } }) && JSON.stringify(data.coachChats) === JSON.stringify(sampleState().coachChats) && !("coachChat" in (data as Record<string, unknown>)) && !("account" in (data as Record<string, unknown>)) && !("version" in (data as Record<string, unknown>)));
   check("hasLocalData is false only on a truly fresh device", hasLocalData(emptyState) === false && hasLocalData({ ...emptyState, water: { "2026-12-25": 250 } }) === true && hasLocalData({ ...emptyState, plans: sampleState().plans }) === true && hasLocalData({ ...emptyState, arcChallenges: { [ARC_TICK]: true } }) === true && hasLocalData({ ...emptyState, arcRecords: sampleState().arcRecords }) === true && hasLocalData({ ...emptyState, coachChats: sampleState().coachChats }) === true && hasLocalData(sampleState()) === true);
-  check("coach chat history is cleaned on load: junk messages and roles dropped, text trimmed and capped, times kept finite, newest 60 kept, a chat alone counts as local data, and an older single coachChat is upgraded into one chat", (() => {
+  check("coach chat history is cleaned on load: junk messages and roles dropped, text trimmed and capped, times kept finite, every valid message kept (no count cap), a chat alone counts as local data, and an older single coachChat is upgraded into one chat", (() => {
     const many = Array.from({ length: 70 }, (_, i) => ({ role: i % 2 ? "coach" : "user", text: `m${i}`, at: 1 + i }));
     const chats = normalizeState({ coachChats: [{ id: "c1", title: "", messages: [{ role: "system", text: "x" }, { role: "user", text: "  hello  ", at: 5 }, { role: "coach", text: "y".repeat(5000), at: Number.NaN }, null, ...many] }] }).coachChats;
     const msgs = chats[0]?.messages ?? [];
     const upgraded = normalizeState({ coachChat: [{ role: "user", text: "  Old single chat question  ", at: 5 }, { role: "coach", text: "Answer.", at: 9 }] }).coachChats;
     const two = normalizeState({ coachChat: [{ role: "user", text: "  hello  ", at: 5 }, { role: "coach", text: "y".repeat(5000), at: Number.NaN }] }).coachChats[0]?.messages ?? [];
-    return chats.length === 1 && msgs.length === 60 && msgs[59].text === "m69" && msgs[59].at === 70 && msgs[0].text === "m10" && chats[0].title === "m10" && chats[0].createdAt === 0 && chats[0].updatedAt === 70
+    return chats.length === 1 && msgs.length === 72 && msgs[0].text === "hello" && msgs[0].at === 5 && msgs[1].text.length === 4000 && msgs[1].at === 0 && msgs[2].text === "m0" && msgs[71].text === "m69" && msgs[71].at === 70 && chats[0].title === "hello" && chats[0].createdAt === 0 && chats[0].updatedAt === 70
       && normalizeState({ coachChat: "nope" }).coachChats.length === 0 && normalizeState({ coachChats: "nope" }).coachChats.length === 0
       && two.length === 2 && two[0].text === "hello" && two[0].at === 5 && two[1].text.length === 4000 && two[1].at === 0
       && upgraded.length === 1 && upgraded[0].id === "chat-legacy" && upgraded[0].title === "Old single chat question" && upgraded[0].messages.length === 2
@@ -1232,8 +1229,8 @@ const flat = (s: string) => s.replace(/\s+/g, " ");
     const hist = historyForQuestion(chat, chat[9].text, false);
     const small = [{ role: "user" as const, text: "q1", at: 1 }, { role: "coach" as const, text: "a1", at: 2 }, { role: "user" as const, text: "q2", at: 3 }];
     check("historyForQuestion sends at most the last 8 turns with text cut to 1200 characters, and leaves a retried question out once (the server adds it back)", hist.length === 8 && hist[0].text === chat[2].text && hist[7].text.length === 1200 && hist[7].role === "user" && JSON.stringify(historyForQuestion(small, "q2", true).map((t) => t.text)) === JSON.stringify(["q1", "a1"]) && JSON.stringify(historyForQuestion(small, "q2", false).map((t) => t.text)) === JSON.stringify(["q1", "a1", "q2"]));
-    const capped = appendCoachMessage(Array.from({ length: 60 }, (_, i) => ({ role: "user" as const, text: `old ${i}`, at: i })), { role: "coach", text: "newest", at: 99 });
-    check("appendCoachMessage keeps the newest 60 messages", capped.length === 60 && capped[0].text === "old 1" && capped[59].text === "newest" && capped[59].role === "coach");
+    const grown = appendCoachMessage(Array.from({ length: 160 }, (_, i) => ({ role: "user" as const, text: `old ${i}`, at: i })), { role: "coach", text: "newest", at: 199 });
+    check("appendCoachMessage keeps every message (no 60-message cap)", grown.length === 161 && grown[0].text === "old 0" && grown[159].text === "old 159" && grown[160].text === "newest" && grown[160].role === "coach");
   }
 
   // Wiring and docs
@@ -1273,8 +1270,8 @@ const flat = (s: string) => s.replace(/\s+/g, " ");
       && chatTitleFrom("   ") === "" && chatTitleFrom("x".repeat(60)) === "x".repeat(60) && COACH_TITLE_MAX === 60 && COACH_NEW_TITLE === "New chat";
   })());
 
-  check("sanitizeCoachChats keeps up to 20 chats with valid unique ids and at least one message, titles them from the first question, sorts pinned first then most recent, and keeps the newest 60 (40 in backups) messages per chat", (() => {
-    const many = Array.from({ length: 70 }, (_, i) => ({ role: i % 2 ? "coach" : "user", text: `m${i}`, at: i + 1 }));
+  check("sanitizeCoachChats keeps every well-formed chat and every message (no 20-chat or 60-message cap), requires unique valid ids and at least one message, titles from the first question, and sorts pinned first then most recent", (() => {
+    const many = Array.from({ length: 170 }, (_, i) => ({ role: i % 2 ? "coach" : "user", text: `m${i}`, at: i + 1 }));
     const cleaned = sanitizeCoachChats([
       mk(1, { pinned: false, updatedAt: 5000, createdAt: 100 }),
       mk(2, { pinned: true, updatedAt: 1000, createdAt: 900 }),
@@ -1285,34 +1282,34 @@ const flat = (s: string) => s.replace(/\s+/g, " ");
       { id: "empty-1", title: "empty", messages: [{ role: "system", text: "x" }], pinned: false, createdAt: 1, updatedAt: 1 },
       "junk",
     ]);
-    const many40 = sanitizeCoachChats([{ id: "chat-many", messages: many, pinned: false, createdAt: 1, updatedAt: 0 }], undefined, COACH_BACKUP_CHAT_MAX);
-    const capped = sanitizeCoachChats(Array.from({ length: 25 }, (_, i) => mk(i)), undefined);
+    const lots = sanitizeCoachChats(Array.from({ length: 130 }, (_, i) => mk(i)));
     return cleaned.length === 4
       && cleaned.map((c) => c.id).join() === "chat-3,chat-2,chat-many,chat-1"
-      && cleaned[2].title === "m10" && cleaned[2].messages.length === 60 && cleaned[2].messages[0].text === "m10" && cleaned[2].messages[59].text === "m69" && cleaned[2].messages[59].at === 70
+      && cleaned[2].title === "m0" && cleaned[2].messages.length === 170 && cleaned[2].messages[0].text === "m0" && cleaned[2].messages[169].text === "m169" && cleaned[2].messages[169].at === 170 && cleaned[2].updatedAt === 99999
       && cleaned[1].pinned === true && cleaned[3].messages.length === 1 && cleaned[3].title === "Chat 1"
       && !cleaned.some((c) => c.id === "empty-1" || c.id === "bad id!")
-      && many40.length === 1 && many40[0].messages.length === 40 && many40[0].messages[0].text === "m30" && many40[0].messages[39].text === "m69" && many40[0].title === "m30"
-      && capped.length === 20 && capped[0].id === "chat-24" && capped[19].id === "chat-5"
+      && lots.length === 130 && lots[0].id === "chat-129" && lots[129].id === "chat-0"
       && sanitizeCoachChats("nope").length === 0 && sanitizeCoachChats(undefined, "nope").length === 0
-      && COACH_CHATS_MAX === 20 && COACH_CHAT_MAX === 60 && COACH_BACKUP_CHAT_MAX === 40 && COACH_MESSAGE_MAX === 4000;
+      && COACH_MESSAGE_MAX === 4000;
   })());
 
-  check("startCoachChat adds a chat titled from the question and refuses duplicate ids, blank questions, bad ids or a 21st chat", (() => {
+  check("startCoachChat adds a chat titled from the question, allows more than 20 chats, and refuses duplicate ids, blank questions or bad ids", (() => {
     const first = startCoachChat([], "chat-new", 5000, "  How much   protein do I need?\n");
     const dupe = startCoachChat(first, "chat-new", 6000, "again");
     const blank = startCoachChat([], "chat-blank", 6000, "   ");
     const bad = startCoachChat([], "has space", 6000, "hello");
     const full = Array.from({ length: 20 }, (_, i) => mk(i));
     const over = startCoachChat(full, "chat-21", 9000, "one more");
+    const lots = startCoachChat(full.map((x, i) => ({ ...x, id: `bulk-${i}` })), "chat-many-more", 9000, "question 21");
     const c = first[0];
     return first.length === 1 && c.id === "chat-new" && c.title === "How much protein do I need?" && c.messages.length === 1 && c.messages[0].text === "How much protein do I need?"
       && c.messages[0].role === "user" && c.messages[0].at === 5000 && c.pinned === false && c.createdAt === 5000 && c.updatedAt === 5000
-      && dupe === first && blank.length === 0 && bad.length === 0 && over === full && full.length === 20
+      && dupe === first && blank.length === 0 && bad.length === 0 && over.length === 21 && over[0].id === "chat-21" && over[0].title === "one more"
+      && lots.length === 21 && lots.some((x) => x.id === "chat-many-more")
       && startCoachChat([], "chat-long", 7000, "q".repeat(600))[0].title.length === 60;
   })());
 
-  check("appendChatMessage adds to one chat, keeps its newest 60 messages, bumps it to the top, titles it from the first user message if still 'New chat', and drops a reply for a chat that no longer exists", (() => {
+  check("appendChatMessage adds to one chat, keeps every message (no 60-message cap), bumps it to the top, titles it from the first user message if still 'New chat', and drops a reply for a chat that no longer exists", (() => {
     const base: CoachChat[] = [
       { id: "a", title: "Alpha", messages: Array.from({ length: 60 }, (_, i) => ({ role: "user" as const, text: `a${i}`, at: i + 1 })), pinned: false, createdAt: 1, updatedAt: 60 },
       { id: "b", title: "Beta", messages: [{ role: "user", text: "beta", at: 10 }], pinned: false, createdAt: 10, updatedAt: 100 },
@@ -1324,7 +1321,7 @@ const flat = (s: string) => s.replace(/\s+/g, " ");
     const c1 = titled.find((c) => c.id === "c")!;
     const missing = appendChatMessage(base, "gone", { role: "coach", text: "late reply", at: 999 });
     const blankText = appendChatMessage(base, "b", { role: "coach", text: "   ", at: 999 });
-    return after[0].id === "a" && one.messages.length === 60 && one.messages[0].text === "a1" && one.messages[59].text === "newest reply" && one.messages[59].at === 200 && one.updatedAt === 200 && one.title === "Alpha"
+    return after[0].id === "a" && one.messages.length === 61 && one.messages[0].text === "a0" && one.messages[59].text === "a59" && one.messages[60].text === "newest reply" && one.messages[60].at === 200 && one.updatedAt === 200 && one.title === "Alpha"
       && after.find((c) => c.id === "b")!.messages.length === 1 && after.find((c) => c.id === "b")!.updatedAt === 100
       && titled[0].id === "c" && c1.title === "What is a good breakfast?" && c1.messages.length === 2 && c1.updatedAt === 300
       && missing === base && blankText === base;
@@ -1354,7 +1351,7 @@ const flat = (s: string) => s.replace(/\s+/g, " ");
       && sortCoachChats(base).map((c) => c.id).join() === "chat-3,chat-2,chat-1";
   })());
 
-  check("legacyCoachChat upgrades the old single conversation, and the Worker's cleanCoachChats mirrors the client sanitizer for backups (40 messages per chat)", (() => {
+  check("legacyCoachChat upgrades the old single conversation, and the Worker's cleanCoachChats mirrors the client sanitizer for backups with no cap on chats or messages", (() => {
     const legacy = legacyCoachChat([{ role: "user", text: "Old question", at: 5 }, { role: "coach", text: "Old answer", at: 9 }, { role: "system", text: "x" }]);
     const raw = {
       coachChats: [
@@ -1366,17 +1363,22 @@ const flat = (s: string) => s.replace(/\s+/g, " ");
       ],
       coachChat: [{ role: "user", text: "ignored while chats exist", at: 1 }],
     };
-    const client = sanitizeCoachChats(raw.coachChats, raw.coachChat, COACH_BACKUP_CHAT_MAX);
+    const client = sanitizeCoachChats(raw.coachChats, raw.coachChat);
     const worker = cleanCoachChats(raw.coachChats, raw.coachChat);
     const legacyWorker = cleanCoachChats(undefined, raw.coachChat);
-    const legacyClient = sanitizeCoachChats(undefined, raw.coachChat, COACH_BACKUP_CHAT_MAX);
+    const legacyClient = sanitizeCoachChats(undefined, raw.coachChat);
+    const bulk = Array.from({ length: 60 }, (_, i) => ({ id: `bulk-${i}`, title: `Bulk ${i}`, messages: Array.from({ length: 90 }, (_, k) => ({ role: k % 2 ? "coach" : "user", text: `b${i}-${k}`, at: 100_000 + k })), pinned: i === 59, createdAt: 1, updatedAt: 100_000 + i }));
+    const bulkClient = sanitizeCoachChats(bulk);
+    const bulkWorker = cleanCoachChats(bulk);
     const soloWorker = cleanCoachChats([], raw.coachChat);
     return JSON.stringify(legacy) === JSON.stringify([{ id: LEGACY_CHAT_ID, title: "Old question", messages: [{ role: "user", text: "Old question", at: 5 }, { role: "coach", text: "Old answer", at: 9 }], pinned: false, createdAt: 5, updatedAt: 9 }])
       && JSON.stringify(worker) === JSON.stringify(client) && JSON.stringify(legacyWorker) === JSON.stringify(legacyClient) && JSON.stringify(soloWorker) === JSON.stringify(legacyClient)
       && client.length === 2 && client[0].id === "x1" && client[0].title === "first q" && client[0].pinned === true && client[0].createdAt === 40 && client[0].updatedAt === 60
       && JSON.stringify(client[0].messages) === JSON.stringify([{ role: "user", text: "first q", at: 50 }, { role: "coach", text: "a", at: 60 }]) && !("extra" in (client[0] as unknown as Record<string, unknown>))
-      && client[1].id === "x2" && client[1].title === "m10" && client[1].messages.length === 40 && client[1].messages[0].text === "m10" && client[1].messages[39].text === "m49" && client[1].updatedAt === 50
-      && legacyWorker.length === 1 && legacyWorker[0].id === "chat-legacy" && legacyWorker[0].title === "ignored while chats exist";
+      && client[1].id === "x2" && client[1].title === "m0" && client[1].messages.length === 50 && client[1].messages[0].text === "m0" && client[1].messages[49].text === "m49" && client[1].updatedAt === 50
+      && legacyWorker.length === 1 && legacyWorker[0].id === "chat-legacy" && legacyWorker[0].title === "ignored while chats exist"
+      && bulkClient.length === 60 && bulkClient.every((c) => c.messages.length === 90) && bulkClient[0].pinned === true && JSON.stringify(bulkWorker) === JSON.stringify(bulkClient)
+      && !/COACH_CHATS_MAX|COACH_CHAT_MAX|COACH_BACKUP_CHAT_MAX|slice\(-40\)|slice\(-60\)/.test(read("src/lib/coachChats.ts") + read("src/lib/coach.ts") + read("worker/index.ts"));
   })());
 }
 
@@ -1673,7 +1675,7 @@ const flat = (s: string) => s.replace(/\s+/g, " ");
     check("Food photo panel: hidden photo picker and camera input (JPEG/PNG/WebP, rear camera), sign-in gate, editable review rows with servings, Add to meal button, and privacy copy", panel.includes('data-photo-input="choose"') && panel.includes('data-photo-input="camera"') && panel.includes('capture="environment"') && panel.includes('accept="image/jpeg,image/png,image/webp"')
       && panel.includes("Sign in to identify food from a photo") && panel.includes("Sign in from Profile") && panel.includes("Take photo") && panel.includes("Choose photo") && panel.includes("Add {readyEntries.length > 0 ?") && panel.includes("Stepper") && panel.includes("Photo recognition not available here") && panel.includes("doesn&apos;t keep the photo on the server") && !/localStorage|fetch\("/.test(panel));
     check("README documents food photo recognition: Food photo tab, sign-in required, Google Gemini via GEMINI_API_KEY, project id, 12 photos per 10 minutes, 1024 px JPEG, photo never stored, editable review, 422 no food, and the preview limit", readme.includes("## Food photo recognition") && /Food photo/.test(readme) && /Sign-in required/.test(readme) && /GEMINI_API_KEY/.test(readme) && /gen-lang-client-0864764097/.test(readme) && /12 photos per 10 minutes/.test(readme) && /1024 px/.test(readme) && /never\s+stored/.test(readme) && /no_food/.test(readme) && /editable\s+checklist/.test(readme) && /Photo recognition not available here/.test(readme));
-    check("README documents the coach chat history: 20 conversations in coachChats, rename, pin and unpin confirmation, delete confirmation, 60/40 message caps, thirteenth backup field and the old single chat upgrade", /20 conversations/.test(readme) && /`coachChats`/.test(readme) && /Rename/.test(readme) && /Pin/.test(readme) && /unpinning asks for confirmation/.test(readme) && /Delete chat/.test(readme) && /40 messages per chat/.test(readme) && /thirteenth backup field/.test(readme) && /`coachChat` conversation is upgraded/.test(readme) && /\/api\/food-photo/.test(readme));
+    check("README documents the coach chat history: unlimited chats and messages in coachChats, rename, pin and unpin confirmation, delete confirmation, thirteenth backup field, the 4 MB backup limit and the old single chat upgrade", /Chat history \(unlimited\)/.test(readme) && /`coachChats`/.test(readme) && /Rename/.test(readme) && /Pin/.test(readme) && /unpinning\s+asks for confirmation/.test(readme) && /Delete chat/.test(readme) && /no cap on\s+chats or on messages per chat/.test(readme) && /4 MB backup request/.test(readme) && /thirteenth backup field/.test(readme) && /`coachChat` conversation is upgraded/.test(readme) && /\/api\/food-photo/.test(readme));
   }
 }
 

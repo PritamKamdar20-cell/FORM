@@ -469,10 +469,10 @@ function cleanArcRecords(
 }
 
 /**
- * The coach chat that goes into a backup: the last 40 messages, each with a
- * plain role, clean text (up to 4000 characters) and a real timestamp. The
- * chat is readable by the owner of the email backup, so junk or huge entries
- * are dropped before they are stored.
+ * The coach chat messages that go into a backup: every valid message is kept,
+ * each with a plain role, clean text (up to 4000 characters) and a real
+ * timestamp. The chat is readable by the owner of the email backup, so junk or
+ * oversized entries are dropped before they are stored.
  */
 export function cleanCoachChat(raw: unknown): { role: "user" | "coach"; text: string; at: number }[] {
   if (!Array.isArray(raw)) return [];
@@ -487,10 +487,9 @@ export function cleanCoachChat(raw: unknown): { role: "user" | "coach"; text: st
     const at = typeof v.at === "number" && Number.isFinite(v.at) && v.at > 0 ? Math.min(4102444800000, Math.round(v.at)) : 0;
     out.push({ role: v.role, text, at });
   }
-  return out.slice(-40);
+  return out;
 }
 
-const COACH_CHATS_MAX = 20;
 const COACH_TITLE_MAX = 60;
 const COACH_CHAT_ID = /^[A-Za-z0-9_-]{1,48}$/;
 const COACH_NEW_TITLE = "New chat";
@@ -508,12 +507,14 @@ const cleanChatTime = (value: unknown): number =>
   typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.min(4102444800000, Math.round(value)) : 0;
 
 /**
- * The coach chat history that goes into a backup: at most 20 chats, each with
- * a safe id, a clean title (from the first question when blank), at most the
- * last 40 cleaned messages, a pinned flag and real timestamps. Pinned chats
- * come first, then the most recently updated (the same order the app keeps),
- * so a restored history matches the device it came from. An older backup with
- * only the single `coachChat` conversation is upgraded into one chat.
+ * The coach chat history that goes into a backup: every well-formed chat, each
+ * with a safe id, a clean title (from the first question when blank), all of
+ * its cleaned messages, a pinned flag and real timestamps. Pinned chats come
+ * first, then the most recently updated (the same order the app keeps), so a
+ * restored history matches the device it came from. There is no cap on the
+ * number of chats or messages; the 4 MB backup request is the only bound. An
+ * older backup with only the single `coachChat` conversation is upgraded into
+ * one chat.
  */
 export function cleanCoachChats(raw: unknown, legacy?: unknown): Record<string, unknown>[] {
   const time = (value: unknown) => cleanChatTime(value);
@@ -547,9 +548,7 @@ export function cleanCoachChats(raw: unknown, legacy?: unknown): Record<string, 
       chats.push({ id: COACH_LEGACY_ID, title: titleOf("", messages), messages, pinned: false, createdAt: firstAt, updatedAt: Math.max(firstAt, lastAt) });
     }
   }
-  return chats
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt || b.createdAt - a.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-    .slice(0, COACH_CHATS_MAX);
+  return chats.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt || b.createdAt - a.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
 export function cleanData(raw: unknown, now: number = Date.now()): Record<string, unknown> | null {

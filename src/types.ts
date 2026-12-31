@@ -209,9 +209,10 @@ export interface CoachMessage {
 }
 
 /**
- * One saved AI Coach conversation (chat history). Up to 20 chats are kept;
- * pinned chats sort first, then the most recently updated. A chat's title is
- * taken from its first question until it is renamed (at most 60 characters).
+ * One saved AI Coach conversation (chat history). Any number of chats and
+ * messages are kept; pinned chats sort first, then the most recently updated.
+ * A chat's title is taken from its first question until it is renamed (at most
+ * 60 characters).
  */
 export interface CoachChat {
   id: string;

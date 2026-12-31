@@ -408,15 +408,18 @@ The **Coach** tab (between Training and About) is a chat with FORM Coach. It is 
   injury or eating-disorder topics to a doctor or registered dietitian. It is general fitness and
   nutrition guidance, **not medical advice**. If the data is missing, it says what to log in FORM
   instead of inventing it.
-- **Chat history:** the Coach tab keeps up to **20 conversations** in this browser as
-  `coachChats` (pinned chats first, then the most recently updated) and backs them up with
-  everything else as the thirteenth backup field (at most the newest 40 messages per chat in a
-  backup; the browser keeps 60). A chat is only saved once its first question is sent and takes
-  its title from that question (up to 60 characters); **Rename** changes the title inline.
-  **Pin** keeps a chat at the top; unpinning asks for confirmation first. **Delete chat** asks
-  for confirmation, then removes the conversation from the device and the next backup — your
-  profile and logs stay. On narrow screens a **Chats** button folds the history away. Chat
-  history sent with a question is limited to the last 8 turns. An older save with the single
+- **Chat history (unlimited):** the Coach tab keeps as many conversations and messages as you
+  like in this browser as `coachChats` (pinned chats first, then the most recently updated) and
+  backs them all up with everything else as the thirteenth backup field — there is no cap on
+  chats or on messages per chat, in the browser or in the backup. Only storage sets the real
+  limit: the browser's save space, and the Worker's 4 MB backup request, which answers "This
+  backup is too large to save (the limit is 4 MB)" if a very long history outgrows it. A chat is
+  only saved once its first question is sent and takes its title from that question (up to 60
+  characters); **Rename** changes the title inline. **Pin** keeps a chat at the top; unpinning
+  asks for confirmation first. **Delete chat** asks for confirmation, then removes the
+  conversation from the device and the next backup — your profile and logs stay. On narrow
+  screens a **Chats** button folds the history away. The history sent with a question is still
+  limited to the last 8 turns so replies stay focused and small. An older save with the single
   `coachChat` conversation is upgraded into one chat automatically.
 - **Errors you may see:** "Sign in to talk to your coach" (401), "The AI coach isn't set up on
   the server yet" (`GEMINI_API_KEY` missing), "Google rejected the Gemini API key" (replace the

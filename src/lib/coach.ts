@@ -378,7 +378,7 @@ export async function askCoach(token: string, payload: CoachAskPayload, fetchImp
   return { kind: "error", code, message: coachErrorText(code, fallback) };
 }
 
-/** Appends a saved coach message, keeping only the newest 60. */
+/** Appends a saved coach message; every message is kept (chat history is unlimited). */
 export function appendCoachMessage(chat: CoachMessage[], message: CoachMessage): CoachMessage[] {
-  return [...chat, message].slice(-60);
+  return [...chat, message];
 }

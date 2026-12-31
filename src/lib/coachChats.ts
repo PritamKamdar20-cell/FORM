@@ -6,15 +6,13 @@ import type { CoachChat, CoachMessage } from "../types";
  * chat, append a message, rename, pin, delete). Everything here is plain data
  * handling with no React or network, so the check suites can exercise it, and
  * the Worker's `cleanCoachChats` mirrors the same rules for backups.
+ *
+ * History is unlimited: no cap on the number of chats or messages. Only the
+ * storage itself (browser localStorage and the Worker's 4 MB backup request)
+ * bounds how much fits.
  */
 
-/** Most chats kept in the browser and in the backup. */
-export const COACH_CHATS_MAX = 20;
-/** Most recent messages kept per chat in the browser. */
-export const COACH_CHAT_MAX = 60;
-/** Most recent messages kept per chat in a backup (matches the Worker). */
-export const COACH_BACKUP_CHAT_MAX = 40;
-/** Longest reply we keep; questions are capped at 600 characters when sent. */
+/** Longest single message kept; questions are capped at 600 characters when sent. */
 export const COACH_MESSAGE_MAX = 4000;
 /** Longest chat title: an automatic title from the first question, or a rename. */
 export const COACH_TITLE_MAX = 60;
@@ -47,10 +45,10 @@ export function chatTitleFrom(text: string, max: number = COACH_TITLE_MAX): stri
 
 /**
  * Keeps only well-formed coach messages: user/coach roles, clean non-empty
- * text (up to 4000 characters) and a real timestamp. Junk entries are dropped
- * and only the newest `max` messages are kept (60 in the browser, 40 in a backup).
+ * text (up to 4000 characters) and a real timestamp. Junk entries are dropped;
+ * every valid message is kept.
  */
-export function sanitizeCoachChat(raw: unknown, max: number = COACH_CHAT_MAX): CoachMessage[] {
+export function sanitizeCoachChat(raw: unknown): CoachMessage[] {
   if (!Array.isArray(raw)) return [];
   const out: CoachMessage[] = [];
   for (const item of raw) {
@@ -62,7 +60,7 @@ export function sanitizeCoachChat(raw: unknown, max: number = COACH_CHAT_MAX): C
     if (!text) continue;
     out.push({ role: v.role, text, at: cleanTime(v.at) });
   }
-  return out.slice(-max);
+  return out;
 }
 
 /** Pinned chats first, then the most recently updated; ties break on age and id so the order is stable. */
@@ -104,13 +102,13 @@ export function legacyCoachChat(raw: unknown): CoachChat[] {
 
 /**
  * Keeps only well-formed chats: a valid unique id, a clean title (taken from
- * the first question when blank), user/coach messages only, the newest
- * `messageMax` messages per chat and at most 20 chats. An older save that only
- * has the single `coachChat` conversation is upgraded into one chat. The result
- * is always sorted (pinned first, then most recent), so the same history always
+ * the first question when blank) and user/coach messages only. There is no
+ * limit on how many chats or messages are kept. An older save that only has
+ * the single `coachChat` conversation is upgraded into one chat. The result is
+ * always sorted (pinned first, then most recent), so the same history always
  * compares equal to its backup.
  */
-export function sanitizeCoachChats(raw: unknown, legacy?: unknown, messageMax: number = COACH_CHAT_MAX): CoachChat[] {
+export function sanitizeCoachChats(raw: unknown, legacy?: unknown): CoachChat[] {
   let chats: CoachChat[] = [];
   if (Array.isArray(raw)) {
     const seen = new Set<string>();
@@ -119,7 +117,7 @@ export function sanitizeCoachChats(raw: unknown, legacy?: unknown, messageMax: n
       const v = item as Record<string, unknown>;
       const id = typeof v.id === "string" ? v.id.trim() : "";
       if (!CHAT_ID_RE.test(id) || seen.has(id)) continue;
-      const messages = sanitizeCoachChat(v.messages, messageMax);
+      const messages = sanitizeCoachChat(v.messages);
       if (!messages.length) continue; // chats only exist once they have a message
       const createdAt = cleanTime(v.createdAt);
       const updatedAt = Math.max(cleanTime(v.updatedAt), createdAt, messages[messages.length - 1].at);
@@ -128,7 +126,7 @@ export function sanitizeCoachChats(raw: unknown, legacy?: unknown, messageMax: n
     }
   }
   if (!chats.length) chats = legacyCoachChat(legacy);
-  return sortCoachChats(chats).slice(0, COACH_CHATS_MAX);
+  return sortCoachChats(chats);
 }
 
 /** The chat with this id, or null when it is missing (for example after a delete on another device). */
@@ -143,12 +141,12 @@ export function defaultCoachChat(chats: CoachChat[]): CoachChat | null {
 
 /**
  * Starts a new chat with the question as its first user message. Returns the
- * same list when the id is unusable or already taken, the question is blank,
- * or the person already keeps 20 chats.
+ * same list when the id is unusable or already taken or the question is blank.
+ * Any number of chats can be kept.
  */
 export function startCoachChat(chats: CoachChat[], id: string, now: number, question: string): CoachChat[] {
   const text = cleanChatLine(question, 600);
-  if (!CHAT_ID_RE.test(id) || !text || chats.some((c) => c.id === id) || chats.length >= COACH_CHATS_MAX) return chats;
+  if (!CHAT_ID_RE.test(id) || !text || chats.some((c) => c.id === id)) return chats;
   const at = cleanTime(now);
   const chat: CoachChat = {
     id,
@@ -162,8 +160,8 @@ export function startCoachChat(chats: CoachChat[], id: string, now: number, ques
 }
 
 /**
- * Appends one message to an existing chat: keeps the newest 60 messages, gives
- * a chat still called "New chat" its title from the first question, bumps the
+ * Appends one message to an existing chat (keeping every message), gives a
+ * chat still called "New chat" its title from the first question, bumps the
  * chat to the top of the unpinned list and leaves the other chats untouched.
  * A reply for a chat that no longer exists (deleted while waiting) is dropped.
  */
@@ -175,7 +173,7 @@ export function appendChatMessage(chats: CoachChat[], chatId: string, message: C
     if (!text) return c;
     changed = true;
     const at = cleanTime(message.at);
-    const messages = [...c.messages, { role: message.role, text, at }].slice(-COACH_CHAT_MAX);
+    const messages = [...c.messages, { role: message.role, text, at }];
     const title = c.title === COACH_NEW_TITLE && message.role === "user" ? chatTitleFrom(text) || COACH_NEW_TITLE : c.title;
     return { ...c, title, messages, updatedAt: Math.max(c.updatedAt, at) };
   });

@@ -23,7 +23,6 @@ import { clerkPublishableKey, isClerkPublishableKey } from "../lib/clerk";
 import { useConfirm } from "../lib/confirm";
 import { uid } from "../lib/calc";
 import {
-  COACH_CHATS_MAX,
   COACH_TITLE_MAX,
   appendChatMessage,
   defaultCoachChat,
@@ -260,9 +259,7 @@ export function CoachView({
               <nav id="coach-history" className="chat-history" aria-label="Chat history">
                 <div className="chat-history__head">
                   <span>History</span>
-                  <small>
-                    {chats.length}/{COACH_CHATS_MAX}
-                  </small>
+                  <small>{chats.length}</small>
                 </div>
                 <ul className="chat-hist-list">
                   {chats.map((c) => {
@@ -573,15 +570,6 @@ function CoachClerk({ state, profile, update, notify, go }: PageAPI) {
           stateRef.current = { ...before, coachChats: appendChatMessage(before.coachChats, existing.id, userMessage) };
           update((s) => ({ ...s, coachChats: appendChatMessage(s.coachChats, existing.id, userMessage) }));
         } else {
-          if (before.coachChats.length >= COACH_CHATS_MAX) {
-            busyRef.current = false;
-            setBusy(false);
-            setError({
-              message: `You already have ${COACH_CHATS_MAX} chats, the most FORM keeps. Delete one from the history to start a new chat.`,
-              question,
-            });
-            return;
-          }
           const id = uid("chat");
           const nextChats = startCoachChat(before.coachChats, id, Date.now(), question);
           chatId = id;
