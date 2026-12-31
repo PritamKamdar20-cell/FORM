@@ -251,8 +251,10 @@ document per season (`arc-picks:v2:<season>`, expiring after 400 days) and a dai
 One-time setup in Cloudflare:
 
 1. Create the KV namespace: `npx wrangler kv namespace create WINTER_ARC` (or **Storage & Databases
-   → KV → Create** in the dashboard) and paste the namespace id it prints into `kv_namespaces` in
-   `wrangler.jsonc` in place of the placeholder.
+   → KV → Create** in the dashboard). The `kv_namespaces` block in `wrangler.jsonc` is commented
+   out so the site deploys without it (until then the Today card shows its hand-picked list). To
+   turn the automatic picks on, uncomment that block and paste the real namespace id it prints in
+   place of the placeholder — a made-up or placeholder id makes Cloudflare reject the deploy.
 2. In the Worker's dashboard under **Settings → Variables and Secrets**, add a secret named
    `YOUTUBE_API_KEY` with a YouTube Data API v3 key (Google Cloud console → enable *YouTube Data
    API v3* → Credentials → API key, restricted to that API). Never put it in `.env` files or a

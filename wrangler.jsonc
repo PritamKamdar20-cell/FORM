@@ -44,17 +44,21 @@
   // Winter Arc: Workers KV stores each season's YouTube picks (five new topics
   // per month; see worker/winterArc.ts). Create the namespace once with
   // `npx wrangler kv namespace create WINTER_ARC` (or in the Cloudflare
-  // dashboard under Storage & Databases → KV) and paste its id over the
-  // placeholder below. Add the YouTube Data API v3 key as the secret
+  // dashboard under Storage & Databases → KV). The binding below stays
+  // COMMENTED OUT so `wrangler deploy` succeeds before that namespace exists:
+  // a placeholder id is rejected by Cloudflare and fails the whole deploy.
+  // Without the binding, /api/winter-arc answers `configured: false` and the
+  // app shows its hand-picked list. To switch the automatic picks on, create
+  // the namespace, uncomment this block and paste the real 32-character hex id
+  // in place of the placeholder. Add the YouTube Data API v3 key as the secret
   // YOUTUBE_API_KEY in the Worker's dashboard (Settings → Variables and
-  // Secrets) — never in this file. Without the binding, /api/winter-arc
-  // answers `configured: false` and the app shows its hand-picked list.
-  "kv_namespaces": [
-    {
-      "binding": "WINTER_ARC",
-      "id": "paste-your-kv-namespace-id-here"
-    }
-  ],
+  // Secrets) — never in this file.
+  // "kv_namespaces": [
+  //   {
+  //     "binding": "WINTER_ARC",
+  //     "id": "paste-your-kv-namespace-id-here"
+  //   }
+  // ],
   // The Winter Arc refresh runs daily at 06:00 UTC. Off season (March–October)
   // it returns without calling YouTube or KV.
   "triggers": {
