@@ -1,6 +1,6 @@
 # Pull request: Winter Arc from YouTube every month, forever season records, and viewer-challenge picks
 
-**Branch:** `main` (44 commits on top of `e7d294b`; bundle `form-main.bundle` is at `51118f7`, sha256 `5285144325c0c45c…`)
+**Branch:** `main` (46 commits on top of `e7d294b`; bundle `form-main.bundle` is at `968ab7f`, sha256 `7199f03a3fefa558…`)
 
 ## Title
 
@@ -52,6 +52,8 @@ Winter Arc: automatic monthly YouTube picks, a record kept for every season, and
 42. Refresh the push bundle and pull request notes (this commit, on top of `8a78ea2`)
 43. `51118f7` Use the FORM ring-and-wedge mark as the favicon (SVG, PNG sizes, Apple touch icon and ICO)
 44. Refresh the push bundle and pull request notes (this commit, on top of `51118f7`)
+45. `968ab7f` Comment out the placeholder KV binding so wrangler deploy succeeds before the namespace exists
+46. Refresh the push bundle and pull request notes (this commit, on top of `968ab7f`)
 
 ## What changes
 
