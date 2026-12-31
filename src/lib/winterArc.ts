@@ -7,6 +7,7 @@ import {
   arcChallengeKey,
   arcChallengeKeys,
   arcCompleteKey,
+  arcFeedbackLive,
   arcPickKey,
   arcSeasonKeyOk,
   challengesForMonth,
@@ -308,11 +309,16 @@ export function withArcRecord(
   records: Record<string, ArcSeasonRecord> | undefined,
   season: string,
   record: ArcSeasonRecord | null,
+  now: number = Date.now(),
 ): Record<string, ArcSeasonRecord> {
   const current = records ?? {};
   if (!record) return current;
   const prev = current[season];
-  const kept: ArcSeasonRecord = prev?.feedback?.length ? { ...record, feedback: prev.feedback } : record;
+  // Feedback lasts a month: drop anything older, reuse the stored list when all of it is still fresh.
+  const prevFb = prev?.feedback;
+  const fresh = prevFb?.filter((f) => arcFeedbackLive(f.at, now));
+  const keptFb = fresh && fresh.length ? (fresh.length === prevFb!.length ? prevFb : fresh) : undefined;
+  const kept: ArcSeasonRecord = keptFb ? { ...record, feedback: keptFb } : record;
   if (prev && prev.done === kept.done && prev.total === kept.total && prev.complete === kept.complete && prev.auto === kept.auto && prev.feedback === kept.feedback) {
     return current;
   }
@@ -329,11 +335,13 @@ export function addArcFeedback(
   records: Record<string, ArcSeasonRecord> | undefined,
   season: string,
   entry: ArcFeedback,
+  now: number = Date.now(),
 ): Record<string, ArcSeasonRecord> {
   const current = records ?? {};
   const prev = current[season];
   if (!prev) return current;
-  const feedback = sanitizeArcFeedback([...(prev.feedback ?? []).filter((f) => f.key !== entry.key), entry], season);
+  // Adding also clears feedback older than its month.
+  const feedback = sanitizeArcFeedback([...(prev.feedback ?? []).filter((f) => f.key !== entry.key), entry], season, now);
   if (feedback.length === 0) return current;
   return { ...current, [season]: { ...prev, feedback } };
 }
@@ -378,9 +386,9 @@ export interface ArcReviewBoard {
  * the rest of the note kept. Feedback that is not positive is left out of the
  * reviews but still counted in `saved` and still listed in Profile.
  */
-export function arcReviews(feedback: ArcFeedback[] | undefined): ArcReview[] {
+export function arcReviews(feedback: ArcFeedback[] | undefined, now: number = Date.now()): ArcReview[] {
   return [...(feedback ?? [])]
-    .filter((f) => isPositiveFeedback(f))
+    .filter((f) => arcFeedbackLive(f.at, now) && isPositiveFeedback(f))
     .reverse()
     .map((f) => ({
       key: f.key,
@@ -400,16 +408,18 @@ export function arcReviews(feedback: ArcFeedback[] | undefined): ArcReview[] {
 export function arcReviewBoard(
   records: Record<string, ArcSeasonRecord> | undefined,
   preferredSeason: string,
+  now: number = Date.now(),
 ): ArcReviewBoard | null {
   const kept = records ?? {};
-  const saved = (season: string) => kept[season]?.feedback?.length ?? 0;
+  // Only feedback still within its month counts — older entries are gone.
+  const live = (season: string) => (kept[season]?.feedback ?? []).filter((f) => arcFeedbackLive(f.at, now));
   const seasons = Object.keys(kept)
-    .filter((season) => saved(season) > 0)
+    .filter((season) => live(season).length > 0)
     .sort((a, b) => b.localeCompare(a));
   if (seasons.length === 0) return null;
-  const season = saved(preferredSeason) > 0 ? preferredSeason : seasons[0];
-  const feedback = kept[season]?.feedback ?? [];
-  return { season, reviews: arcReviews(feedback), saved: feedback.length };
+  const season = live(preferredSeason).length > 0 ? preferredSeason : seasons[0];
+  const feedback = live(season);
+  return { season, reviews: arcReviews(feedback, now), saved: feedback.length };
 }
 
 /**
@@ -425,6 +435,7 @@ export function arcReviewBoard(
 export function winterArcRecord(
   state: Pick<AppState, "arcChallenges"> & { arcRecords?: Record<string, ArcSeasonRecord> },
   picksList: WinterArcPicks[] | null = null,
+  now: number = Date.now(),
 ): WinterArcRecordRow[] {
   const saved = state.arcChallenges ?? {};
   const kept = state.arcRecords ?? {};
@@ -444,7 +455,8 @@ export function winterArcRecord(
     const doc = docs.get(season);
     const rec = kept[season];
     const marked = saved[arcCompleteKey(season)] === true;
-    const feedback = rec?.feedback ?? [];
+    // Feedback stays for a month after it was saved; the season's counts stay for good.
+    const feedback = (rec?.feedback ?? []).filter((f) => arcFeedbackLive(f.at, now));
     if (doc) {
       const { tried, total } = autoTally(season, doc, saved);
       rows.push({ season, theme: edition?.theme ?? AUTO_ARC_THEME, completed: marked, tried, total, feedback });

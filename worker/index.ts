@@ -353,7 +353,25 @@ interface CleanArcFeedback {
   at: number;
 }
 
-function cleanArcFeedback(raw: unknown, season: string): CleanArcFeedback[] {
+/**
+ * Feedback lasts one month from when it was saved (`at`), UTC: the same date
+ * and time next month, clamped to the last day of a shorter month (31 January
+ * → 28/29 February). The season's counts stay; only the feedback is cleared.
+ */
+function arcFeedbackExpiry(at: number): number {
+  const d = new Date(at);
+  const day = d.getUTCDate();
+  const next = new Date(at);
+  next.setUTCMonth(next.getUTCMonth() + 1);
+  if (next.getUTCDate() !== day) next.setUTCDate(0);
+  return next.getTime();
+}
+
+function arcFeedbackLive(at: number, now: number): boolean {
+  return Number.isFinite(at) && at > 0 && now < arcFeedbackExpiry(at);
+}
+
+function cleanArcFeedback(raw: unknown, season: string, now: number): CleanArcFeedback[] {
   if (!Array.isArray(raw)) return [];
   const out: CleanArcFeedback[] = [];
   const prefix = `${season}:`;
@@ -371,6 +389,8 @@ function cleanArcFeedback(raw: unknown, season: string): CleanArcFeedback[] {
     const note = typeof v.note === "string" ? v.note.replace(/\s+/g, " ").trim().slice(0, ARC_FEEDBACK_NOTE_MAX).trim() : "";
     if (changes.length === 0 && note === "") continue;
     const at = typeof v.at === "number" && Number.isFinite(v.at) && v.at > 0 ? Math.min(4102444800000, Math.round(v.at)) : 0;
+    // Old feedback is dropped on backup: it only stays for a month.
+    if (!arcFeedbackLive(at, now)) continue;
     const entry: CleanArcFeedback = { key, changes, note, at };
     const seen = out.findIndex((e) => e.key === key);
     if (seen >= 0) out[seen] = entry;
@@ -381,6 +401,7 @@ function cleanArcFeedback(raw: unknown, season: string): CleanArcFeedback[] {
 
 function cleanArcRecords(
   raw: unknown,
+  now: number,
 ): Record<string, { done: number; total: number; complete: boolean; auto: boolean; feedback?: CleanArcFeedback[] }> {
   const out: Record<string, { done: number; total: number; complete: boolean; auto: boolean; feedback?: CleanArcFeedback[] }> = {};
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
@@ -393,14 +414,14 @@ function cleanArcRecords(
     const v = value as Record<string, unknown>;
     const total = count(v.total);
     if (total <= 0) continue;
-    const feedback = cleanArcFeedback(v.feedback, season);
+    const feedback = cleanArcFeedback(v.feedback, season, now);
     const base = { done: Math.min(total, count(v.done)), total, complete: v.complete === true, auto: v.auto === true };
     out[season] = feedback.length ? { ...base, feedback } : base;
   }
   return out;
 }
 
-export function cleanData(raw: unknown): Record<string, unknown> | null {
+export function cleanData(raw: unknown, now: number = Date.now()): Record<string, unknown> | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const src = raw as Record<string, unknown>;
   const isRecord = (v: unknown) => !!v && typeof v === "object" && !Array.isArray(v);
@@ -420,7 +441,7 @@ export function cleanData(raw: unknown): Record<string, unknown> | null {
       if ((kept += 1) >= 400) break;
     }
   }
-  const arcRecords = cleanArcRecords(src.arcRecords);
+  const arcRecords = cleanArcRecords(src.arcRecords, now);
   const flows = Array.isArray(src.flows)
     ? src.flows
         .filter((v): v is Record<string, unknown> => isRecord(v))
@@ -509,7 +530,7 @@ export async function handleBackup(request: Request, env: Env, deps: WorkerDeps)
   } catch {
     body = null;
   }
-  const data = cleanData(body?.data);
+  const data = cleanData(body?.data, deps.now());
   if (!data) return fail(400, "bad_request", "Send { data: { profile, onboarded, food, water, workouts, active, plans, activities } }.");
   const doc = { app: "form", version: 1, email, userId: verified.sub, updatedAt: deps.now(), data };
   const docText = JSON.stringify(doc);

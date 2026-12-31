@@ -71,8 +71,9 @@ function shortDay(key: string): string {
  * Once feedback exists, the card also shows a "Winter Arc reviews" block at
  * the bottom (the place of Winter Arc): only positive feedback appears as a
  * review, with bad words masked ("f***") and the rest of the note kept.
- * Feedback that is not positive stays listed as plain feedback in Profile —
- * nothing is hidden.
+ * Feedback that is not positive stays listed as plain feedback in Profile.
+ * Feedback only stays for a month after it was saved, so the block drops
+ * entries once their month is up (the season's counts stay).
  */
 export function WinterArcCard({ state, update, now, confirm, picks: fixedPicks }: Props) {
   // The day the card is showing. Fixed when the card mounts (or passed in by a
@@ -121,7 +122,7 @@ export function WinterArcCard({ state, update, now, confirm, picks: fixedPicks }
   const [prompt, setPrompt] = useState<{ key: string; challenge: string | null; season: string } | null>(null);
   const hasFeedback = (season: string, key: string) => !!state.arcRecords?.[season]?.feedback?.some((f) => f.key === key);
   /** Positive feedback for the season shown (or the latest season with feedback), as reviews. */
-  const board = arcReviewBoard(state.arcRecords, seasonLabel);
+  const board = arcReviewBoard(state.arcRecords, seasonLabel, date.getTime());
 
   /**
    * Tick or untick a challenge only after the user confirms; Cancel leaves

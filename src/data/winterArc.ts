@@ -470,6 +470,26 @@ export const ARC_FEEDBACK_NOTE_MAX = 280;
 /** At most this many feedback entries are kept per season. */
 export const ARC_FEEDBACK_MAX = 40;
 
+/**
+ * When a feedback entry expires: one month after it was saved (`at`), UTC —
+ * the same date and time next month, clamped to the last day of a shorter
+ * month (31 January → 28/29 February). Feedback stays for that month, then
+ * it is cleared and no longer shown (the season's counts stay for good).
+ */
+export function arcFeedbackExpiry(at: number): number {
+  const d = new Date(at);
+  const day = d.getUTCDate();
+  const next = new Date(at);
+  next.setUTCMonth(next.getUTCMonth() + 1);
+  if (next.getUTCDate() !== day) next.setUTCDate(0);
+  return next.getTime();
+}
+
+/** True while a feedback entry saved at `at` is still within its month at `now`. */
+export function arcFeedbackLive(at: number, now: number = Date.now()): boolean {
+  return Number.isFinite(at) && at > 0 && now < arcFeedbackExpiry(at);
+}
+
 /** True when `key` is a tick of `season`: its complete marker, an automatic pick slot or a hand-picked slug. */
 function arcFeedbackKeyForSeason(key: string, season: string): boolean {
   if (!key.startsWith(`${season}:`)) return false;
@@ -478,13 +498,14 @@ function arcFeedbackKeyForSeason(key: string, season: string): boolean {
 }
 
 /**
- * Keeps only well-formed feedback for one season: the key must be that
- * season's tick (never a video id), changes must come from
+ * Keeps only well-formed, unexpired feedback for one season: the key must be
+ * that season's tick (never a video id), changes must come from
  * `ARC_FEEDBACK_CHANGES`, the note is trimmed to `ARC_FEEDBACK_NOTE_MAX`, and
  * `at` is a whole epoch time. Entries without a change or a note are dropped,
- * a repeated key keeps its latest entry, and at most `ARC_FEEDBACK_MAX` are kept.
+ * a repeated key keeps its latest entry, at most `ARC_FEEDBACK_MAX` are kept,
+ * and entries older than a month (see `arcFeedbackLive`) are removed.
  */
-export function sanitizeArcFeedback(raw: unknown, season: string): ArcFeedback[] {
+export function sanitizeArcFeedback(raw: unknown, season: string, now: number = Date.now()): ArcFeedback[] {
   if (!Array.isArray(raw) || !arcSeasonKeyOk(season)) return [];
   const out: ArcFeedback[] = [];
   for (const item of raw) {
@@ -499,6 +520,8 @@ export function sanitizeArcFeedback(raw: unknown, season: string): ArcFeedback[]
     const note = typeof v.note === "string" ? v.note.replace(/\s+/g, " ").trim().slice(0, ARC_FEEDBACK_NOTE_MAX).trim() : "";
     if (changes.length === 0 && note === "") continue;
     const at = typeof v.at === "number" && Number.isFinite(v.at) && v.at > 0 ? Math.min(4102444800000, Math.round(v.at)) : 0;
+    // Feedback stays for a month after it was saved; after that it is gone.
+    if (!arcFeedbackLive(at, now)) continue;
     const entry: ArcFeedback = { key, changes, note, at };
     const seen = out.findIndex((e) => e.key === key);
     if (seen >= 0) out[seen] = entry;
@@ -510,10 +533,10 @@ export function sanitizeArcFeedback(raw: unknown, season: string): ArcFeedback[]
 /**
  * Keeps only well-formed Winter Arc records: a season key like "2026–27" and
  * whole-number counts, done never above total, plus optional sanitized
- * feedback about what changed. Anything else is dropped. Records never hold a
- * video id or a title.
+ * feedback about what changed (entries older than a month are removed).
+ * Anything else is dropped. Records never hold a video id or a title.
  */
-export function sanitizeArcRecords(raw: unknown): Record<string, ArcSeasonRecord> {
+export function sanitizeArcRecords(raw: unknown, now: number = Date.now()): Record<string, ArcSeasonRecord> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   const out: Record<string, ArcSeasonRecord> = {};
   const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.min(400, Math.max(0, Math.trunc(v))) : 0);
@@ -523,7 +546,7 @@ export function sanitizeArcRecords(raw: unknown): Record<string, ArcSeasonRecord
     const v = value as Record<string, unknown>;
     const total = count(v.total);
     if (total <= 0) continue;
-    const feedback = sanitizeArcFeedback(v.feedback, season);
+    const feedback = sanitizeArcFeedback(v.feedback, season, now);
     out[season] = feedback.length
       ? { done: Math.min(total, count(v.done)), total, complete: v.complete === true, auto: v.auto === true, feedback }
       : { done: Math.min(total, count(v.done)), total, complete: v.complete === true, auto: v.auto === true };
