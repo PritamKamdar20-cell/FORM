@@ -3,6 +3,7 @@ import { Check, Snowflake } from "lucide-react";
 import type { AppState, ArcSeasonRecord } from "../types";
 import { fetchAllArcPicks, type WinterArcPicks } from "../lib/arcPicks";
 import { arcFeedbackLabel, winterArcRecord } from "../lib/winterArc";
+import { censorWords } from "../lib/reviews";
 
 /**
  * Profile card: one row for every Winter Arc season, newest first, labelled by
@@ -17,7 +18,8 @@ import { arcFeedbackLabel, winterArcRecord } from "../lib/winterArc";
  * editions fill in when the Worker has no picks for a season. When the user
  * answered the feedback prompt after marking a challenge (or the whole arc)
  * complete, their answers are listed under the season: the challenge label,
- * the picked changes and any note.
+ * the picked changes and any note. Bad words in a note are masked ("f***")
+ * but the feedback is never hidden or dropped.
  */
 export function WinterRecordCard({
   state,
@@ -74,7 +76,7 @@ export function WinterRecordCard({
                           ))}
                         </span>
                       )}
-                      {f.note && <p className="winter-record__fb-note">{f.note}</p>}
+                      {f.note && <p className="winter-record__fb-note">{censorWords(f.note)}</p>}
                     </li>
                   ))}
                 </ul>

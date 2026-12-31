@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, Check, Lock, Snowflake, Sparkles } from "lucide-react";
+import { ArrowRight, Check, Lock, Snowflake, Sparkles, Star } from "lucide-react";
 import type { PageAPI } from "../lib/pageTypes";
 import type { ConfirmOptions } from "../lib/confirm";
 import { BrandGlyph } from "./BrandGlyph";
@@ -14,6 +14,7 @@ import {
 import {
   addArcFeedback,
   arcRecordFor,
+  arcReviewBoard,
   setArcComplete,
   toggleArcChallenge,
   withArcRecord,
@@ -66,6 +67,12 @@ function shortDay(key: string): string {
  * `ArcFeedbackDialog` opens once per tick, unless feedback for that tick is
  * already saved, and the answer is stored on the season's record
  * (`arcRecords[season].feedback`). Skip saves nothing.
+ *
+ * Once feedback exists, the card also shows a "Winter Arc reviews" block at
+ * the bottom (the place of Winter Arc): only positive feedback appears as a
+ * review, with bad words masked ("f***") and the rest of the note kept.
+ * Feedback that is not positive stays listed as plain feedback in Profile —
+ * nothing is hidden.
  */
 export function WinterArcCard({ state, update, now, confirm, picks: fixedPicks }: Props) {
   // The day the card is showing. Fixed when the card mounts (or passed in by a
@@ -113,6 +120,8 @@ export function WinterArcCard({ state, update, now, confirm, picks: fixedPicks }
   /** The tick that was just marked complete, waiting for optional feedback. */
   const [prompt, setPrompt] = useState<{ key: string; challenge: string | null; season: string } | null>(null);
   const hasFeedback = (season: string, key: string) => !!state.arcRecords?.[season]?.feedback?.some((f) => f.key === key);
+  /** Positive feedback for the season shown (or the latest season with feedback), as reviews. */
+  const board = arcReviewBoard(state.arcRecords, seasonLabel);
 
   /**
    * Tick or untick a challenge only after the user confirms; Cancel leaves
@@ -417,6 +426,50 @@ export function WinterArcCard({ state, update, now, confirm, picks: fixedPicks }
             : `${edition ? `List last checked against YouTube on ${shortDay(edition.refreshed)}. ` : ""}A new edition is added every November around that winter&rsquo;s trend, and each month&rsquo;s list is refreshed as new videos drop. Ticking opens on 18 February, at the end of the arc. Nothing here is medical advice.`}
         </p>
       </footer>
+      {board && (
+        <section className="arc-reviews" aria-label={`Winter Arc reviews for ${board.season}`}>
+          <header className="arc-reviews__head">
+            <p className="kicker">
+              <Star size={13} aria-hidden="true" /> Winter Arc reviews
+            </p>
+            <h3>What changed after Winter Arc {board.season}</h3>
+            <p className="arc-reviews__sub">
+              {board.reviews.length > 0
+                ? `${board.reviews.length} positive review${board.reviews.length === 1 ? "" : "s"} from your feedback — bad words are masked, never hidden.`
+                : `No positive reviews yet. Your ${board.saved} feedback ${board.saved === 1 ? "entry is" : "entries are"} saved in Profile — nothing is hidden.`}
+            </p>
+          </header>
+          {board.reviews.length > 0 && (
+            <ul className="arc-reviews__list">
+              {board.reviews.map((r) => (
+                <li key={r.key} className="arc-reviews__item">
+                  <div className="arc-reviews__top">
+                    <em className="arc-reviews__label">{r.label}</em>
+                    <span className="arc-reviews__badge">Review</span>
+                  </div>
+                  {r.changes.length > 0 && (
+                    <div className="arc-reviews__changes">
+                      {r.changes.map((change) => (
+                        <span key={change} className="arc-reviews__change">
+                          {change}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {r.note && <p className="arc-reviews__note">&ldquo;{r.note}&rdquo;</p>}
+                </li>
+              ))}
+            </ul>
+          )}
+          {board.reviews.length < board.saved && (
+            <p className="arc-reviews__more">
+              {board.saved - board.reviews.length} more feedback{" "}
+              {board.saved - board.reviews.length === 1 ? "entry is" : "entries are"} kept as plain feedback in Profile — all
+              feedback is shown, with bad words masked.
+            </p>
+          )}
+        </section>
+      )}
       {prompt && (
         <ArcFeedbackDialog
           key={prompt.key}

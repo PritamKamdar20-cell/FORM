@@ -928,3 +928,112 @@
     flex: 1 1 100%;
   }
 }
+
+/* Reviews: positive Winter Arc feedback shown at the place of Winter Arc on Today. Bad words are masked in the note, never removed. */
+.arc-reviews {
+  margin-top: 18px;
+  padding: 16px 18px 18px;
+  border-radius: 18px;
+  background: rgba(9, 20, 14, 0.32);
+  border: 1px solid rgba(242, 240, 231, 0.12);
+}
+
+.arc-reviews__head .kicker {
+  margin: 0 0 4px;
+  color: var(--lime);
+}
+
+.arc-reviews__head h3 {
+  margin: 0 0 4px;
+  font-family: var(--font-display);
+  font-size: clamp(18px, 2vw, 22px);
+  font-weight: 800;
+  font-variation-settings: "wdth" 88;
+  color: var(--cream);
+}
+
+.arc-reviews__sub {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: rgba(242, 240, 231, 0.68);
+}
+
+.arc-reviews__list {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.arc-reviews__item {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 10px 24px -18px rgba(0, 0, 0, 0.6);
+}
+
+.arc-reviews__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.arc-reviews__label {
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.arc-reviews__badge {
+  flex: none;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--lime);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.arc-reviews__changes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.arc-reviews__change {
+  display: inline-flex;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(207, 233, 143, 0.34);
+  border: 1px solid rgba(169, 198, 94, 0.55);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.3;
+}
+
+.arc-reviews__note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.arc-reviews__more {
+  margin: 12px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: rgba(242, 240, 231, 0.68);
+}

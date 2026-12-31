@@ -38,7 +38,8 @@ import { MAX_HOLD, MIN_HOLD, TIMED_SECONDS, clampHold, clockText, durationText, 
 import { MOVE_BASICS, SAFETY_OVERRIDES, avoidFor, hasOwnSafety, safetyFor } from "../src/data/safety";
 import { ACTIVITIES, ACTIVITY_KINDS, MAX_PINS, activitiesForDivision, activityDivision, activityKcal, canPinDivision, effectiveMet, orderByPins, sanitizePins, togglePin } from "../src/data/activities";
 import { WINTER_ARC_EDITIONS, WINTER_ARC_MONTHS, YOUTUBE_ID, arcChallengeKey, arcCompleteKey, arcChallengeKeys, arcPickKey, isArcPickTickKey, arcDateKey, arcDaysBetween, challengeSearchUrl, challengeUrl, challengesForMonth, latestWinterArcEdition, arcSeasonKeyOk, ARC_RECORD_MAX, ARC_FEEDBACK_CHANGES, ARC_FEEDBACK_NOTE_MAX, ARC_FEEDBACK_MAX, sanitizeArcFeedback, sanitizeArcChallenges, sanitizeArcRecords, winterArcEdition, winterArcCompleteOpen, winterArcEditionFor, winterArcKey, winterArcSeasonStarting, winterArcStatus } from "../src/data/winterArc";
-import { addArcFeedback, arcFeedbackLabel, arcRecordFor, arcSeasonTally, setArcComplete, toggleArcChallenge, withArcRecord, winterArcRecord, winterArcView } from "../src/lib/winterArc";
+import { addArcFeedback, arcFeedbackLabel, arcRecordFor, arcReviewBoard, arcReviews, arcSeasonTally, setArcComplete, toggleArcChallenge, withArcRecord, winterArcRecord, winterArcView } from "../src/lib/winterArc";
+import { censorWords, hasBadWord, isPositiveFeedback } from "../src/lib/reviews";
 import { fetchArcPicks, picksCount, sanitizeArcPicks, type WinterArcPicks } from "../src/lib/arcPicks";
 import { WinterArcCard } from "../src/components/WinterArcCard";
 import { WinterRecordCard } from "../src/components/WinterRecordCard";
@@ -1036,6 +1037,68 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
   check("Feedback dialog and saved-feedback styles exist (selected chip, change pills, note, record row wrapper)", winterCss3.includes(".arc-fb__card {") && winterCss3.includes(".arc-fb__chip.is-active {") && winterCss3.includes(".arc-fb__note {") && winterCss3.includes(".winter-record__row {") && winterCss3.includes(".winter-record__feedback {") && winterCss3.includes(".winter-record__change {") && winterCss3.includes(".winter-record__fb-note {"));
   const readmeFb = readFileSync("README.md", "utf8").replace(/\s+/g, " ");
   check("README explains the Winter Arc feedback prompt, where it is saved and shown", readmeFb.includes("**What changed after completing this challenge?**") && readmeFb.includes("arcRecords[season].feedback") && readmeFb.includes("What changed"));
+}
+
+// Winter Arc reviews: positive feedback shown at the place of Winter Arc, bad words censored, nothing hidden
+{
+  const season = "2026–27";
+  const masked = [
+    ["fuck this shit", "f*** this s***"],
+    ["Fucking GREAT, asshole!", "F****** GREAT, a******!"],
+    ["What a bullshit week, those bitches and motherfuckers", "What a b******* week, those b****** and m************"],
+    ["That was shitty and damn annoying, wtf", "That was s***** and d*** annoying, w**"],
+    ["fuck fuck fuck", "f*** f*** f***"],
+  ] as const;
+  const innocent = "Class, assume the cocktail analyst from Scunthorpe passed the assessment — shitake mushrooms are fine.";
+  check("censorWords masks bad words as first letter + asterisks, keeps word length and every other word, and leaves innocent words alone (class, assume, cocktail, analyst)", masked.every(([raw, want]) => censorWords(raw) === want) && masked.every(([raw]) => censorWords(raw).length === raw.length) && censorWords(innocent) === innocent && censorWords("").length === 0 && !hasBadWord(innocent) && hasBadWord("Fuck") && hasBadWord("what a Bitch") && censorWords("fuck, shit, piss.").split(" ").length === 3, JSON.stringify(masked.map(([raw]) => censorWords(raw))));
+
+  const pos = (changes: string[], note: string) => isPositiveFeedback({ changes, note });
+  check("A feedback entry counts as positive with a quick change picked and no negative wording, or with a positive note alone", pos(["More energy"], "") && pos(["Better sleep"], "Slept like a log.") && pos([], "I feel amazing and sleep better") && pos([], "More energy every morning, clearer focus") && pos(["More energy"], "I hated it, worst thing ever") === false && pos([], "I did not like it and it was terrible") === false && pos([], "I walked every day") === false && pos(["Better sleep"], "no effect") === false);
+  check("Bad words are masked before judging positivity: they neither block a rave review nor make an angry note positive", pos(["More energy"], "This shit is amazing, I feel great") && pos([], "f*** yeah, more energy every morning") && pos([], "f*** this s***, terrible") === false && pos(["More energy"], "fuck, this was a waste of time") === false);
+
+  const fbList = [
+    { key: `${season}:pick-february-1`, changes: ["More energy"], note: "Felt great, honestly.", at: 1 },
+    { key: `${season}:pick-february-2`, changes: ["Better sleep"], note: "I hated every second of this, worst month.", at: 2 },
+    { key: `${season}:pick-february-3`, changes: ["Sharper focus"], note: "This shit is amazing, my focus is better.", at: 3 },
+    { key: `${season}:arc-complete`, changes: [], note: "I walked every day.", at: 4 },
+  ];
+  const reviews = arcReviews(fbList);
+  check("arcReviews keeps only positive feedback, newest first, labelled by challenge, with bad words masked and the rest of the note kept", JSON.stringify(reviews) === JSON.stringify([
+    { key: `${season}:pick-february-3`, label: "February challenge 3", changes: ["Sharper focus"], note: "This s*** is amazing, my focus is better.", at: 3 },
+    { key: `${season}:pick-february-1`, label: "February challenge 1", changes: ["More energy"], note: "Felt great, honestly.", at: 1 },
+  ]) && arcReviews([]).length === 0 && arcReviews(undefined).length === 0, JSON.stringify(reviews).slice(0, 220));
+
+  const recA = { [season]: { done: 4, total: 20, complete: true, auto: true, feedback: fbList } };
+  const recB = { "2025–26": { done: 2, total: 20, complete: false, auto: false, feedback: [{ key: "2025–26:arc-complete", changes: ["Better mood"], note: "Calmer.", at: 9 }] } };
+  const boardA = arcReviewBoard(recA, season);
+  check("arcReviewBoard shows the season the card is on when it has feedback, counts every entry saved (none hidden) and lists only the positive ones as reviews", !!boardA && boardA.season === season && boardA.saved === 4 && boardA.reviews.length === 2 && boardA.reviews[0].key === `${season}:pick-february-3`);
+  const mixed = { ...recA, ...recB };
+  check("arcReviewBoard falls back to the most recent season with feedback when the card's season has none, and prefers the card's season when it has any — even if only non-positive", !!arcReviewBoard(mixed, "2027–28") && arcReviewBoard(mixed, "2027–28")!.season === season && arcReviewBoard(mixed, "2025–26")!.season === "2025–26" && arcReviewBoard(mixed, "2025–26")!.saved === 1 && arcReviewBoard({ "2025–26": { ...recB["2025–26"], feedback: [{ key: "2025–26:arc-complete", changes: ["Better mood"], note: "not good, I hated it", at: 9 }] } }, season)!.reviews.length === 0 && arcReviewBoard({}, season) === null && arcReviewBoard(undefined, season) === null);
+
+  const arcApi = { state: emptyState, update: () => {}, now: new Date(2027, 1, 25, 12), picks: null } as unknown as { state: AppState; update: (fn: (s: AppState) => AppState) => void; now?: Date; picks?: WinterArcPicks | null };
+  const noFbHtml = renderToStaticMarkup(createElement(WinterArcCard, arcApi));
+  check("Winter Arc card shows no reviews block before any feedback is saved", !noFbHtml.includes("arc-reviews") && !noFbHtml.includes("Winter Arc reviews"));
+  const mixedHtml = renderToStaticMarkup(createElement(WinterArcCard, { ...arcApi, state: { ...emptyState, arcRecords: recA } }));
+  check("Winter Arc card shows positive feedback as reviews at the place of Winter Arc: remember...", mixedHtml.includes("arc-reviews") && mixedHtml.includes("Winter Arc reviews") && mixedHtml.includes(`What changed after Winter Arc ${season}`) && mixedHtml.includes("2 positive reviews from your feedback") && mixedHtml.includes("February challenge 3") && mixedHtml.includes(">Sharper focus</span>") && mixedHtml.includes("This s*** is amazing, my focus is better.") && mixedHtml.includes("Felt great, honestly.") && mixedHtml.includes('class="arc-reviews__badge">Review</span>') && mixedHtml.includes("2 more feedback entries are kept as plain feedback in Profile") && !mixedHtml.includes("I hated every second") && !mixedHtml.includes("I walked every day") && !mixedHtml.includes(">shit<"));
+  const negOnly = { [season]: { done: 1, total: 20, complete: false, auto: true, feedback: [{ key: `${season}:pick-february-2`, changes: ["Better sleep"], note: "I hated every second of this, worst month.", at: 2 }] } };
+  const negHtml = renderToStaticMarkup(createElement(WinterArcCard, { ...arcApi, state: { ...emptyState, arcRecords: negOnly } }));
+  check("Winter Arc card with only non-positive feedback shows no review cards but says the feedback is saved in Profile — nothing hidden", negHtml.includes("arc-reviews") && negHtml.includes("No positive reviews yet. Your 1 feedback entry is saved in Profile — nothing is hidden.") && !negHtml.includes('class="arc-reviews__item"') && !negHtml.includes("I hated every second"));
+  const oneHtml = renderToStaticMarkup(createElement(WinterArcCard, { ...arcApi, state: { ...emptyState, arcRecords: { [season]: { done: 1, total: 20, complete: false, auto: true, feedback: fbList.slice(0, 1) } } } }));
+  check("Winter Arc card says '1 positive review' in the singular and omits the plain-feedback line when every entry is a review", oneHtml.includes("1 positive review from your feedback") && !oneHtml.includes("arc-reviews__more") && !oneHtml.includes("more feedback"));
+  const oldSeasonHtml = renderToStaticMarkup(createElement(WinterArcCard, { ...arcApi, state: { ...emptyState, arcRecords: recB } }));
+  check("After the season, the card keeps showing the most recent season's reviews at the place of Winter Arc, labelled by that season", oldSeasonHtml.includes("What changed after Winter Arc 2025–26") && oldSeasonHtml.includes("1 positive review from your feedback") && oldSeasonHtml.includes("“Calmer.”") && !oldSeasonHtml.includes("2026–27 ·"));
+
+  const censorRecHtml = renderToStaticMarkup(createElement(WinterRecordCard, {
+    state: { ...emptyState, arcRecords: { [season]: { done: 1, total: 20, complete: false, auto: true, feedback: [{ key: `${season}:pick-february-3`, changes: ["Sharper focus"], note: "This shit is amazing, my focus is better.", at: 3 }] } } },
+  }));
+  check("Profile's record card masks bad words in feedback notes but still shows the feedback", censorRecHtml.includes("This s*** is amazing, my focus is better.") && !censorRecHtml.includes("This shit") && censorRecHtml.includes("winter-record__fb-note") && censorRecHtml.includes("February challenge 3") && censorRecHtml.includes("No positive reviews") === false);
+
+  const arcCardReviewSrc = readFileSync("src/components/WinterArcCard.tsx", "utf8");
+  const recordCardReviewSrc = readFileSync("src/components/WinterRecordCard.tsx", "utf8");
+  const winterCss4 = readFileSync("src/styles/winter-arc.css", "utf8");
+  check("Reviews wiring: the card builds the board from saved records and renders arc-reviews; Profile censors notes with censorWords; the reviews styles exist; the README documents positive reviews and censoring", arcCardReviewSrc.includes("const board = arcReviewBoard(state.arcRecords, seasonLabel);") && arcCardReviewSrc.includes('className="arc-reviews"') && arcCardReviewSrc.includes("{board.reviews.map((r) => (") && recordCardReviewSrc.includes("{censorWords(f.note)}") && winterCss4.includes(".arc-reviews {") && winterCss4.includes(".arc-reviews__list {") && winterCss4.includes(".arc-reviews__item {") && winterCss4.includes(".arc-reviews__badge {") && winterCss4.includes(".arc-reviews__change {") && winterCss4.includes(".arc-reviews__note {") && winterCss4.includes(".arc-reviews__more {") && /censorWords/.test(readFileSync("src/lib/reviews.ts", "utf8")));
+  const readmeRev = readFileSync("README.md", "utf8").replace(/\s+/g, " ");
+  check("README explains Winter Arc reviews: positive feedback shown at the place of Winter Arc, bad words masked (f***), nothing hidden, the rest kept in Profile", readmeRev.includes("**Winter Arc reviews**") && readmeRev.includes("Only positive feedback is shown there") && readmeRev.includes("`f***`") && readmeRev.includes("**not hidden**") && readmeRev.includes("Profile"));
 }
 
 // Report

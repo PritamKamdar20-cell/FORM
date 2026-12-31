@@ -126,13 +126,24 @@ edition in `src/data/winterArc.ts` instead.
   where `key` is the tick it was written for (`2026–27:pick-february-3` or
   `2026–27:arc-complete`) — still no video id or title. Unknown changes are dropped and the note
   is trimmed on load and on backup, like every other saved field.
+- **Reviews at the place of Winter Arc.** As soon as a season has feedback, the bottom of the
+  Today Winter Arc card shows a **Winter Arc reviews** block ("What changed after Winter Arc
+  2026–27"). Only positive feedback is shown there, newest first, as review cards with the
+  challenge label, the picked changes and the note. Bad words in a note are masked (`f***`: the
+  first letter stays and the rest becomes asterisks) while the rest of the note is kept. A review
+  counts as positive when a quick change was picked and the note has no negative wording ("not",
+  "didn't", "hate", "worst", "terrible"…), or when a note-only entry has positive wording
+  ("better", "more energy", "amazing", "helped"…); bad words are masked first and never count
+  against it. Feedback that is not positive is not shown as a review but is **not hidden**: it
+  stays listed in Profile and the block says how many more entries are kept as plain feedback.
+  After the season ends the block keeps showing the most recent season with feedback.
 - Profile has a **Winter Arc record** card listing every season, newest first. A season marked
   complete shows a tick, "Challenge completed · x of y tried" and a Completed tag; the others show
   how many of their challenges were completed. Automatic seasons count their pick ticks, so the
   record stays a count of completed challenges even though no video is ever saved in user data.
   When feedback was saved for a season, it is listed under that season too: "What changed", the
   challenge label ("February challenge 3", "Whole arc" or the hand-picked challenge name), the
-  picked change pills and any note.
+  picked change pills and any note — with bad words masked there too, never removed.
 - Every season's record is kept **for good, labelled by its season** (for example
   "Winter Arc 2026–27"). The card copies each season's counts and completion mark into your saved
   data as `arcRecords["2026–27"] = { done, total, complete, auto }` (plus the optional `feedback`

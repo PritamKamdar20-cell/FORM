@@ -1,5 +1,6 @@
 import type { AppState, ArcFeedback, ArcSeasonRecord } from "../types";
 import { picksCount, type WinterArcPick, type WinterArcPicks } from "./arcPicks";
+import { censorWords, isPositiveFeedback } from "./reviews";
 import {
   WINTER_ARC_EDITIONS,
   WINTER_ARC_MONTHS,
@@ -349,6 +350,66 @@ export function arcFeedbackLabel(key: string): string {
   if (pick) return `${pick[1][0].toUpperCase()}${pick[1].slice(1)} challenge ${pick[2]}`;
   const words = rest.replace(/-/g, " ").trim();
   return words ? words[0].toUpperCase() + words.slice(1) : "Challenge";
+}
+
+/** One positive feedback entry shown as a review on the Today Winter Arc card. */
+export interface ArcReview {
+  /** The tick the feedback was written for. */
+  key: string;
+  /** Short label for the challenge ("February challenge 3", "Whole arc", "Couch to 5k"). */
+  label: string;
+  changes: string[];
+  /** The note with bad words censored ("f***"), never removed. */
+  note: string;
+  at: number;
+}
+
+/** What the Winter Arc card shows after the arc: the season's positive feedback as reviews. */
+export interface ArcReviewBoard {
+  season: string;
+  /** Positive feedback, newest first, notes censored. */
+  reviews: ArcReview[];
+  /** Every feedback entry saved for the season, positive or not (none is hidden). */
+  saved: number;
+}
+
+/**
+ * Positive feedback for a season, newest first, with bad words censored and
+ * the rest of the note kept. Feedback that is not positive is left out of the
+ * reviews but still counted in `saved` and still listed in Profile.
+ */
+export function arcReviews(feedback: ArcFeedback[] | undefined): ArcReview[] {
+  return [...(feedback ?? [])]
+    .filter((f) => isPositiveFeedback(f))
+    .reverse()
+    .map((f) => ({
+      key: f.key,
+      label: arcFeedbackLabel(f.key),
+      changes: f.changes,
+      note: censorWords(f.note),
+      at: f.at,
+    }));
+}
+
+/**
+ * The review board for the Today Winter Arc card: the season the card is
+ * showing when it has any feedback, otherwise the most recent season that
+ * does (so the reviews stay at the place of Winter Arc once the season is
+ * over). Null when no season has feedback yet.
+ */
+export function arcReviewBoard(
+  records: Record<string, ArcSeasonRecord> | undefined,
+  preferredSeason: string,
+): ArcReviewBoard | null {
+  const kept = records ?? {};
+  const saved = (season: string) => kept[season]?.feedback?.length ?? 0;
+  const seasons = Object.keys(kept)
+    .filter((season) => saved(season) > 0)
+    .sort((a, b) => b.localeCompare(a));
+  if (seasons.length === 0) return null;
+  const season = saved(preferredSeason) > 0 ? preferredSeason : seasons[0];
+  const feedback = kept[season]?.feedback ?? [];
+  return { season, reviews: arcReviews(feedback), saved: feedback.length };
 }
 
 /**
