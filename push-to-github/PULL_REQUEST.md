@@ -1,6 +1,6 @@
 # Pull request: Winter Arc from YouTube every month, forever season records, and viewer-challenge picks
 
-**Branch:** `main` (15 commits on top of `e7d294b`; bundle `form-main.bundle` is at `d5e271a`)
+**Branch:** `main` (17 commits on top of `e7d294b`; bundle `form-main.bundle` is at `abbd931`)
 
 ## Title
 
@@ -23,8 +23,43 @@ Winter Arc: automatic monthly YouTube picks, a record kept for every season, and
 13. `46aff8b` Refresh the built-in Winter Arc 2026–27 list to 20 real viewer-challenge videos
 14. `dd5b1a1` Refresh the push bundle and pull request notes
 15. `d5e271a` Let Adsterra's script use cookies and storage in the ad frame and ship the public zone keys in production builds
+16. `f3b77b3` Refresh the push bundle and pull request notes
+17. `abbd931` Ask what changed after a Winter Arc challenge is marked complete and show the feedback in Profile
 
 ## What changes
+
+### Winter Arc feedback (`abbd931`)
+
+- **Asked when a challenge is marked complete**: ticking a challenge on Today
+  ("Mark completed" → "Mark … as a completed challenge?"), and marking the
+  whole season complete ("Mark as complete"), now opens an optional dialog:
+  **"What changed after completing this challenge?"** (whole arc: "What
+  changed over Winter Arc 2026–27?"). It lists eight quick changes — More
+  energy, Better sleep, Sharper focus, Better mood, Fitter or stronger, More
+  confident, More disciplined, Less screen time — as toggle chips, plus an
+  optional note of up to 280 characters. **Save feedback** is disabled until
+  at least one chip or a note is given; **Skip**, Escape, the close button
+  and the backdrop save nothing. Unticking or undoing never asks, and the
+  prompt is skipped when feedback for that tick is already saved.
+- **Saved with the season's record**: each answer is stored as
+  `arcRecords[season].feedback = [{ key, changes, note, at }]`, where `key`
+  is the tick it was written for (`2026–27:pick-february-3`,
+  `2026–27:couch-to-5k` or `2026–27:arc-complete`) — never a video id. Up to
+  40 entries a season, a repeated key keeps its latest answer, unknown
+  changes are dropped and notes are trimmed both in the app
+  (`sanitizeArcFeedback`) and in the Worker backup (`cleanArcRecords`).
+  Feedback rides inside `arcRecords`, so the backup still has the same twelve
+  data fields and existing records keep their exact shape.
+- **Shown in Profile**: the Winter Arc record lists each answer under its
+  season — "What changed", the challenge label ("November challenge 3",
+  "Whole arc" or the hand-picked challenge name), the picked changes as pills
+  and the note. It survives reloads and follows the season's record even
+  after its YouTube picks have expired.
+- Checks: app checks 299/299, backup checks 106/106, type-check clean
+  (app + Worker), lint 0 errors, build OK; verified in a headless browser on
+  desktop and phone widths for both the built-in edition and mocked YouTube
+  picks (answer, skip, Escape, untick, re-tick, mark complete, undo, Profile,
+  reload).
 
 ### Ads fix (`d5e271a`)
 
