@@ -19,6 +19,7 @@ import {
   handleFoodPhoto,
   resetCoachRateLimit,
   resetPhotoRateLimit,
+  resolveEmail,
   type Env,
   type WorkerDeps,
 } from "../worker/index";
@@ -172,7 +173,8 @@ function makeFakes() {
       state.meCalls += 1;
       const auth = new Headers(init.headers).get("authorization") ?? "";
       if (!auth.startsWith("Bearer ")) return Response.json({ errors: [{ code: "signed_out" }] }, { status: 401 });
-      return Response.json(state.me, { status: state.meStatus });
+      // Clerk's frontend API wraps the user as { response: User, client: Client }.
+      return Response.json({ response: state.me, client: null }, { status: state.meStatus });
     }
     if (input.startsWith("https://api.github.com/repos/owner/form-backups/contents/")) {
       const auth = new Headers(init.headers).get("authorization") ?? "";
@@ -562,6 +564,14 @@ check("cleanData rejects missing or misshapen fields", cleanData(null) === null 
   const noEmail = await handle(req("GET", "/api/backup", token), envFor(), deps(f));
   const noEmailBody = await noEmail.json();
   check("account with no email address → 409 no_email with a clear message", noEmail.status === 409 && noEmailBody.error === "no_email" && /Add an email address/.test(noEmailBody.message));
+
+  // An already-unwrapped /v1/me body still resolves the email.
+  f.state.me = { email_addresses: [{ id: "id_2", email_address: "unwrapped@example.com" }], primary_email_address_id: "id_2" };
+  const rawMe = await resolveEmail(token, { sid: "sess_1" } as never, ISSUER, deps(f));
+  check("resolveEmail accepts an unwrapped /v1/me body as well", rawMe === "unwrapped@example.com", rawMe);
+  f.state.me = { email_addresses: [{ id: "id_1", email_address: "asha@example.com" }], primary_email_address_id: "id_1" };
+  const wrappedMe = await resolveEmail(token, { sid: "sess_1" } as never, ISSUER, deps(f));
+  check("resolveEmail unwraps Clerk's { response } envelope from /v1/me", wrappedMe === "asha@example.com", wrappedMe);
 }
 
 /* ---------------------------------------------- 5. configuration failuress */

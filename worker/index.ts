@@ -206,11 +206,14 @@ export async function verifyClerkToken(token: string, env: Env, deps: WorkerDeps
 /**
  * The email address a Clerk account is stored under: the token's `email`
  * claim when the instance includes one, otherwise the primary email from
- * Clerk's `/v1/me` for the same session token.
+ * Clerk's `/v1/me` for the same session token. Clerk wraps the user there as
+ * `{ response: User, client: Client }`, so unwrap `response` before reading
+ * `email_addresses` (an already-unwrapped body is accepted too).
  */
 type ClerkMe = {
   email_addresses?: { id?: string; email_address?: string }[];
   primary_email_address_id?: string;
+  response?: ClerkMe;
 };
 
 export async function resolveEmail(token: string, claims: JWTPayload, issuer: string, deps: WorkerDeps): Promise<string> {
@@ -222,7 +225,8 @@ export async function resolveEmail(token: string, claims: JWTPayload, issuer: st
       headers: { authorization: `Bearer ${token}`, accept: "application/json" },
     });
     if (!res.ok) return "";
-    me = (await res.json().catch(() => null)) as ClerkMe | null;
+    const body = (await res.json().catch(() => null)) as ClerkMe | null;
+    me = body && typeof body.response === "object" && body.response ? body.response : body;
   } catch {
     return "";
   }
