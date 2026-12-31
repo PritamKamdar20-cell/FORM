@@ -1,6 +1,6 @@
 # Pull request: Winter Arc from YouTube every month, forever season records, and viewer-challenge picks
 
-**Branch:** `main` (17 commits on top of `e7d294b`; bundle `form-main.bundle` is at `abbd931`)
+**Branch:** `main` (19 commits on top of `e7d294b`; bundle `form-main.bundle` is at `842bb1d`)
 
 ## Title
 
@@ -25,8 +25,37 @@ Winter Arc: automatic monthly YouTube picks, a record kept for every season, and
 15. `d5e271a` Let Adsterra's script use cookies and storage in the ad frame and ship the public zone keys in production builds
 16. `f3b77b3` Refresh the push bundle and pull request notes
 17. `abbd931` Ask what changed after a Winter Arc challenge is marked complete and show the feedback in Profile
+18. `d543040` Refresh the push bundle and pull request notes
+19. `842bb1d` Show positive Winter Arc feedback as reviews at the place of Winter Arc, masking bad words without hiding any feedback
 
 ## What changes
+
+### Winter Arc reviews (`842bb1d`)
+
+- **Reviews at the place of Winter Arc**: once a season has feedback, the
+  bottom of the Today Winter Arc card shows a "Winter Arc reviews" block
+  ("What changed after Winter Arc 2026–27"). Only positive feedback appears
+  there, newest first, as review cards: challenge label, "Review" badge,
+  picked changes and the quoted note. After the season ends the block keeps
+  showing the most recent season with feedback.
+- **Bad words censored, never hidden**: notes are shown with bad words
+  masked (`f***` — the first letter stays and the rest becomes asterisks;
+  word length and the rest of the note are kept). This applies in the
+  reviews block and in Profile's record card. The stored note is untouched.
+- **Only positive feedback is a review; nothing is hidden**: an entry counts
+  as positive when a quick change was picked and the note has no negative
+  wording ("not", "didn't", "hate", "worst", "terrible"…), or when a
+  note-only entry has positive wording ("better", "more energy", "amazing",
+  "helped"…). Bad words are masked first and never count against it ("this
+  s*** is amazing" is still a positive review). Feedback that is not
+  positive stays listed in Profile as plain feedback, and the reviews block
+  says how many more entries are kept there.
+- Checks: app checks 313/313, backup checks 106/106, type-check clean
+  (app + Worker), lint 0 errors, build OK; verified in a headless browser
+  on desktop and phone widths (mixed feedback seeded, then a live tick +
+  feedback with a bad word showing up as a masked review, Profile listing
+  every entry with masked notes, negative/neutral entries excluded from
+  reviews but still in Profile).
 
 ### Winter Arc feedback (`abbd931`)
 
