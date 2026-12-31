@@ -717,3 +717,68 @@
     font-size: 15px;
   }
 }
+
+/* Food photo recognition — tighter review rows on phones. */
+
+@media (max-width: 640px) {
+  .photo-food__gate {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .photo-food__gate > div {
+    flex-basis: calc(100% - 34px);
+  }
+
+  .photo-food__gate > .btn {
+    width: 100%;
+  }
+
+  .photo-food__pick-actions {
+    width: 100%;
+  }
+
+  .photo-food__pick-actions .btn {
+    flex: 1 1 140px;
+    justify-content: center;
+  }
+
+  .photo-food__list {
+    max-height: none;
+  }
+
+  .photo-food__row {
+    padding: 10px 10px 11px;
+  }
+
+  .photo-food__row-top {
+    flex-wrap: wrap;
+  }
+
+  .photo-food__name {
+    flex-basis: 100%;
+    order: -1;
+  }
+
+  .photo-food__row-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .photo-food__serving {
+    grid-column: 1 / -1;
+  }
+
+  .photo-food__thumb--lg {
+    width: 64px;
+    height: 64px;
+  }
+
+  .photo-food__foot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .photo-food__foot .btn {
+    justify-content: center;
+  }
+}

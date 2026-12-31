@@ -289,6 +289,9 @@
 }
 
 .add-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   padding: 8px 12px;
   font-size: 12px;
   font-weight: 500;
@@ -473,4 +476,376 @@
   font-size: 10px;
   color: var(--muted-2);
   max-width: 30ch;
+}
+
+/* Food photo recognition — the "Food photo" tab inside Add food. */
+
+.photo-food {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.photo-food__loading {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.photo-food__gate {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bone);
+  color: var(--ink);
+}
+
+.photo-food__gate > svg {
+  flex-shrink: 0;
+  color: var(--orange-2);
+}
+
+.photo-food__gate > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.photo-food__gate strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.photo-food__gate p {
+  margin-top: 3px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.photo-food__pick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 6px 4px 2px;
+}
+
+.photo-food__icon {
+  display: inline-grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--orange-soft);
+  color: var(--orange-2);
+}
+
+.photo-food__pick > strong {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.photo-food__pick > p {
+  max-width: 46ch;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.photo-food__pick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.photo-food__note {
+  width: 100%;
+  max-width: 340px;
+  margin-top: 8px;
+  text-align: left;
+}
+
+.photo-food__privacy {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 6px;
+  max-width: 48ch;
+  margin-top: 6px;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--muted-2);
+  text-align: left;
+}
+
+.photo-food__privacy svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.photo-food__busy,
+.photo-food__error {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+}
+
+.photo-food__busy > div,
+.photo-food__error > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.photo-food__busy strong,
+.photo-food__error strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.photo-food__busy p,
+.photo-food__error p {
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.photo-food__busy {
+  background: var(--bone);
+}
+
+.photo-food__spin {
+  flex-shrink: 0;
+  color: var(--orange-2);
+  animation: photo-spin 0.9s linear infinite;
+}
+
+@keyframes photo-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.photo-food__error {
+  align-items: flex-start;
+  border-color: rgba(193, 70, 47, 0.3);
+  background: #fdf3ef;
+}
+
+.photo-food__error.is-warn {
+  border-color: rgba(16, 35, 26, 0.16);
+  background: var(--bone);
+}
+
+.photo-food__error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 10px;
+}
+
+.photo-food__error-actions .btn {
+  padding: 8px 12px;
+  font-size: 12px;
+  min-height: 36px;
+}
+
+.photo-food__thumb {
+  flex-shrink: 0;
+  width: 54px;
+  height: 54px;
+  border-radius: 11px;
+  object-fit: cover;
+  background: var(--bone-2);
+  border: 1px solid var(--line);
+}
+
+.photo-food__thumb--lg {
+  width: 84px;
+  height: 84px;
+  border-radius: 14px;
+}
+
+.photo-food__review {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.photo-food__review-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+}
+
+.photo-food__review-head > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.photo-food__review-head strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.photo-food__review-head p {
+  margin: 2px 0 6px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.photo-food__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 330px;
+  overflow-y: auto;
+  margin: 0 -6px;
+  padding: 0 6px;
+}
+
+.photo-food__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--paper);
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.photo-food__row:focus-within {
+  border-color: var(--line-strong);
+}
+
+.photo-food__row.is-off {
+  background: var(--bone);
+}
+
+.photo-food__row.is-off .photo-food__row-main {
+  opacity: 0.5;
+}
+
+.photo-food__check {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-top: 7px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.photo-food__check input {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--orange-2);
+  cursor: pointer;
+}
+
+.photo-food__row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.photo-food__row-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.photo-food__name {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.photo-food__name:hover {
+  border-color: var(--line-strong);
+}
+
+.photo-food__name:focus {
+  outline: none;
+  border-color: var(--orange);
+  box-shadow: 0 0 0 3px rgba(244, 104, 44, 0.14);
+}
+
+.photo-food__row-top .icon-btn--danger:hover {
+  background: #fde7e0;
+  color: var(--danger);
+}
+
+.photo-food__row-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.photo-food__row-fields .field {
+  gap: 4px;
+}
+
+.photo-food__row-fields .field > span {
+  font-size: 10px;
+  letter-spacing: 0;
+}
+
+.photo-food__row-fields .field input {
+  min-height: 38px;
+  padding: 7px 9px;
+  font-size: 12.5px;
+  border-radius: 9px;
+}
+
+.photo-food__empty {
+  padding: 18px 6px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.photo-food__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  padding-top: 13px;
+}
+
+.photo-food__foot p {
+  flex: 1;
+  min-width: 180px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }

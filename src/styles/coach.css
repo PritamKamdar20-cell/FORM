@@ -16,11 +16,36 @@
   align-items: flex-end;
 }
 
-.coach-clear {
+.coach-head__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.coach-head-btn {
   flex: none;
   min-height: 40px;
   padding: 8px 14px;
   font-size: 13px;
+}
+
+.coach-head-btn--hist {
+  display: none;
+}
+
+.coach-head-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 100px;
+  background: var(--ink);
+  color: var(--cream);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
 }
 
 .coach-grid {
@@ -75,18 +100,36 @@
 
 .chat-head__title {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 1px;
   min-width: 0;
 }
 
 .chat-head__title strong {
+  overflow: hidden;
   font-family: var(--font-display);
   font-variation-settings: "wdth" 86;
   font-size: 16px;
   font-weight: 760;
   letter-spacing: -0.01em;
   line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-head__title small {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-head__title small svg {
+  flex: none;
+  color: var(--orange);
 }
 
 .chat-head__title small {
@@ -121,6 +164,195 @@
   height: 6px;
   border-radius: 50%;
   background: var(--ink);
+}
+
+/* Chat history column + the conversation beside it */
+
+.chat-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.chat-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.chat-history {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 214px;
+  min-height: 0;
+  border-right: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.chat-history__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  padding: 11px 14px 9px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted-2);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.chat-history__head small {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.chat-hist-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 0;
+  margin: 0;
+  padding: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.chat-hist {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  padding-right: 4px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.chat-hist:hover {
+  background: var(--bone);
+}
+
+.chat-hist.is-active {
+  border-color: rgba(226, 85, 28, 0.3);
+  background: var(--orange-soft);
+}
+
+.chat-hist__open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: 7px 4px 7px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-hist__open:focus-visible,
+.chat-rename__input:focus-visible,
+.chat-hist__actions .icon-btn:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 1px;
+}
+
+.chat-hist__title {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.32;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.chat-hist__title svg {
+  display: inline;
+  margin-right: 4px;
+  vertical-align: -1px;
+  color: var(--orange-2);
+}
+
+.chat-hist.is-active .chat-hist__title {
+  color: var(--ink);
+}
+
+.chat-hist__open small {
+  color: var(--muted-2);
+  font-size: 10.5px;
+  line-height: 1.2;
+}
+
+.chat-hist__actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+
+.chat-hist__actions .icon-btn {
+  width: 26px;
+  height: 26px;
+}
+
+.chat-hist__pin.is-on {
+  background: var(--paper);
+  color: var(--orange-2);
+  box-shadow: inset 0 0 0 1px rgba(226, 85, 28, 0.3);
+}
+
+.chat-hist__actions .icon-btn--danger:hover {
+  background: #fde7e0;
+  color: var(--danger);
+}
+
+.chat-rename {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 6px 4px 6px 8px;
+}
+
+.chat-rename__input {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--orange);
+  border-radius: 9px;
+  background: #fffef9;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.chat-rename__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.chat-rename__actions .icon-btn {
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--line);
+  background: var(--paper);
 }
 
 .chat-scroll {
@@ -590,12 +822,54 @@
   color: rgba(242, 240, 231, 0.6);
 }
 
+/* Below 900px the history folds away behind the "Chats" button: opening it
+   shows the list in place of the conversation, picking a chat returns to it. */
+@media (max-width: 900px) {
+  .coach-head-btn--hist {
+    display: inline-flex;
+  }
+
+  .chat-history {
+    display: none;
+    width: 100%;
+    border-right: 0;
+  }
+
+  .chat-panel.is-history-open .chat-history {
+    display: flex;
+  }
+
+  .chat-panel.is-history-open .chat-main {
+    display: none;
+  }
+
+  .chat-hist__title {
+    font-size: 13.5px;
+  }
+
+  .chat-hist__actions .icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .chat-rename__actions .icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+}
+
 @media (max-width: 600px) {
   .page.coach-page .page-head {
     flex-wrap: wrap;
   }
 
-  .coach-clear {
+  .coach-head__actions {
+    width: 100%;
+  }
+
+  .coach-head-btn {
+    flex: 1 1 auto;
+    justify-content: center;
     min-height: 36px;
     padding: 7px 12px;
     font-size: 12px;

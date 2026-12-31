@@ -1,33 +1,12 @@
-import type { AppState, CoachMessage, Profile, SignInMethod, SyncedAccount } from "../types";
+import type { AppState, Profile, SignInMethod, SyncedAccount } from "../types";
 import { useState, useEffect } from "react";
 import { birthDateFromAge } from "./age";
 import { sanitizePins } from "../data/activities";
 import { sanitizeFlows } from "../data/flows";
 import { sanitizeArcChallenges, sanitizeArcRecords } from "../data/winterArc";
+import { sanitizeCoachChats } from "./coachChats";
 
 const KEY = "form.state.v1";
-
-/** Most recent coach messages kept in the browser; the Worker keeps the last 40 in a backup. */
-export const COACH_CHAT_MAX = 60;
-/** Longest reply we keep; questions are capped at 600 characters when sent. */
-export const COACH_MESSAGE_MAX = 4000;
-
-/** Keeps only well-formed AI Coach messages: user/coach roles, clean non-empty text, last 60. */
-export function sanitizeCoachChat(raw: unknown): CoachMessage[] {
-  if (!Array.isArray(raw)) return [];
-  const out: CoachMessage[] = [];
-  for (const item of raw) {
-    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
-    const v = item as Record<string, unknown>;
-    if (v.role !== "user" && v.role !== "coach") continue;
-    if (typeof v.text !== "string") continue;
-    const text = v.text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ").trim().slice(0, COACH_MESSAGE_MAX).trim();
-    if (!text) continue;
-    const at = typeof v.at === "number" && Number.isFinite(v.at) && v.at > 0 ? Math.min(4102444800000, Math.round(v.at)) : 0;
-    out.push({ role: v.role, text, at });
-  }
-  return out.slice(-COACH_CHAT_MAX);
-}
 
 export const emptyState: AppState = {
   version: 6,
@@ -43,10 +22,12 @@ export const emptyState: AppState = {
   flows: [],
   arcChallenges: {},
   arcRecords: {},
-  coachChat: [],
+  coachChats: [],
 };
 
 type LegacyState = {
+  /** Old single AI Coach conversation, upgraded into `coachChats` on load. */
+  coachChat?: unknown;
   chat?: unknown;
   threads?: unknown;
   activeThread?: unknown;
@@ -94,7 +75,7 @@ function normalize(parsed: StoredState): AppState {
     flows: sanitizeFlows(parsed.flows),
     arcChallenges: sanitizeArcChallenges(parsed.arcChallenges),
     arcRecords: sanitizeArcRecords(parsed.arcRecords),
-    coachChat: sanitizeCoachChat(parsed.coachChat),
+    coachChats: sanitizeCoachChats(parsed.coachChats, parsed.coachChat),
     workouts: Array.isArray(parsed.workouts) ? parsed.workouts : [],
     food: Array.isArray(parsed.food) ? parsed.food : [],
     water: parsed.water && typeof parsed.water === "object" ? parsed.water : {},

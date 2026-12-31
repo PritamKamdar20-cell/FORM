@@ -4,6 +4,8 @@
  *   repository, so signing in on a new device brings the profile and logs back.
  * - `/api/coach` asks Google Gemini for a coaching reply using the signed-in
  *   user's FORM snapshot (see `worker/coach.ts`).
+ * - `/api/food-photo` asks Google Gemini to recognise the food in one photo
+ *   and estimate its portion and macros (see `worker/foodPhoto.ts`).
  * - `/api/winter-arc` serves this season's Winter Arc picks from KV/YouTube.
  *
  * It runs as a Cloudflare Worker with static assets (see `wrangler.jsonc`): the
@@ -39,6 +41,13 @@ import {
   sanitizeCoachRequest,
   type CoachErrorCode,
 } from "./coach";
+import {
+  MAX_PHOTO_BODY,
+  MAX_PHOTO_DATA_URL,
+  photoDataTooLarge,
+  recognizeFoodPhoto,
+  sanitizeFoodPhotoRequest,
+} from "./foodPhoto";
 
 export interface Env {
   ASSETS?: { fetch: (request: Request) => Promise<Response> };
@@ -481,6 +490,68 @@ export function cleanCoachChat(raw: unknown): { role: "user" | "coach"; text: st
   return out.slice(-40);
 }
 
+const COACH_CHATS_MAX = 20;
+const COACH_TITLE_MAX = 60;
+const COACH_CHAT_ID = /^[A-Za-z0-9_-]{1,48}$/;
+const COACH_NEW_TITLE = "New chat";
+const COACH_LEGACY_ID = "chat-legacy";
+const cleanChatLine = (value: unknown, max: number): string =>
+  // eslint-disable-next-line no-control-regex
+  typeof value === "string" ? value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max).trim() : "";
+const chatTitleFrom = (text: string): string => {
+  // eslint-disable-next-line no-control-regex
+  const line = typeof text === "string" ? text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 600) : "";
+  if (!line) return "";
+  return line.length <= COACH_TITLE_MAX ? line : `${line.slice(0, COACH_TITLE_MAX - 1).trimEnd()}…`;
+};
+const cleanChatTime = (value: unknown): number =>
+  typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.min(4102444800000, Math.round(value)) : 0;
+
+/**
+ * The coach chat history that goes into a backup: at most 20 chats, each with
+ * a safe id, a clean title (from the first question when blank), at most the
+ * last 40 cleaned messages, a pinned flag and real timestamps. Pinned chats
+ * come first, then the most recently updated (the same order the app keeps),
+ * so a restored history matches the device it came from. An older backup with
+ * only the single `coachChat` conversation is upgraded into one chat.
+ */
+export function cleanCoachChats(raw: unknown, legacy?: unknown): Record<string, unknown>[] {
+  const time = (value: unknown) => cleanChatTime(value);
+  const titleOf = (title: unknown, messages: { role: string; text: string }[]) => {
+    const given = cleanChatLine(title, COACH_TITLE_MAX);
+    if (given) return given;
+    const first = messages.find((m) => m.role === "user");
+    return (first && chatTitleFrom(first.text)) || COACH_NEW_TITLE;
+  };
+  const chats: { id: string; title: string; messages: { role: "user" | "coach"; text: string; at: number }[]; pinned: boolean; createdAt: number; updatedAt: number }[] = [];
+  if (Array.isArray(raw)) {
+    const seen = new Set<string>();
+    for (const item of raw) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+      const v = item as Record<string, unknown>;
+      const id = typeof v.id === "string" ? v.id.trim() : "";
+      if (!COACH_CHAT_ID.test(id) || seen.has(id)) continue;
+      const messages = cleanCoachChat(v.messages);
+      if (!messages.length) continue;
+      const createdAt = time(v.createdAt);
+      const updatedAt = Math.max(time(v.updatedAt), createdAt, messages[messages.length - 1].at);
+      seen.add(id);
+      chats.push({ id, title: titleOf(v.title, messages), messages, pinned: v.pinned === true, createdAt, updatedAt });
+    }
+  }
+  if (!chats.length) {
+    const messages = cleanCoachChat(legacy);
+    if (messages.length) {
+      const firstAt = messages.find((m) => m.at > 0)?.at ?? 0;
+      const lastAt = [...messages].reverse().find((m) => m.at > 0)?.at ?? firstAt;
+      chats.push({ id: COACH_LEGACY_ID, title: titleOf("", messages), messages, pinned: false, createdAt: firstAt, updatedAt: Math.max(firstAt, lastAt) });
+    }
+  }
+  return chats
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt || b.createdAt - a.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .slice(0, COACH_CHATS_MAX);
+}
+
 export function cleanData(raw: unknown, now: number = Date.now()): Record<string, unknown> | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const src = raw as Record<string, unknown>;
@@ -502,7 +573,7 @@ export function cleanData(raw: unknown, now: number = Date.now()): Record<string
     }
   }
   const arcRecords = cleanArcRecords(src.arcRecords, now);
-  const coachChat = cleanCoachChat(src.coachChat);
+  const coachChats = cleanCoachChats(src.coachChats, src.coachChat);
   const flows = Array.isArray(src.flows)
     ? src.flows
         .filter((v): v is Record<string, unknown> => isRecord(v))
@@ -530,7 +601,7 @@ export function cleanData(raw: unknown, now: number = Date.now()): Record<string
     flows,
     arcChallenges,
     arcRecords,
-    coachChat,
+    coachChats,
   };
 }
 
@@ -597,7 +668,7 @@ export async function handleBackup(request: Request, env: Env, deps: WorkerDeps)
     return fail(
       400,
       "bad_request",
-      "Send { data: { profile, onboarded, food, water, workouts, active, plans, activities, pins, flows, arcChallenges, arcRecords, coachChat } }.",
+      "Send { data: { profile, onboarded, food, water, workouts, active, plans, activities, pins, flows, arcChallenges, arcRecords, coachChats } }.",
     );
   }
   const doc = { app: "form", version: 1, email, userId: verified.sub, updatedAt: deps.now(), data };
@@ -673,29 +744,46 @@ export async function handleArc(request: Request, env: Env, deps: WorkerDeps): P
 
 const COACH_WINDOW_MS = 10 * 60 * 1000;
 const COACH_LIMIT = 24;
-/** Best-effort per-isolate limiter: 24 coach messages per 10 minutes per signed-in Clerk user. */
+/** Food photo recognition gets its own, smaller allowance: each call sends an image to Gemini. */
+const PHOTO_LIMIT = 12;
+/** Best-effort per-isolate limiters: 24 coach messages and 12 food photos per 10 minutes per signed-in Clerk user. */
 const coachHits = new Map<string, number[]>();
+const photoHits = new Map<string, number[]>();
 
 /** Only for the check suites: forget every recorded coach request. */
 export function resetCoachRateLimit(): void {
   coachHits.clear();
 }
 
-function coachRateLimited(userId: string, now: number): boolean {
+/** Only for the check suites: forget every recorded food photo request. */
+export function resetPhotoRateLimit(): void {
+  photoHits.clear();
+}
+
+/** Records one hit for `userId` when it is under `limit` in the window; true means the caller is over the limit. */
+function rateLimited(hits: Map<string, number[]>, userId: string, now: number, limit: number): boolean {
   const cutoff = now - COACH_WINDOW_MS;
-  const recent = (coachHits.get(userId) ?? []).filter((t) => t > cutoff);
-  if (recent.length >= COACH_LIMIT) {
-    coachHits.set(userId, recent);
+  const recent = (hits.get(userId) ?? []).filter((t) => t > cutoff);
+  if (recent.length >= limit) {
+    hits.set(userId, recent);
     return true;
   }
   recent.push(now);
-  coachHits.set(userId, recent);
-  if (coachHits.size > 500) {
-    for (const [key, times] of coachHits) {
-      if (!times.some((t) => t > cutoff)) coachHits.delete(key);
+  hits.set(userId, recent);
+  if (hits.size > 500) {
+    for (const [key, times] of hits) {
+      if (!times.some((t) => t > cutoff)) hits.delete(key);
     }
   }
   return false;
+}
+
+function coachRateLimited(userId: string, now: number): boolean {
+  return rateLimited(coachHits, userId, now, COACH_LIMIT);
+}
+
+function photoRateLimited(userId: string, now: number): boolean {
+  return rateLimited(photoHits, userId, now, PHOTO_LIMIT);
 }
 
 const COACH_ERROR_MESSAGES: Record<CoachErrorCode, string> = {
@@ -765,6 +853,77 @@ export async function handleCoach(request: Request, env: Env, deps: WorkerDeps):
   return json({ text: result.text, model: result.model });
 }
 
+/* ------------------------------------------------------- Food photo */
+
+const PHOTO_ERROR_MESSAGES: Record<CoachErrorCode, string> = {
+  missing_key:
+    "Food photo recognition is not set up yet: add the GEMINI_API_KEY secret in the Worker settings and redeploy. You never need to paste it into the app.",
+  invalid_key: "Google rejected the Gemini API key on the server. Replace GEMINI_API_KEY in the Worker secrets and redeploy.",
+  quota: "Food photo recognition is over its Gemini quota right now. Try again later, or add the food by hand.",
+  blocked: "That photo couldn't be read. Try a different photo, or add the food by hand.",
+  upstream: "Food photo recognition is unreachable right now. Try again in a moment.",
+  timeout: "Food photo recognition took too long. Try again.",
+};
+
+/**
+ * `POST /api/food-photo` — body `{ image, note? }` where `image` is a JPEG,
+ * PNG or WebP data URL made by the app (about 1024 px, under 2 MB). Only for
+ * signed-in Clerk users: the Bearer token is verified exactly as for backups,
+ * then the per-user limiter runs (12 photos per 10 minutes), the JSON body is
+ * capped at about 2.1 MB, the image and note are re-validated by
+ * `sanitizeFoodPhotoRequest`, and Gemini reads the photo with the
+ * `GEMINI_API_KEY` secret. Success: `{ items, model }`; 422 `no_food` when
+ * Gemini saw nothing to log. The photo is never stored on the server.
+ */
+export async function handleFoodPhoto(request: Request, env: Env, deps: WorkerDeps): Promise<Response> {
+  const method = request.method.toUpperCase();
+  if (method !== "POST") {
+    return json({ error: "method_not_allowed", message: "Use POST." }, 405, { allow: "POST" });
+  }
+  const token = /^Bearer\s+(.+)$/i.exec(request.headers.get("authorization") ?? "")?.[1]?.trim() ?? "";
+  if (!token) return fail(401, "unauthorized", "Sign in to identify food from a photo.");
+  const verified = await verifyClerkToken(token, env, deps);
+  if (!verified.ok) {
+    const message =
+      verified.error === "not_configured"
+        ? "Food photo recognition is not set up yet: CLERK_ISSUER must be the Clerk instance URL."
+        : verified.message;
+    return fail(verified.status, verified.error, message);
+  }
+
+  const raw = await request.text();
+  if (new TextEncoder().encode(raw).length > MAX_PHOTO_BODY) {
+    return fail(413, "too_large", "That photo is too large. Pick a smaller photo and try again.");
+  }
+  let body: unknown = null;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    body = null;
+  }
+  if (photoDataTooLarge(body)) {
+    return fail(413, "too_large", `That photo is too large. Keep the image under ${Math.round(MAX_PHOTO_DATA_URL / 100000) / 10} MB and try again.`);
+  }
+  const clean = sanitizeFoodPhotoRequest(body);
+  if (!clean) {
+    return fail(400, "bad_request", "Send { image } with a JPEG, PNG or WebP photo as a data URL, plus an optional note under 120 characters.");
+  }
+
+  if (photoRateLimited(verified.sub, deps.now())) {
+    return fail(429, "rate_limited", "Too many photos in a short time. Try again in a few minutes.");
+  }
+
+  const apiKey = resolveGeminiKey(env);
+  if (!apiKey) return fail(503, "missing_key", PHOTO_ERROR_MESSAGES.missing_key);
+
+  const result = await recognizeFoodPhoto(apiKey, clean, (input, init) => deps.fetch(String(input), init));
+  if (!result.ok) return fail(result.status, result.code, PHOTO_ERROR_MESSAGES[result.code]);
+  if (result.items.length === 0) {
+    return fail(422, "no_food", "No food was recognized in that photo. Try a closer, well-lit shot with the plate in frame, or add it by hand.");
+  }
+  return json({ items: result.items, model: result.model });
+}
+
 export async function handle(request: Request, env: Env, deps: Partial<WorkerDeps> = {}): Promise<Response> {
   const d: WorkerDeps = {
     fetch: deps.fetch ?? ((input, init) => fetch(input, init)),
@@ -773,6 +932,7 @@ export async function handle(request: Request, env: Env, deps: Partial<WorkerDep
   const url = new URL(request.url);
   if (url.pathname === "/api/backup") return handleBackup(request, env, d);
   if (url.pathname === "/api/coach") return handleCoach(request, env, d);
+  if (url.pathname === "/api/food-photo") return handleFoodPhoto(request, env, d);
   if (url.pathname === "/api/winter-arc") return handleArc(request, env, d);
   if (url.pathname.startsWith("/api/")) return fail(404, "not_found", "Unknown API route.");
   if (env.ASSETS) return env.ASSETS.fetch(request);

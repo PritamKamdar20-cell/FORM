@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Droplets, Plus, Search, Utensils, X } from "lucide-react";
+import { Camera, Droplets, Plus, Search, Utensils, X } from "lucide-react";
 import type { FoodEntry, FoodPreset, MealKey } from "../types";
 import type { PageAPI } from "../lib/pageTypes";
 import {
@@ -18,9 +18,10 @@ import {
 import { FOODS, FOOD_FILTERS } from "../data/foods";
 import { Chip, MacroRow, MiniBars, Modal, Ring, Stepper } from "../components/ui";
 import { useConfirm } from "../lib/confirm";
+import { FoodPhotoPanel } from "../components/FoodPhotoPanel";
 
 const emptyCustom = { name: "", serving: "1 serving", kcal: "", protein: "", carbs: "", fat: "" };
-type AddMode = "library" | "custom";
+type AddMode = "library" | "custom" | "photo";
 
 export function Nutrition({ state, profile, update, notify, go }: PageAPI) {
   const today = dayKey();
@@ -102,6 +103,14 @@ export function Nutrition({ state, profile, update, notify, go }: PageAPI) {
     update((s) => ({ ...s, food: [...s.food, entry] }));
     notify(`${entry.name} saved to ${mealLabel(meal).toLowerCase()}.`);
     setCustom(emptyCustom);
+    closeAdd();
+  };
+
+  /** Adds the photo-reviewed rows straight to the log as one update. */
+  const addPhotoEntries = (newEntries: FoodEntry[]) => {
+    if (!newEntries.length) return;
+    update((s) => ({ ...s, food: [...s.food, ...newEntries] }));
+    notify(`${newEntries.length} ${newEntries.length === 1 ? "item" : "items"} added to ${mealLabel(meal).toLowerCase()} from your photo.`);
     closeAdd();
   };
 
@@ -299,6 +308,9 @@ export function Nutrition({ state, profile, update, notify, go }: PageAPI) {
             <button className={mode === "custom" ? "is-active" : ""} onClick={() => setMode("custom")}>
               Custom entry
             </button>
+            <button className={mode === "photo" ? "is-active" : ""} onClick={() => setMode("photo")}>
+              <Camera size={13} aria-hidden="true" /> Food photo
+            </button>
           </div>
 
           {mode === "library" ? (
@@ -347,7 +359,7 @@ export function Nutrition({ state, profile, update, notify, go }: PageAPI) {
                 {filteredFoods.length === 0 && <li className="food-picker__empty">No foods match “{query}”. Try a custom entry.</li>}
               </ul>
             </>
-          ) : (
+          ) : mode === "custom" ? (
             <div className="custom-form">
               <div className="field-pair">
                 <label className="field">
@@ -384,6 +396,14 @@ export function Nutrition({ state, profile, update, notify, go }: PageAPI) {
                 </button>
               </div>
             </div>
+          ) : (
+            <FoodPhotoPanel
+              meal={meal}
+              mealName={mealLabel(meal)}
+              date={today}
+              onAdd={addPhotoEntries}
+              goProfile={() => go("profile")}
+            />
           )}
         </div>
       </Modal>

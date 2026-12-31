@@ -7,7 +7,21 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
-import { cleanCoachChat, cleanData, cleanEmail, handle, handleArc, handleCoach, backupPath, resetCoachRateLimit, type Env, type WorkerDeps } from "../worker/index";
+import {
+  backupPath,
+  cleanCoachChat,
+  cleanCoachChats,
+  cleanData,
+  cleanEmail,
+  handle,
+  handleArc,
+  handleCoach,
+  handleFoodPhoto,
+  resetCoachRateLimit,
+  resetPhotoRateLimit,
+  type Env,
+  type WorkerDeps,
+} from "../worker/index";
 import {
   GEMINI_MODELS,
   GEMINI_URL,
@@ -23,6 +37,19 @@ import {
   type CoachContext,
   type CoachRequest,
 } from "../worker/coach";
+import {
+  FOOD_PHOTO_PROMPT,
+  MAX_PHOTO_BODY,
+  MAX_PHOTO_DATA_URL,
+  MAX_PHOTO_ITEMS,
+  MAX_PHOTO_NOTE,
+  parseFoodPhotoText,
+  photoDataTooLarge,
+  recognizeFoodPhoto,
+  sanitizeFoodPhotoRequest,
+  sanitizePhotoItems,
+  type FoodPhotoItem,
+} from "../worker/foodPhoto";
 import {
   ARC_PICKS_PREFIX,
   ARC_PICKS_TTL,
@@ -60,7 +87,43 @@ import {
 } from "../src/lib/backup";
 import { emptyState, normalizeState, sanitizeAccount } from "../src/lib/store";
 import { COACH_SUGGESTIONS, COACH_UNAVAILABLE_TEXT, appendCoachMessage, askCoach, coachErrorText, historyForQuestion } from "../src/lib/coach";
-import type { AppState, SyncedAccount } from "../src/types";
+import {
+  COACH_BACKUP_CHAT_MAX,
+  COACH_CHAT_MAX,
+  COACH_CHATS_MAX,
+  COACH_MESSAGE_MAX,
+  COACH_NEW_TITLE,
+  COACH_TITLE_MAX,
+  LEGACY_CHAT_ID,
+  appendChatMessage,
+  chatTitleFrom,
+  defaultCoachChat,
+  findCoachChat,
+  legacyCoachChat,
+  removeCoachChat,
+  renameCoachChat,
+  sanitizeCoachChats,
+  setCoachChatPinned,
+  sortCoachChats,
+  startCoachChat,
+} from "../src/lib/coachChats";
+import {
+  FOOD_PHOTO_API,
+  FOOD_PHOTO_DATA_URL_MAX,
+  FOOD_PHOTO_ITEMS_MAX,
+  FOOD_PHOTO_NOTE_MAX,
+  FOOD_PHOTO_QTY_MAX,
+  FOOD_PHOTO_QTY_MIN,
+  FOOD_PHOTO_UNAVAILABLE_TEXT,
+  foodPhotoErrorText,
+  photoDraftsFromItems,
+  photoEntriesFromDrafts,
+  photoEntryFromDraft,
+  recognizeFoodPhotoApi,
+  sanitizeFoodPhotoItems,
+  type FoodPhotoDraft,
+} from "../src/lib/foodPhoto";
+import type { AppState, CoachChat, SyncedAccount } from "../src/types";
 import { WINTER_ARC_EDITIONS, arcChallengeKey, challengesForMonth } from "../src/data/winterArc";
 
 let passed = 0;
@@ -168,7 +231,7 @@ function envFor(overrides: Partial<Env> = {}): Env {
 const ARC_EDITION = WINTER_ARC_EDITIONS[0];
 const ARC_TICK = arcChallengeKey(ARC_EDITION, challengesForMonth(ARC_EDITION, "december")[0]);
 const TEN_FIELDS = ["profile", "onboarded", "food", "water", "workouts", "active", "plans", "activities", "pins", "flows"];
-const THIRTEEN_FIELDS = [...TEN_FIELDS, "arcChallenges", "arcRecords", "coachChat"];
+const THIRTEEN_FIELDS = [...TEN_FIELDS, "arcChallenges", "arcRecords", "coachChats"];
 
 function sampleState(over: Partial<AppState> = {}): AppState {
   return {
@@ -184,9 +247,18 @@ function sampleState(over: Partial<AppState> = {}): AppState {
     flows: [{ id: "flow1", name: "Morning stretch", rest: 15, minutes: 6, exercises: ["yoga-mountain", "cat-cow", "yoga-fold"], createdAt: 1700000000000 }],
     arcChallenges: { [ARC_TICK]: true },
     arcRecords: { "2026–27": { done: 3, total: 20, complete: false, auto: true } },
-    coachChat: [
-      { role: "user", text: "What should I eat next?", at: 1_700_000_000_000 },
-      { role: "coach", text: "Try paneer bhurji with roti.", at: 1_700_000_060_000 },
+    coachChats: [
+      {
+        id: "chat-1",
+        title: "What should I eat next?",
+        messages: [
+          { role: "user", text: "What should I eat next?", at: 1_700_000_000_000 },
+          { role: "coach", text: "Try paneer bhurji with roti.", at: 1_700_000_060_000 },
+        ],
+        pinned: false,
+        createdAt: 1_700_000_000_000,
+        updatedAt: 1_700_000_060_000,
+      },
     ],
     ...over,
   };
@@ -204,15 +276,19 @@ const req = (method: string, path: string, token?: string, body?: unknown) =>
 
 check("cleanEmail lower-cases and trims, and rejects junk", cleanEmail("  Asha@Example.COM ") === "asha@example.com" && cleanEmail("not-an-email") === "" && cleanEmail("a b@c.d") === "" && cleanEmail("") === "" && cleanEmail(null) === "");
 check("backupPath stores one file per email under users/", backupPath("Asha@Example.com") === "users/asha%40example.com.json" && backupPath("a+b@x.com") === "users/a%2Bb%40x.com.json", backupPath("Asha@Example.com"));
-check("cleanData keeps the thirteen data fields only (never the Clerk account snapshot)", (() => {
+check("cleanData keeps the thirteen data fields only (coachChats is the coach field; never the Clerk account snapshot)", (() => {
   const d = cleanData({ ...backupData(sampleState()), account: { userId: "user_1" }, extra: 1 }) as Record<string, unknown> | null;
-  return !!d && JSON.stringify(Object.keys(d)) === JSON.stringify(THIRTEEN_FIELDS) && JSON.stringify(d.pins) === JSON.stringify(["football", "walk"]) && JSON.stringify(d.flows) === JSON.stringify(sampleState().flows) && JSON.stringify(d.arcChallenges) === JSON.stringify({ [ARC_TICK]: true }) && JSON.stringify(d.arcRecords) === JSON.stringify({ "2026–27": { done: 3, total: 20, complete: false, auto: true } }) && JSON.stringify(d.coachChat) === JSON.stringify(sampleState().coachChat) && !("account" in d) && !("extra" in d);
+  return !!d && JSON.stringify(Object.keys(d)) === JSON.stringify(THIRTEEN_FIELDS) && JSON.stringify(d.pins) === JSON.stringify(["football", "walk"]) && JSON.stringify(d.flows) === JSON.stringify(sampleState().flows) && JSON.stringify(d.arcChallenges) === JSON.stringify({ [ARC_TICK]: true }) && JSON.stringify(d.arcRecords) === JSON.stringify({ "2026–27": { done: 3, total: 20, complete: false, auto: true } }) && JSON.stringify(d.coachChats) === JSON.stringify(sampleState().coachChats) && !("account" in d) && !("extra" in d) && !("coachChat" in d);
 })());
-check("cleanData: an older backup without pins, flows, Winter Arc ticks or records loads with empty ones, and junk pins are dropped", (() => {
-  const { pins: _pins, flows: _flows, arcChallenges: _arc, arcRecords: _rec, coachChat: _chat, ...legacy } = backupData(sampleState());
+check("cleanData: an older backup without pins, flows, Winter Arc or chat history loads with empty ones, junk pins are dropped, and an old single coachChat becomes one chat", (() => {
+  const { pins: _pins, flows: _flows, arcChallenges: _arc, arcRecords: _rec, coachChats: _chats, ...legacy } = backupData(sampleState());
   const old = cleanData(legacy) as Record<string, unknown> | null;
   const junk = cleanData({ ...backupData(sampleState()), pins: ["walk", 4, null, "swim"] }) as Record<string, unknown> | null;
-  return !!old && JSON.stringify(old.pins) === "[]" && JSON.stringify(old.flows) === "[]" && JSON.stringify(old.arcChallenges) === "{}" && JSON.stringify(old.arcRecords) === "{}" && JSON.stringify(old.coachChat) === "[]" && !!junk && JSON.stringify(junk.pins) === JSON.stringify(["walk", "swim"]);
+  // An older backup that only has the single `coachChat` conversation is upgraded into one chat.
+  const single = cleanData({ ...legacy, coachChat: [{ role: "user", text: "Old question about protein", at: 5 }, { role: "coach", text: "Eat tofu.", at: 9 }] }) as Record<string, unknown> | null;
+  const upgraded = single ? (single.coachChats as { id: string; title: string; messages: unknown[]; pinned: boolean; createdAt: number; updatedAt: number }[]) : [];
+  return !!old && JSON.stringify(old.pins) === "[]" && JSON.stringify(old.flows) === "[]" && JSON.stringify(old.arcChallenges) === "{}" && JSON.stringify(old.arcRecords) === "{}" && JSON.stringify(old.coachChats) === "[]" && !!junk && JSON.stringify(junk.pins) === JSON.stringify(["walk", "swim"])
+    && upgraded.length === 1 && upgraded[0].id === "chat-legacy" && upgraded[0].title === "Old question about protein" && upgraded[0].messages.length === 2 && upgraded[0].pinned === false && upgraded[0].createdAt === 5 && upgraded[0].updatedAt === 9;
 })());
 check("cleanCoachChat keeps only user/coach messages, cleans text, caps text at 4000, drops junk, keeps the newest 40 and clamps junk times", (() => {
   const many = Array.from({ length: 45 }, (_, i) => ({ role: i % 2 ? "coach" : "user", text: `message ${i}`, at: 1_000 + i }));
@@ -384,7 +460,7 @@ check("cleanData rejects missing or misshapen fields", cleanData(null) === null 
   const stored = f.repo.get("users/asha%40example.com.json");
   const doc = stored ? (JSON.parse(stored.text) as BackupFile) : null;
   check("PUT saves the backup under users/<email>.json", put.status === 200 && !!doc && doc.app === "form" && doc.version === 1 && doc.email === "asha@example.com" && doc.userId === "user_2abc" && doc.updatedAt === NOW, JSON.stringify(saved).slice(0, 120));
-  check("the file holds the profile, all logs, Winter Arc ticks and records and the coach chat, but not the Clerk snapshot", !!doc && doc.data.profile?.name === "Asha Rao" && doc.data.food.length === 1 && doc.data.water["2026-12-25"] === 750 && doc.data.workouts.length === 1 && doc.data.plans.length === 1 && doc.data.activities.length === 1 && JSON.stringify(doc.data.pins) === JSON.stringify(["football", "walk"]) && doc.data.flows.length === 1 && doc.data.flows[0].name === "Morning stretch" && JSON.stringify(doc.data.flows[0].exercises) === JSON.stringify(["yoga-mountain", "cat-cow", "yoga-fold"]) && JSON.stringify(doc.data.arcChallenges) === JSON.stringify({ [ARC_TICK]: true }) && JSON.stringify(doc.data.arcRecords) === JSON.stringify({ "2026–27": { done: 3, total: 20, complete: false, auto: true } }) && JSON.stringify(doc.data.coachChat) === JSON.stringify(sampleState().coachChat) && !("account" in (doc.data as Record<string, unknown>)) && JSON.stringify(Object.keys(doc.data)) === JSON.stringify(THIRTEEN_FIELDS));
+  check("the file holds the profile, all logs, Winter Arc ticks and records and the coach chat history, but not the Clerk snapshot", !!doc && doc.data.profile?.name === "Asha Rao" && doc.data.food.length === 1 && doc.data.water["2026-12-25"] === 750 && doc.data.workouts.length === 1 && doc.data.plans.length === 1 && doc.data.activities.length === 1 && JSON.stringify(doc.data.pins) === JSON.stringify(["football", "walk"]) && doc.data.flows.length === 1 && doc.data.flows[0].name === "Morning stretch" && JSON.stringify(doc.data.flows[0].exercises) === JSON.stringify(["yoga-mountain", "cat-cow", "yoga-fold"]) && JSON.stringify(doc.data.arcChallenges) === JSON.stringify({ [ARC_TICK]: true }) && JSON.stringify(doc.data.arcRecords) === JSON.stringify({ "2026–27": { done: 3, total: 20, complete: false, auto: true } }) && JSON.stringify(doc.data.coachChats) === JSON.stringify(sampleState().coachChats) && !("coachChat" in (doc.data as Record<string, unknown>)) && !("account" in (doc.data as Record<string, unknown>)) && JSON.stringify(Object.keys(doc.data)) === JSON.stringify(THIRTEEN_FIELDS));
   check("the Worker response carries the saved backup", saved.backup.updatedAt === NOW && saved.backup.email === "asha@example.com");
 
   const get = await handle(req("GET", "/api/backup", token), envFor(), deps(f));
@@ -533,18 +609,24 @@ check("cleanData rejects missing or misshapen fields", cleanData(null) === null 
   const acc: SyncedAccount = sanitizeAccount({ userId: "user_2abc", name: "Asha Rao", email: "asha@example.com", methods: ["email"], signedInAt: 5 })!;
   const state = { ...sampleState(), active: { title: "Push", startedAt: 99, exercises: [] }, account: acc };
   const data = backupData(state);
-  check("backupData carries profile, onboarding, food, water, workouts, active, plans, activities, pins, flows, Winter Arc ticks and records, and the coach chat — no account/version",
-    JSON.stringify(Object.keys(data)) === JSON.stringify(THIRTEEN_FIELDS) && JSON.stringify(data.pins) === JSON.stringify(["football", "walk"]) && JSON.stringify(data.flows) === JSON.stringify(sampleState().flows) && JSON.stringify(data.arcChallenges) === JSON.stringify({ [ARC_TICK]: true }) && JSON.stringify(data.arcRecords) === JSON.stringify({ "2026–27": { done: 3, total: 20, complete: false, auto: true } }) && JSON.stringify(data.coachChat) === JSON.stringify(sampleState().coachChat) && !("account" in (data as Record<string, unknown>)) && !("version" in (data as Record<string, unknown>)));
-  check("hasLocalData is false only on a truly fresh device", hasLocalData(emptyState) === false && hasLocalData({ ...emptyState, water: { "2026-12-25": 250 } }) === true && hasLocalData({ ...emptyState, plans: sampleState().plans }) === true && hasLocalData({ ...emptyState, arcChallenges: { [ARC_TICK]: true } }) === true && hasLocalData({ ...emptyState, arcRecords: sampleState().arcRecords }) === true && hasLocalData({ ...emptyState, coachChat: sampleState().coachChat }) === true && hasLocalData(sampleState()) === true);
-  check("coach chat is cleaned on load: junk messages and roles dropped, text trimmed and capped, times kept finite, newest 60 kept, and a chat alone counts as local data", (() => {
+  check("backupData carries profile, onboarding, food, water, workouts, active, plans, activities, pins, flows, Winter Arc ticks and records, and the coach chat history — no account/version",
+    JSON.stringify(Object.keys(data)) === JSON.stringify(THIRTEEN_FIELDS) && JSON.stringify(data.pins) === JSON.stringify(["football", "walk"]) && JSON.stringify(data.flows) === JSON.stringify(sampleState().flows) && JSON.stringify(data.arcChallenges) === JSON.stringify({ [ARC_TICK]: true }) && JSON.stringify(data.arcRecords) === JSON.stringify({ "2026–27": { done: 3, total: 20, complete: false, auto: true } }) && JSON.stringify(data.coachChats) === JSON.stringify(sampleState().coachChats) && !("coachChat" in (data as Record<string, unknown>)) && !("account" in (data as Record<string, unknown>)) && !("version" in (data as Record<string, unknown>)));
+  check("hasLocalData is false only on a truly fresh device", hasLocalData(emptyState) === false && hasLocalData({ ...emptyState, water: { "2026-12-25": 250 } }) === true && hasLocalData({ ...emptyState, plans: sampleState().plans }) === true && hasLocalData({ ...emptyState, arcChallenges: { [ARC_TICK]: true } }) === true && hasLocalData({ ...emptyState, arcRecords: sampleState().arcRecords }) === true && hasLocalData({ ...emptyState, coachChats: sampleState().coachChats }) === true && hasLocalData(sampleState()) === true);
+  check("coach chat history is cleaned on load: junk messages and roles dropped, text trimmed and capped, times kept finite, newest 60 kept, a chat alone counts as local data, and an older single coachChat is upgraded into one chat", (() => {
     const many = Array.from({ length: 70 }, (_, i) => ({ role: i % 2 ? "coach" : "user", text: `m${i}`, at: 1 + i }));
-    const chat = normalizeState({ coachChat: [{ role: "system", text: "x" }, { role: "user", text: "  hello  ", at: 5 }, { role: "coach", text: "y".repeat(5000), at: Number.NaN }, null, ...many] }).coachChat;
-    return chat.length === 60 && chat[59].text === "m69" && chat[59].at === 70 && chat[0].text === "m10" && normalizeState({ coachChat: "nope" }).coachChat.length === 0
-      && normalizeState({ coachChat: [{ role: "user", text: "  hello  ", at: 5 }, { role: "coach", text: "y".repeat(5000), at: Number.NaN }] }).coachChat.every((m, i) => i === 0 ? m.text === "hello" && m.at === 5 : m.text.length === 4000 && m.at === 0);
+    const chats = normalizeState({ coachChats: [{ id: "c1", title: "", messages: [{ role: "system", text: "x" }, { role: "user", text: "  hello  ", at: 5 }, { role: "coach", text: "y".repeat(5000), at: Number.NaN }, null, ...many] }] }).coachChats;
+    const msgs = chats[0]?.messages ?? [];
+    const upgraded = normalizeState({ coachChat: [{ role: "user", text: "  Old single chat question  ", at: 5 }, { role: "coach", text: "Answer.", at: 9 }] }).coachChats;
+    const two = normalizeState({ coachChat: [{ role: "user", text: "  hello  ", at: 5 }, { role: "coach", text: "y".repeat(5000), at: Number.NaN }] }).coachChats[0]?.messages ?? [];
+    return chats.length === 1 && msgs.length === 60 && msgs[59].text === "m69" && msgs[59].at === 70 && msgs[0].text === "m10" && chats[0].title === "m10" && chats[0].createdAt === 0 && chats[0].updatedAt === 70
+      && normalizeState({ coachChat: "nope" }).coachChats.length === 0 && normalizeState({ coachChats: "nope" }).coachChats.length === 0
+      && two.length === 2 && two[0].text === "hello" && two[0].at === 5 && two[1].text.length === 4000 && two[1].at === 0
+      && upgraded.length === 1 && upgraded[0].id === "chat-legacy" && upgraded[0].title === "Old single chat question" && upgraded[0].messages.length === 2
+      && upgraded[0].createdAt === 5 && upgraded[0].updatedAt === 9 && upgraded[0].pinned === false;
   })());
   check("canonicalJson ignores key order but not values", canonicalJson({ b: 1, a: [2, { d: 4, c: 3 }] }) === canonicalJson({ a: [2, { c: 3, d: 4 }], b: 1 }) && canonicalJson({ a: 1 }) !== canonicalJson({ a: 2 }));
   const restored = stateFromBackup(data as BackupData, emptyState);
-  check("stateFromBackup restores every log, the profile, Winter Arc ticks and records, and the coach chat", restored.profile?.name === "Asha Rao" && restored.onboarded && restored.food.length === 1 && restored.water["2026-12-25"] === 750 && restored.workouts.length === 1 && restored.plans.length === 1 && restored.activities.length === 1 && JSON.stringify(restored.pins) === JSON.stringify(["football", "walk"]) && restored.flows.length === 1 && restored.flows[0].name === "Morning stretch" && JSON.stringify(restored.flows[0].exercises) === JSON.stringify(["yoga-mountain", "cat-cow", "yoga-fold"]) && JSON.stringify(restored.arcChallenges) === JSON.stringify({ [ARC_TICK]: true }) && JSON.stringify(restored.arcRecords) === JSON.stringify({ "2026–27": { done: 3, total: 20, complete: false, auto: true } }) && JSON.stringify(restored.coachChat) === JSON.stringify(sampleState().coachChat) && restored.active?.title === "Push" && restored.version === 6);
+  check("stateFromBackup restores every log, the profile, Winter Arc ticks and records, and the coach chat history", restored.profile?.name === "Asha Rao" && restored.onboarded && restored.food.length === 1 && restored.water["2026-12-25"] === 750 && restored.workouts.length === 1 && restored.plans.length === 1 && restored.activities.length === 1 && JSON.stringify(restored.pins) === JSON.stringify(["football", "walk"]) && restored.flows.length === 1 && restored.flows[0].name === "Morning stretch" && JSON.stringify(restored.flows[0].exercises) === JSON.stringify(["yoga-mountain", "cat-cow", "yoga-fold"]) && JSON.stringify(restored.arcChallenges) === JSON.stringify({ [ARC_TICK]: true }) && JSON.stringify(restored.arcRecords) === JSON.stringify({ "2026–27": { done: 3, total: 20, complete: false, auto: true } }) && JSON.stringify(restored.coachChats) === JSON.stringify(sampleState().coachChats) && restored.active?.title === "Push" && restored.version === 6);
   check("Backup round-trips Winter Arc feedback inside arcRecords (still thirteen fields) and older records without feedback load unchanged", (() => {
   const recent = Date.now() - 60_000;
   const records = { "2026–27": { done: 2, total: 20, complete: true, auto: true, feedback: [{ key: "2026–27:arc-complete", changes: ["Better sleep"], note: "Slept better", at: recent }, { key: "2026–27:pick-february-3", changes: ["More energy", "Sharper focus"], note: "", at: recent + 1 }] } };
@@ -554,13 +636,17 @@ check("cleanData rejects missing or misshapen fields", cleanData(null) === null 
   const old = stateFromBackup({ ...(data as BackupData), arcRecords: { "2026–27": { done: 3, total: 20, complete: false, auto: true } } } as BackupData, emptyState);
   return JSON.stringify(Object.keys(data)) === JSON.stringify(THIRTEEN_FIELDS) && !!restored && JSON.stringify(restored.arcRecords) === JSON.stringify(records) && !!old && JSON.stringify(old.arcRecords) === JSON.stringify({ "2026–27": { done: 3, total: 20, complete: false, auto: true } }) && !("feedback" in old.arcRecords["2026–27"]);
 })());
-check("an older backup without the coach chat restores with an empty chat, and junk chat entries are dropped on load", (() => {
-  const { coachChat: _chat, ...older } = data as BackupData;
+check("an older backup without chat history restores with none, an old single coachChat is upgraded into one chat, and junk chat entries are dropped on load", (() => {
+  const { coachChats: _chats, ...older } = data as BackupData;
   const old = stateFromBackup(older as BackupData, emptyState);
-  const dirty = stateFromBackup({ ...(data as BackupData), coachChat: [{ role: "system", text: "x" }, { role: "user", text: "hi", at: 3 }, "junk"] } as unknown as BackupData, emptyState);
+  const single = stateFromBackup({ ...older, coachChat: [{ role: "system", text: "x" }, { role: "user", text: "hi", at: 3 }, "junk", { role: "coach", text: "hello", at: 4 }] } as unknown as BackupData, emptyState);
+  const dirty = stateFromBackup({ ...(data as BackupData), coachChats: [{ id: "good-1", title: "", messages: [{ role: "system", text: "x" }, { role: "user", text: "hi", at: 3 }, "junk"] }, { id: "good-1", title: "dupe", messages: [{ role: "user", text: "dupe", at: 4 }] }, { id: "bad id!", messages: [{ role: "user", text: "bad", at: 5 }] }, { id: "empty-1", messages: [{ role: "system", text: "x" }] }, "junk"] } as unknown as BackupData, emptyState);
   const { chat: _legacyChat, threads: _threads, ...legacy } = { ...(data as BackupData), chat: [{ role: "user", text: "old ai chat" }], threads: [{ id: "t1" }] } as unknown as Record<string, unknown>;
   const migrated = stateFromBackup(legacy as unknown as BackupData, emptyState);
-  return JSON.stringify(old.coachChat) === "[]" && JSON.stringify(dirty.coachChat) === JSON.stringify([{ role: "user", text: "hi", at: 3 }]) && JSON.stringify(migrated.coachChat) === JSON.stringify(sampleState().coachChat) && !("chat" in migrated) && !("threads" in migrated);
+  return JSON.stringify(old.coachChats) === "[]"
+    && single.coachChats.length === 1 && single.coachChats[0].id === "chat-legacy" && single.coachChats[0].title === "hi" && JSON.stringify(single.coachChats[0].messages) === JSON.stringify([{ role: "user", text: "hi", at: 3 }, { role: "coach", text: "hello", at: 4 }])
+    && dirty.coachChats.length === 1 && dirty.coachChats[0].id === "good-1" && dirty.coachChats[0].title === "hi" && dirty.coachChats[0].messages.length === 1
+    && JSON.stringify(migrated.coachChats) === JSON.stringify(sampleState().coachChats) && !("chat" in migrated) && !("threads" in migrated);
 })());
 check("an older backup without Winter Arc fields restores with empty ticks and records, and junk ticks, junk records or stray arcPicks are dropped on load", (() => {
     const old = stateFromBackup({ ...(data as BackupData), arcChallenges: undefined, arcRecords: undefined } as unknown as BackupData, emptyState);
@@ -1164,6 +1250,430 @@ const flat = (s: string) => s.replace(/\s+/g, " ");
     check("README documents the AI Coach: Coach tab, Google Gemini via the Worker's GEMINI_API_KEY secret, sign-in required, project gen-lang-client-0864764097, the snapshot sent, chat saved in backup, not medical advice", readme.includes("## AI Coach") && /Coach tab/.test(readme) && /GEMINI_API_KEY/.test(readme) && /gen-lang-client-0864764097/.test(readme) && /Google Gemini/.test(readme) && /not medical advice/.test(readme) && /thirteen data fields/.test(readme));
     const pkg = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
     check("package scripts keep verify (both suites) and dev:worker (build + wrangler dev)", pkg.scripts.verify === "bun scripts/verify.ts && bun scripts/verify-backup.ts" && /wrangler dev/.test(pkg.scripts["dev:worker"] ?? "") && /bun run build/.test(pkg.scripts["dev:worker"] ?? ""));
+  }
+}
+
+
+/* ------------------------------------------------ 8. chat history helpers */
+
+{
+  const mk = (i: number, over: Partial<CoachChat> = {}): CoachChat => ({
+    id: `chat-${i}`,
+    title: `Chat ${i}`,
+    messages: [{ role: "user", text: `question ${i}`, at: 1000 + i }],
+    pinned: false,
+    createdAt: 1000 + i,
+    updatedAt: 1000 + i,
+    ...over,
+  });
+
+  check("chatTitleFrom makes one line from the first question, cuts at 60 characters with an ellipsis, and returns an empty string for blank text", (() => {
+    const cut = chatTitleFrom("a".repeat(80));
+    return chatTitleFrom("  What\n should\tI eat?  ") === "What should I eat?" && cut.length === COACH_TITLE_MAX && cut.endsWith("…") && cut === `${"a".repeat(59)}…`
+      && chatTitleFrom("   ") === "" && chatTitleFrom("x".repeat(60)) === "x".repeat(60) && COACH_TITLE_MAX === 60 && COACH_NEW_TITLE === "New chat";
+  })());
+
+  check("sanitizeCoachChats keeps up to 20 chats with valid unique ids and at least one message, titles them from the first question, sorts pinned first then most recent, and keeps the newest 60 (40 in backups) messages per chat", (() => {
+    const many = Array.from({ length: 70 }, (_, i) => ({ role: i % 2 ? "coach" : "user", text: `m${i}`, at: i + 1 }));
+    const cleaned = sanitizeCoachChats([
+      mk(1, { pinned: false, updatedAt: 5000, createdAt: 100 }),
+      mk(2, { pinned: true, updatedAt: 1000, createdAt: 900 }),
+      mk(3, { pinned: true, updatedAt: 2000, createdAt: 800 }),
+      { id: "chat-many", title: "", messages: many, pinned: false, createdAt: 1, updatedAt: 99999 },
+      { id: "chat-2", title: "dupe", messages: [{ role: "user", text: "dupe", at: 1 }], pinned: false, createdAt: 1, updatedAt: 1 },
+      { id: "bad id!", title: "bad", messages: [{ role: "user", text: "bad", at: 1 }], pinned: false, createdAt: 1, updatedAt: 1 },
+      { id: "empty-1", title: "empty", messages: [{ role: "system", text: "x" }], pinned: false, createdAt: 1, updatedAt: 1 },
+      "junk",
+    ]);
+    const many40 = sanitizeCoachChats([{ id: "chat-many", messages: many, pinned: false, createdAt: 1, updatedAt: 0 }], undefined, COACH_BACKUP_CHAT_MAX);
+    const capped = sanitizeCoachChats(Array.from({ length: 25 }, (_, i) => mk(i)), undefined);
+    return cleaned.length === 4
+      && cleaned.map((c) => c.id).join() === "chat-3,chat-2,chat-many,chat-1"
+      && cleaned[2].title === "m10" && cleaned[2].messages.length === 60 && cleaned[2].messages[0].text === "m10" && cleaned[2].messages[59].text === "m69" && cleaned[2].messages[59].at === 70
+      && cleaned[1].pinned === true && cleaned[3].messages.length === 1 && cleaned[3].title === "Chat 1"
+      && !cleaned.some((c) => c.id === "empty-1" || c.id === "bad id!")
+      && many40.length === 1 && many40[0].messages.length === 40 && many40[0].messages[0].text === "m30" && many40[0].messages[39].text === "m69" && many40[0].title === "m30"
+      && capped.length === 20 && capped[0].id === "chat-24" && capped[19].id === "chat-5"
+      && sanitizeCoachChats("nope").length === 0 && sanitizeCoachChats(undefined, "nope").length === 0
+      && COACH_CHATS_MAX === 20 && COACH_CHAT_MAX === 60 && COACH_BACKUP_CHAT_MAX === 40 && COACH_MESSAGE_MAX === 4000;
+  })());
+
+  check("startCoachChat adds a chat titled from the question and refuses duplicate ids, blank questions, bad ids or a 21st chat", (() => {
+    const first = startCoachChat([], "chat-new", 5000, "  How much   protein do I need?\n");
+    const dupe = startCoachChat(first, "chat-new", 6000, "again");
+    const blank = startCoachChat([], "chat-blank", 6000, "   ");
+    const bad = startCoachChat([], "has space", 6000, "hello");
+    const full = Array.from({ length: 20 }, (_, i) => mk(i));
+    const over = startCoachChat(full, "chat-21", 9000, "one more");
+    const c = first[0];
+    return first.length === 1 && c.id === "chat-new" && c.title === "How much protein do I need?" && c.messages.length === 1 && c.messages[0].text === "How much protein do I need?"
+      && c.messages[0].role === "user" && c.messages[0].at === 5000 && c.pinned === false && c.createdAt === 5000 && c.updatedAt === 5000
+      && dupe === first && blank.length === 0 && bad.length === 0 && over === full && full.length === 20
+      && startCoachChat([], "chat-long", 7000, "q".repeat(600))[0].title.length === 60;
+  })());
+
+  check("appendChatMessage adds to one chat, keeps its newest 60 messages, bumps it to the top, titles it from the first user message if still 'New chat', and drops a reply for a chat that no longer exists", (() => {
+    const base: CoachChat[] = [
+      { id: "a", title: "Alpha", messages: Array.from({ length: 60 }, (_, i) => ({ role: "user" as const, text: `a${i}`, at: i + 1 })), pinned: false, createdAt: 1, updatedAt: 60 },
+      { id: "b", title: "Beta", messages: [{ role: "user", text: "beta", at: 10 }], pinned: false, createdAt: 10, updatedAt: 100 },
+      { id: "c", title: COACH_NEW_TITLE, messages: [{ role: "coach", text: "welcome", at: 5 }], pinned: false, createdAt: 5, updatedAt: 5 },
+    ];
+    const after = appendChatMessage(base, "a", { role: "coach", text: "  newest reply  ", at: 200 });
+    const one = after.find((c) => c.id === "a")!;
+    const titled = appendChatMessage(base, "c", { role: "user", text: "What is a good breakfast?", at: 300 });
+    const c1 = titled.find((c) => c.id === "c")!;
+    const missing = appendChatMessage(base, "gone", { role: "coach", text: "late reply", at: 999 });
+    const blankText = appendChatMessage(base, "b", { role: "coach", text: "   ", at: 999 });
+    return after[0].id === "a" && one.messages.length === 60 && one.messages[0].text === "a1" && one.messages[59].text === "newest reply" && one.messages[59].at === 200 && one.updatedAt === 200 && one.title === "Alpha"
+      && after.find((c) => c.id === "b")!.messages.length === 1 && after.find((c) => c.id === "b")!.updatedAt === 100
+      && titled[0].id === "c" && c1.title === "What is a good breakfast?" && c1.messages.length === 2 && c1.updatedAt === 300
+      && missing === base && blankText === base;
+  })());
+
+  check("renameCoachChat cleans and caps the title at 60 characters, ignores blank titles, leaves the order alone and returns the same list when nothing changes", (() => {
+    const base: CoachChat[] = [mk(2, { updatedAt: 2000, createdAt: 20 }), mk(1, { updatedAt: 1000, createdAt: 10 })];
+    const renamed = renameCoachChat(base, "chat-1", "  My   new\ntitle  ");
+    const long = renameCoachChat(base, "chat-1", "t".repeat(80));
+    return renamed[1].title === "My new title" && renamed[0].id === "chat-2" && renamed[0].title === "Chat 2" && renamed[0].updatedAt === 2000
+      && long[1].title === "t".repeat(60) && renameCoachChat(base, "chat-1", "   ") === base && base[1].title === "Chat 1"
+      && renameCoachChat(base, "chat-1", "Chat 1") === base && renameCoachChat(base, "nope", "X") === base;
+  })());
+
+  check("pin moves a chat to the top, unpin puts it back in date order, delete removes it, and default/find pick the right chat", (() => {
+    const base: CoachChat[] = [mk(3, { updatedAt: 3000 }), mk(2, { updatedAt: 2000 }), mk(1, { updatedAt: 1000 })];
+    const pinned = setCoachChatPinned(base, "chat-1", true);
+    const two = setCoachChatPinned(pinned, "chat-2", true);
+    const unpinned = setCoachChatPinned(two, "chat-1", false);
+    const removed = removeCoachChat(two, "chat-2");
+    return pinned[0].id === "chat-1" && pinned[0].pinned === true && pinned[1].id === "chat-3" && pinned[2].id === "chat-2"
+      && two.map((c) => c.id).join() === "chat-2,chat-1,chat-3" && unpinned.map((c) => c.id).join() === "chat-2,chat-3,chat-1" && unpinned[2].pinned === false
+      && removed.map((c) => c.id).join() === "chat-1,chat-3" && base[2].pinned === false
+      && setCoachChatPinned(base, "nope", true) === base && setCoachChatPinned(base, "chat-3", false) === base
+      && defaultCoachChat(base)?.id === "chat-3" && defaultCoachChat([]) === null && defaultCoachChat(pinned)?.id === "chat-1"
+      && findCoachChat(base, "chat-2")?.title === "Chat 2" && findCoachChat(base, "gone") === null && findCoachChat(base, null) === null
+      && sortCoachChats(base).map((c) => c.id).join() === "chat-3,chat-2,chat-1";
+  })());
+
+  check("legacyCoachChat upgrades the old single conversation, and the Worker's cleanCoachChats mirrors the client sanitizer for backups (40 messages per chat)", (() => {
+    const legacy = legacyCoachChat([{ role: "user", text: "Old question", at: 5 }, { role: "coach", text: "Old answer", at: 9 }, { role: "system", text: "x" }]);
+    const raw = {
+      coachChats: [
+        { id: "x1", title: "", messages: [{ role: "user", text: " first q ", at: 50 }, { role: "coach", text: "a", at: 60 }, { role: "user", text: " " }], pinned: true, createdAt: 40, updatedAt: 10, extra: "drop" },
+        { id: "x2", messages: Array.from({ length: 50 }, (_, i) => ({ role: i % 2 ? "coach" : "user", text: `m${i}`, at: i + 1 })), pinned: false, createdAt: 1, updatedAt: 0 },
+        { id: "x1", title: "dupe", messages: [{ role: "user", text: "dupe", at: 1 }] },
+        { id: "bad id", messages: [{ role: "user", text: "bad", at: 1 }] },
+        { id: "empty", messages: [] },
+      ],
+      coachChat: [{ role: "user", text: "ignored while chats exist", at: 1 }],
+    };
+    const client = sanitizeCoachChats(raw.coachChats, raw.coachChat, COACH_BACKUP_CHAT_MAX);
+    const worker = cleanCoachChats(raw.coachChats, raw.coachChat);
+    const legacyWorker = cleanCoachChats(undefined, raw.coachChat);
+    const legacyClient = sanitizeCoachChats(undefined, raw.coachChat, COACH_BACKUP_CHAT_MAX);
+    const soloWorker = cleanCoachChats([], raw.coachChat);
+    return JSON.stringify(legacy) === JSON.stringify([{ id: LEGACY_CHAT_ID, title: "Old question", messages: [{ role: "user", text: "Old question", at: 5 }, { role: "coach", text: "Old answer", at: 9 }], pinned: false, createdAt: 5, updatedAt: 9 }])
+      && JSON.stringify(worker) === JSON.stringify(client) && JSON.stringify(legacyWorker) === JSON.stringify(legacyClient) && JSON.stringify(soloWorker) === JSON.stringify(legacyClient)
+      && client.length === 2 && client[0].id === "x1" && client[0].title === "first q" && client[0].pinned === true && client[0].createdAt === 40 && client[0].updatedAt === 60
+      && JSON.stringify(client[0].messages) === JSON.stringify([{ role: "user", text: "first q", at: 50 }, { role: "coach", text: "a", at: 60 }]) && !("extra" in (client[0] as unknown as Record<string, unknown>))
+      && client[1].id === "x2" && client[1].title === "m10" && client[1].messages.length === 40 && client[1].messages[0].text === "m10" && client[1].messages[39].text === "m49" && client[1].updatedAt === 50
+      && legacyWorker.length === 1 && legacyWorker[0].id === "chat-legacy" && legacyWorker[0].title === "ignored while chats exist";
+  })());
+}
+
+/* ------------------------------------------------ 9. food photo recognition */
+
+{
+  const KEY = "test-gemini-key-photo";
+  const MODEL = GEMINI_MODELS[0];
+  const IMG_DATA = "A".repeat(64);
+  const PHOTO = `data:image/jpeg;base64,${IMG_DATA}`;
+  const item = { name: "Grilled chicken breast", serving: "1 breast (~150 g)", kcal: 248, protein: 46, carbs: 0, fat: 5 };
+  const env = (over: Partial<Env> = {}) => envFor({ GEMINI_API_KEY: KEY, ...over });
+  const rawPhoto = { image: PHOTO, note: "  only ate half  " };
+  type GeminiCall = { url: string; init: RequestInit; body: Record<string, any> };
+  const photoFakes = (f: ReturnType<typeof makeFakes>, gemini: (url: string, init: RequestInit, body: Record<string, any>) => Response | Promise<Response>) => {
+    const calls: GeminiCall[] = [];
+    const fetchImpl = async (input: string, init: RequestInit = {}): Promise<Response> => {
+      if (String(input).startsWith(GEMINI_URL)) {
+        const parsed = (init.body ? JSON.parse(String(init.body)) : {}) as Record<string, any>;
+        calls.push({ url: String(input), init, body: parsed });
+        return gemini(String(input), init, parsed);
+      }
+      return f.fetchImpl(String(input), init);
+    };
+    return { calls, deps: { fetch: fetchImpl, now: () => NOW } as WorkerDeps };
+  };
+  const geminiJson = (text: string) => Response.json({ candidates: [{ content: { parts: [{ text }] }, finishReason: "STOP" }] });
+  const okItems = (items: unknown) => geminiJson(JSON.stringify(items));
+
+  // Request shape
+  check("sanitizeFoodPhotoRequest accepts only a JPEG, PNG or WebP data URL plus a short note, trims and caps the note, and rejects junk", (() => {
+    const good = sanitizeFoodPhotoRequest(rawPhoto);
+    const png = sanitizeFoodPhotoRequest({ image: "data:image/png;base64,AAAA", note: "n".repeat(500) });
+    const webp = sanitizeFoodPhotoRequest({ image: "data:image/webp;base64,AAAA+=" });
+    return !!good && good.image === PHOTO && good.note === "only ate half"
+      && !!png && png.note.length === MAX_PHOTO_NOTE && png.image === "data:image/png;base64,AAAA"
+      && !!webp && webp.note === ""
+      && sanitizeFoodPhotoRequest(null) === null && sanitizeFoodPhotoRequest("x") === null && sanitizeFoodPhotoRequest([]) === null
+      && sanitizeFoodPhotoRequest({ image: "data:image/gif;base64,AAAA" }) === null
+      && sanitizeFoodPhotoRequest({ image: "data:image/jpeg;base64," }) === null
+      && sanitizeFoodPhotoRequest({ image: "https://example.com/plate.jpg" }) === null
+      && sanitizeFoodPhotoRequest({ image: PHOTO + "!" }) === null
+      && sanitizeFoodPhotoRequest({ image: 42 }) === null
+      && MAX_PHOTO_BODY === 2_100_000 && MAX_PHOTO_DATA_URL === 2_000_000 && MAX_PHOTO_ITEMS === 12 && MAX_PHOTO_NOTE === 120;
+  })());
+  check("photoDataTooLarge flags only an image string over the 2 MB data URL cap", (() => {
+    const big = `data:image/jpeg;base64,${"A".repeat(MAX_PHOTO_DATA_URL)}`;
+    return photoDataTooLarge({ image: big }) === true && photoDataTooLarge({ image: PHOTO }) === false && photoDataTooLarge({ image: 5 }) === false && photoDataTooLarge(null) === false && photoDataTooLarge("x") === false && photoDataTooLarge([big]) === false;
+  })());
+
+  // Item sanitising and reply parsing
+  check("sanitizePhotoItems keeps clean names and servings, clamps kcal to 1–3000 and macros to 0–300 with one decimal, drops items without a name or calories, and caps the list at 12", (() => {
+    const cleaned = sanitizePhotoItems([
+      { name: "  Dal\n(tadka)  ", serving: "", kcal: 180.4, protein: 9.84, carbs: -3, fat: 400, extra: "drop" },
+      { name: "", serving: "1", kcal: 100, protein: 1, carbs: 1, fat: 1 },
+      { name: "Zero", serving: "1", kcal: 0, protein: 0, carbs: 0, fat: 0 },
+      { name: "Huge", serving: "s".repeat(80), kcal: 99999, protein: "12.5", carbs: "0", fat: "x" },
+      { name: "Tiny", kcal: 0.4, protein: -2, carbs: 1, fat: 1 },
+      "junk",
+      null,
+      ...Array.from({ length: 15 }, (_, i) => ({ name: `Item ${i}`, serving: "1", kcal: 100 + i, protein: 1, carbs: 1, fat: 1 })),
+    ]);
+    return cleaned.length === 12 && cleaned[0].name === "Dal (tadka)" && cleaned[0].serving === "1 serving" && cleaned[0].kcal === 180 && cleaned[0].protein === 9.8 && cleaned[0].carbs === 0 && cleaned[0].fat === 300
+      && cleaned[1].name === "Huge" && cleaned[1].serving.length === 40 && cleaned[1].kcal === 3000 && cleaned[1].protein === 12.5 && cleaned[1].fat === 0
+      && cleaned[2].name === "Item 0" && cleaned[11].name === "Item 9"
+      && Object.keys(cleaned[0]).join() === "name,serving,kcal,protein,carbs,fat"
+      && sanitizePhotoItems("nope").length === 0 && sanitizePhotoItems({ name: "x", kcal: 5 }).length === 0 && sanitizePhotoItems([{ name: "Tiny", kcal: 0.4 }]).length === 0;
+  })());
+  check("parseFoodPhotoText reads plain JSON, a fenced block or JSON with text around it, returns an empty list for no food, and null for junk or a reply without an items array", (() => {
+    const plain = parseFoodPhotoText(JSON.stringify({ items: [item] }));
+    const fenced = parseFoodPhotoText("```json\n" + JSON.stringify({ items: [item] }) + "\n```");
+    const stray = parseFoodPhotoText(`Sure! Here you go: {"items":[{"name":"Rice","serving":"1 bowl","kcal":200,"protein":4,"carbs":44,"fat":0.5}]} Hope that helps.`);
+    const none = parseFoodPhotoText(JSON.stringify({ items: [] }));
+    return !!plain && plain.length === 1 && plain[0].name === "Grilled chicken breast" && plain[0].kcal === 248 && plain[0].protein === 46
+      && !!fenced && fenced.length === 1 && fenced[0].serving === "1 breast (~150 g)"
+      && !!stray && stray.length === 1 && stray[0].name === "Rice" && stray[0].kcal === 200 && stray[0].fat === 0.5
+      && Array.isArray(none) && none.length === 0
+      && parseFoodPhotoText("not json") === null && parseFoodPhotoText("") === null && parseFoodPhotoText("{}") === null && parseFoodPhotoText('{"items":"nope"}') === null
+      && parseFoodPhotoText("[1,2]") === null && parseFoodPhotoText('{"items":[{"name":"No kcal","kcal":0}]}')?.length === 0;
+  })());
+
+  // Gemini call
+  check("recognizeFoodPhoto sends the image as inlineData with the food prompt and the key only in the server header, asks for JSON, and returns clean items with the model name", async () => {
+    const f = makeFakes();
+    const g = photoFakes(f, () => okItems({ items: [item] }));
+    const res = await recognizeFoodPhoto(KEY, { image: PHOTO, note: "" }, (input, init) => g.deps.fetch(String(input), init));
+    const call = g.calls[0];
+    const parts = call?.body?.contents?.[0]?.parts ?? [];
+    const headers = new Headers(call?.init?.headers);
+    return res.ok === true && res.items.length === 1 && res.items[0].name === "Grilled chicken breast" && res.model === MODEL
+      && g.calls.length === 1 && call.url === `${GEMINI_URL}/${MODEL}:generateContent` && call.init.method === "POST"
+      && headers.get("x-goog-api-key") === KEY && !call.url.includes(KEY) && !JSON.stringify(call.body).includes(KEY)
+      && call.body.contents[0].role === "user" && JSON.stringify(parts[0].inlineData) === JSON.stringify({ mimeType: "image/jpeg", data: IMG_DATA }) && parts[1].text === FOOD_PHOTO_PROMPT
+      && call.body.generationConfig.responseMimeType === "application/json" && call.body.generationConfig.thinkingConfig.thinkingBudget === 0 && call.body.safetySettings.length === 4;
+  });
+  check("recognizeFoodPhoto adds a short note to the prompt, retries without the thinking config, then tries the fallback models, and maps Gemini failures to the coach error codes", async () => {
+    const f = makeFakes();
+    const noted = photoFakes(f, () => okItems({ items: [item] }));
+    await recognizeFoodPhoto(KEY, { image: PHOTO, note: "only half" }, (input, init) => noted.deps.fetch(String(input), init));
+    const prompt = noted.calls[0]?.body?.contents?.[0]?.parts?.[1]?.text ?? "";
+    const down = photoFakes(f, () => new Response("down", { status: 500 }));
+    const up = await recognizeFoodPhoto(KEY, { image: PHOTO, note: "" }, (input, init) => down.deps.fetch(String(input), init));
+    const retry = photoFakes(f, (_u, _i, body) => (body.generationConfig.thinkingConfig ? new Response("no", { status: 500 }) : okItems({ items: [item] })));
+    const retried = await recognizeFoodPhoto(KEY, { image: PHOTO, note: "" }, (input, init) => retry.deps.fetch(String(input), init));
+    const rate = photoFakes(f, () => new Response("quota", { status: 429 }));
+    const quota = await recognizeFoodPhoto(KEY, { image: PHOTO, note: "" }, (input, init) => rate.deps.fetch(String(input), init));
+    const badKey = photoFakes(f, () => new Response(JSON.stringify({ error: { message: "API key not valid. Please pass a valid API key." } }), { status: 400, headers: { "content-type": "application/json" } }));
+    const invalid = await recognizeFoodPhoto(KEY, { image: PHOTO, note: "" }, (input, init) => badKey.deps.fetch(String(input), init));
+    const blockedFake = photoFakes(f, () => Response.json({ promptFeedback: { blockReason: "OTHER" } }));
+    const blocked = await recognizeFoodPhoto(KEY, { image: PHOTO, note: "" }, (input, init) => blockedFake.deps.fetch(String(input), init));
+    const safetyFake = photoFakes(f, () => Response.json({ candidates: [{ finishReason: "SAFETY" }] }));
+    const safety = await recognizeFoodPhoto(KEY, { image: PHOTO, note: "" }, (input, init) => safetyFake.deps.fetch(String(input), init));
+    const junkFake = photoFakes(f, () => geminiJson("I think it's rice"));
+    const junk = await recognizeFoodPhoto(KEY, { image: PHOTO, note: "" }, (input, init) => junkFake.deps.fetch(String(input), init));
+    const abortErr = new Error("aborted");
+    abortErr.name = "AbortError";
+    const slowFake = photoFakes(f, () => { throw abortErr; });
+    const slow = await recognizeFoodPhoto(KEY, { image: PHOTO, note: "" }, (input, init) => slowFake.deps.fetch(String(input), init));
+    const noKey = await recognizeFoodPhoto(undefined, { image: PHOTO, note: "" });
+    const blankKey = await recognizeFoodPhoto("   ", { image: PHOTO, note: "" });
+    const badImage = await recognizeFoodPhoto(KEY, { image: "not-an-image", note: "" });
+    return prompt.includes(FOOD_PHOTO_PROMPT) && prompt.includes("only half") && prompt.includes("The person added this note")
+      && !up.ok && up.code === "upstream" && up.status === 502 && down.calls.length === 2 + (GEMINI_MODELS.length - 1)
+      && down.calls[0].body.generationConfig.thinkingConfig.thinkingBudget === 0 && down.calls[1].body.generationConfig.thinkingConfig === undefined
+      && down.calls[1].url === `${GEMINI_URL}/${MODEL}:generateContent` && down.calls[2].url.startsWith(`${GEMINI_URL}/${GEMINI_MODELS[1]}:`)
+      && retried.ok === true && retry.calls.length === 2
+      && !quota.ok && quota.code === "quota" && quota.status === 429 && rate.calls.length === 1
+      && !invalid.ok && invalid.code === "invalid_key" && invalid.status === 502 && badKey.calls.length === 1
+      && !blocked.ok && blocked.code === "blocked" && blocked.status === 400 && blockedFake.calls.length === 1
+      && !safety.ok && safety.code === "blocked" && safety.status === 400
+      && !junk.ok && junk.code === "upstream" && junk.status === 502 && junkFake.calls.length === 2 + (GEMINI_MODELS.length - 1)
+      && !slow.ok && slow.code === "timeout" && slow.status === 504
+      && !noKey.ok && noKey.code === "missing_key" && noKey.status === 503 && !blankKey.ok && blankKey.code === "missing_key"
+      && !badImage.ok && badImage.status === 400;
+  });
+
+  // Route
+  {
+    resetPhotoRateLimit();
+    const token = await signToken({ email: "asha@example.com" }, { sub: "user_photoA" });
+    const post = (body: unknown, tok: string | undefined = token) => req("POST", "/api/food-photo", tok, body);
+    const f = makeFakes();
+    const g = photoFakes(f, () => okItems({ items: [item, { name: "Steamed white rice", serving: "1 bowl (~150 g)", kcal: 195, protein: 4, carbs: 43, fat: 0.4 }] }));
+    const e = env();
+    const method = await handleFoodPhoto(req("GET", "/api/food-photo", token), e, g.deps);
+    check("GET /api/food-photo → 405 with Allow: POST", method.status === 405 && method.headers.get("allow") === "POST" && (await method.json()).error === "method_not_allowed");
+    const anon = await handleFoodPhoto(req("POST", "/api/food-photo", undefined, rawPhoto), e, g.deps);
+    check("POST /api/food-photo without a token → 401 unauthorized and no Gemini call", anon.status === 401 && (await anon.json()).error === "unauthorized" && g.calls.length === 0);
+    const badToken = await handleFoodPhoto(req("POST", "/api/food-photo", "not-a-jwt", rawPhoto), e, g.deps);
+    check("POST /api/food-photo with a bad token → 401 and no Gemini call", badToken.status === 401 && g.calls.length === 0);
+    const wrongJson = await handleFoodPhoto(new Request("https://form.example/api/food-photo", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: "{not json" }), e, g.deps);
+    const noImage = await handleFoodPhoto(post({ note: "hi" }), e, g.deps);
+    const gif = await handleFoodPhoto(post({ image: "data:image/gif;base64,AAAA" }), e, g.deps);
+    check("POST /api/food-photo with broken JSON or a missing/non-JPEG-PNG-WebP image → 400 bad_request and no Gemini call", wrongJson.status === 400 && (await wrongJson.json()).error === "bad_request" && noImage.status === 400 && (await noImage.json()).error === "bad_request" && gif.status === 400 && g.calls.length === 0);
+    const huge = await handleFoodPhoto(new Request("https://form.example/api/food-photo", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ image: PHOTO, note: "x".repeat(MAX_PHOTO_BODY) }) }), e, g.deps);
+    const tooLong = await handleFoodPhoto(post({ image: `data:image/jpeg;base64,${"A".repeat(MAX_PHOTO_DATA_URL)}` }), e, g.deps);
+    check("POST /api/food-photo over the ~2.1 MB body cap or with a data URL over 2 MB → 413 too_large and no Gemini call", huge.status === 413 && (await huge.json()).error === "too_large" && tooLong.status === 413 && (await tooLong.json()).error === "too_large" && g.calls.length === 0);
+    const noKey = await handleFoodPhoto(post(rawPhoto), envFor(), g.deps);
+    const noKeyBody = await noKey.json();
+    check("POST /api/food-photo without GEMINI_API_KEY → 503 missing_key naming GEMINI_API_KEY and no Gemini call", noKey.status === 503 && noKeyBody.error === "missing_key" && /GEMINI_API_KEY/.test(noKeyBody.message) && g.calls.length === 0);
+    const ok = await handleFoodPhoto(post(rawPhoto), e, g.deps);
+    const okBody = await ok.json();
+    const okText = JSON.stringify(okBody);
+    const call = g.calls[0];
+    check("POST /api/food-photo with a valid Clerk token answers { items, model }, calls Gemini once with the photo inline and the key only in the server header, and never echoes the key", ok.status === 200 && okBody.items.length === 2 && okBody.items[0].name === "Grilled chicken breast" && okBody.items[1].kcal === 195 && okBody.model === MODEL
+      && !okText.includes(KEY) && g.calls.length === 1 && call.url === `${GEMINI_URL}/${MODEL}:generateContent` && new Headers(call.init.headers).get("x-goog-api-key") === KEY && !call.url.includes(KEY)
+      && JSON.stringify(call.body.contents[0].parts[0].inlineData) === JSON.stringify({ mimeType: "image/jpeg", data: IMG_DATA }) && /only ate half/.test(call.body.contents[0].parts[1].text));
+    check("the photo response is JSON with no-store caching, and the photo sources hold no keys or client-side Gemini calls", (ok.headers.get("content-type") ?? "").includes("application/json") && (ok.headers.get("cache-control") ?? "").includes("no-store")
+      && !/sk_(test|live)_|AIza[0-9A-Za-z_-]{20,}|CLERK_SECRET/.test(read("worker/foodPhoto.ts") + read("worker/index.ts"))
+      && !/generativelanguage|x-goog-api-key|AIza/.test(read("src/lib/foodPhoto.ts") + read("src/components/FoodPhotoPanel.tsx"))
+      && !/localStorage|sessionStorage|indexedDB/.test(read("src/lib/foodPhoto.ts") + read("src/components/FoodPhotoPanel.tsx")));
+    const viaHandle = await handle(req("POST", "/api/food-photo", token, rawPhoto), e, g.deps);
+    check("handle() routes /api/food-photo to the photo handler", viaHandle.status === 200 && (await viaHandle.json()).items?.length === 2);
+
+    const none = photoFakes(f, () => okItems({ items: [] }));
+    const noFood = await handleFoodPhoto(post(rawPhoto), e, none.deps);
+    const noFoodBody = await noFood.json();
+    check("Gemini sees no food → 422 no_food with a helpful message and one Gemini call", noFood.status === 422 && noFoodBody.error === "no_food" && /No food was recognized/.test(noFoodBody.message) && none.calls.length === 1);
+    const down = photoFakes(f, () => new Response("down", { status: 500 }));
+    const up = await handleFoodPhoto(post(rawPhoto), e, down.deps);
+    const upBody = await up.json();
+    check("Gemini outage → 502 upstream after the model and its fallbacks, with JSON { error, message }", up.status === 502 && upBody.error === "upstream" && typeof upBody.message === "string" && down.calls.length === 2 + (GEMINI_MODELS.length - 1));
+    const abortFake = photoFakes(f, () => { const err = new Error("aborted"); err.name = "AbortError"; throw err; });
+    const slow = await handleFoodPhoto(post(rawPhoto), e, abortFake.deps);
+    check("Gemini timing out → 504 timeout", slow.status === 504 && (await slow.json()).error === "timeout");
+  }
+
+  // Rate limit
+  {
+    resetPhotoRateLimit();
+    resetCoachRateLimit();
+    const f = makeFakes();
+    const g = photoFakes(f, () => okItems({ items: [item] }));
+    const e = env();
+    let clock = NOW;
+    const clockDeps: WorkerDeps = { fetch: g.deps.fetch, now: () => clock };
+    const token = await signToken({ email: "asha@example.com" }, { sub: "user_photoRate" });
+    const other = await signToken({ email: "other@example.com" }, { sub: "user_photoOther" });
+    const statuses: number[] = [];
+    for (let i = 0; i < 12; i += 1) statuses.push((await handleFoodPhoto(req("POST", "/api/food-photo", token, rawPhoto), e, clockDeps)).status);
+    const over = await handleFoodPhoto(req("POST", "/api/food-photo", token, rawPhoto), e, clockDeps);
+    const overBody = await over.json();
+    const otherRes = await handleFoodPhoto(req("POST", "/api/food-photo", other, rawPhoto), e, clockDeps);
+    check("per-user photo limit: 12 photos in 10 minutes for one Clerk user succeed, the 13th → 429 rate_limited with no Gemini call, and another user is unaffected", statuses.every((s) => s === 200) && over.status === 429 && overBody.error === "rate_limited" && g.calls.length === 13 && otherRes.status === 200);
+    const coachStill = await handleCoach(req("POST", "/api/coach", token, { question: "Still there?", context: {} }), e, clockDeps);
+    clock = NOW + 10 * 60 * 1000 + 1;
+    const later = await handleFoodPhoto(req("POST", "/api/food-photo", token, rawPhoto), e, clockDeps);
+    check("the photo window slides, and the photo limit is separate from the Coach limit", coachStill.status !== 429 && later.status === 200 && g.calls.length === 15);
+    resetPhotoRateLimit();
+  }
+
+  // Client helpers
+  {
+    const item: FoodPhotoItem = { name: "Dal (tadka)", serving: "1 bowl (~200 g)", kcal: 180, protein: 9.8, carbs: 22, fat: 6.2 };
+    const calls: { url: string; init: RequestInit }[] = [];
+    const fake = (status: number, body: string, type: string) => async (input: string, init: RequestInit = {}) => {
+      calls.push({ url: input, init });
+      return new Response(body, { status, headers: { "content-type": type } });
+    };
+    const json = (status: number, body: unknown) => fake(status, JSON.stringify(body), "application/json");
+    const html404 = await recognizeFoodPhotoApi("tok", { image: PHOTO }, fake(404, "<!doctype html><html></html>", "text/html"));
+    const proxy502 = await recognizeFoodPhotoApi("tok", { image: PHOTO }, fake(502, "", "text/plain"));
+    const html500 = await recognizeFoodPhotoApi("tok", { image: PHOTO }, fake(500, "<h1>Worker error</h1>", "text/html"));
+    const thrown = await recognizeFoodPhotoApi("tok", { image: PHOTO }, async () => { throw new TypeError("offline"); });
+    check("recognizeFoodPhotoApi: a plain-text/HTML 404 or 5xx (Vite preview with no Worker, a dead proxy, a static host) → unavailable with the notice, offline stays an error", html404.kind === "unavailable" && html404.message === FOOD_PHOTO_UNAVAILABLE_TEXT && proxy502.kind === "unavailable" && html500.kind === "unavailable"
+      && thrown.kind === "error" && thrown.code === "offline" && /GEMINI_API_KEY/.test(FOOD_PHOTO_UNAVAILABLE_TEXT) && FOOD_PHOTO_API === "/api/food-photo");
+    const okRes = await recognizeFoodPhotoApi("tok", { image: PHOTO, note: `  ${"n".repeat(300)}  ` }, json(200, { items: [item, { name: "", kcal: 100 }], model: "gemini-x" }));
+    const last = calls[calls.length - 1];
+    const sent = JSON.parse(String(last?.init.body ?? "{}")) as { image?: string; note?: string };
+    const h = new Headers(last?.init.headers);
+    check("recognizeFoodPhotoApi: success returns clean items and the model; the POST carries the bearer token, the photo and the note trimmed to 120 characters, with no key anywhere", okRes.kind === "ok" && okRes.model === "gemini-x" && okRes.items.length === 1 && okRes.items[0].name === "Dal (tadka)" && last?.url === "/api/food-photo" && last?.init.method === "POST" && h.get("authorization") === "Bearer tok" && h.get("content-type") === "application/json"
+      && sent.image === PHOTO && sent.note?.length === FOOD_PHOTO_NOTE_MAX && !JSON.stringify(sent).includes("tok") && !("key" in sent));
+    const unauth = await recognizeFoodPhotoApi("tok", { image: PHOTO }, json(401, { error: "unauthorized", message: "no" }));
+    const limited = await recognizeFoodPhotoApi("tok", { image: PHOTO }, json(429, { error: "rate_limited", message: "no" }));
+    const noFood = await recognizeFoodPhotoApi("tok", { image: PHOTO }, json(422, { error: "no_food", message: "server copy" }));
+    const missing = await recognizeFoodPhotoApi("tok", { image: PHOTO }, json(503, { error: "missing_key", message: "add GEMINI_API_KEY" }));
+    const unknown = await recognizeFoodPhotoApi("tok", { image: PHOTO }, json(500, { error: "internal", message: "Something odd." }));
+    const unknownBare = await recognizeFoodPhotoApi("tok", { image: PHOTO }, json(500, { error: "internal" }));
+    const emptyList = await recognizeFoodPhotoApi("tok", { image: PHOTO }, json(200, { items: [], model: "m" }));
+    const notJson = await recognizeFoodPhotoApi("tok", { image: PHOTO }, fake(200, "plain", "text/plain"));
+    check("recognizeFoodPhotoApi: JSON errors keep their meaning — 401 → unauthorized, rate limit, no food and missing key get friendly copy, an unknown Worker error uses its message or 'unreachable'", unauth.kind === "unauthorized" && limited.kind === "error" && limited.code === "rate_limited" && /few minutes/.test(limited.message)
+      && noFood.kind === "error" && noFood.code === "no_food" && /No food was recognized/.test(noFood.message) && missing.kind === "error" && missing.code === "missing_key" && /GEMINI_API_KEY/.test(missing.message)
+      && unknown.kind === "error" && unknown.message === "Something odd." && unknownBare.kind === "error" && /unreachable/.test(unknownBare.message)
+      && emptyList.kind === "error" && emptyList.code === "no_food" && notJson.kind === "error" && notJson.code === "upstream");
+    const before = calls.length;
+    const noToken = await recognizeFoodPhotoApi("", { image: PHOTO }, fake(200, "{}", "application/json", true));
+    const noImage = await recognizeFoodPhotoApi("tok", { image: "" }, fake(200, "{}", "application/json", true));
+    check("recognizeFoodPhotoApi: no token or an empty image never reaches the network", noToken.kind === "unauthorized" && noImage.kind === "error" && noImage.code === "bad_request" && calls.length === before);
+
+    check("photo error copy: invalid_key and missing_key name GEMINI_API_KEY, quota and rate limit ask to wait, unknown codes use the fallback", /GEMINI_API_KEY/.test(foodPhotoErrorText("invalid_key")) && /GEMINI_API_KEY/.test(foodPhotoErrorText("missing_key")) && /quota/.test(foodPhotoErrorText("quota")) && /few minutes/.test(foodPhotoErrorText("rate_limited")) && /too long/.test(foodPhotoErrorText("timeout")) && foodPhotoErrorText("weird", "Server said no.") === "Server said no." && foodPhotoErrorText("weird") === foodPhotoErrorText("upstream"));
+
+    check("sanitizeFoodPhotoItems clamps and drops the same way as the Worker, and caps at 12 items", (() => {
+      const cleaned = sanitizeFoodPhotoItems([item, { name: "Huge", serving: "x".repeat(80), kcal: 99999, protein: 900, carbs: "7.46", fat: -1 }, { name: "Bad", kcal: 0 }, "junk", ...Array.from({ length: 15 }, (_, i) => ({ name: `Item ${i}`, kcal: 100 }))]);
+      return cleaned.length === FOOD_PHOTO_ITEMS_MAX && cleaned[0].name === "Dal (tadka)" && cleaned[0].kcal === 180 && cleaned[0].fat === 6.2
+        && cleaned[1].name === "Huge" && cleaned[1].serving.length === 40 && cleaned[1].kcal === 3000 && cleaned[1].protein === 300 && cleaned[1].carbs === 7.5 && cleaned[1].fat === 0
+        && cleaned[2].name === "Item 0" && cleaned[2].serving === "1 serving" && sanitizeFoodPhotoItems("nope").length === 0 && FOOD_PHOTO_DATA_URL_MAX === 2_000_000;
+    })());
+
+    const drafts = photoDraftsFromItems([item, { name: "Rice", serving: "1 bowl", kcal: 200, protein: 4, carbs: 44, fat: 0.5 }]);
+    check("photoDraftsFromItems makes one ticked review row per item, one serving each, with numbers as editable text", drafts.length === 2 && drafts.every((d) => d.include === true && d.qty === 1) && drafts[0].name === "Dal (tadka)" && drafts[0].serving === "1 bowl (~200 g)" && drafts[0].kcal === "180" && drafts[0].protein === "9.8" && drafts[1].carbs === "44" && drafts[0].key !== drafts[1].key);
+    const ids = ["id-1", "id-2", "id-3", "id-4", "id-5"];
+    const makeId = () => ids.shift() ?? "id-x";
+    const set = (patch: Partial<FoodPhotoDraft>): FoodPhotoDraft => ({ ...drafts[0], ...patch });
+    const plain = photoEntryFromDraft(set({}), "lunch", "2026-12-31", "e1");
+    const double = photoEntryFromDraft(set({ qty: 2 }), "dinner", "2026-12-30", "e2");
+    const half = photoEntryFromDraft(set({ qty: 0.5, kcal: "181" }), "snack", "2026-12-31", "e3");
+    const clamped = photoEntryFromDraft(set({ qty: 40, kcal: "99999", protein: "900", servings: "" } as Partial<FoodPhotoDraft>), "lunch", "2026-12-31", "e4");
+    check("photoEntryFromDraft scales calories and macros by the serving count, keeps the serving text, clamps counts and values, and returns null for excluded, nameless or zero-calorie rows", !!plain && plain.kcal === 180 && plain.protein === 9.8 && plain.carbs === 22 && plain.fat === 6.2 && plain.serving === "1 bowl (~200 g)" && plain.qty === 1 && plain.meal === "lunch" && plain.date === "2026-12-31" && plain.id === "e1"
+      && !!double && double.kcal === 360 && double.protein === 19.6 && double.carbs === 44 && double.fat === 12.4 && double.serving === "1 bowl (~200 g) × 2" && double.qty === 1
+      && !!half && half.kcal === 91 && half.protein === 4.9 && half.carbs === 11 && half.fat === 3.1 && half.serving === "1 bowl (~200 g) × 0.5"
+      && !!clamped && clamped.qty === 1 && clamped.kcal === 5000 && clamped.protein === 500 && clamped.carbs === 220 && clamped.fat === 62 && clamped.serving === "1 bowl (~200 g) × 10"
+      && photoEntryFromDraft(set({ include: false }), "lunch", "2026-12-31", "e5") === null
+      && photoEntryFromDraft(set({ name: "   " }), "lunch", "2026-12-31", "e5") === null
+      && photoEntryFromDraft(set({ kcal: "0" }), "lunch", "2026-12-31", "e5") === null
+      && photoEntryFromDraft(set({ kcal: "abc" }), "lunch", "2026-12-31", "e5") === null
+      && FOOD_PHOTO_QTY_MIN === 0.5 && FOOD_PHOTO_QTY_MAX === 10);
+    const entries = photoEntriesFromDrafts([drafts[0], { ...drafts[1], include: false }, { ...drafts[1], key: "k3", name: " ", kcal: "0" }, { ...drafts[1], key: "k4" }], "breakfast", "2026-12-31", makeId);
+    check("photoEntriesFromDrafts logs only ticked rows with a name and positive calories, giving each one a fresh id", entries.length === 2 && entries[0].id === "id-1" && entries[0].name === "Dal (tadka)" && entries[0].meal === "breakfast" && entries[0].date === "2026-12-31" && entries[1].id === "id-2" && entries[1].name === "Rice" && entries[1].kcal === 200 && ids.length === 3);
+    const noneEntries = photoEntriesFromDrafts([], "lunch", "2026-12-31", makeId);
+    check("photoEntriesFromDrafts returns an empty list when nothing is ticked", noneEntries.length === 0 && ids.length === 3);
+  }
+
+  // Wiring and docs
+  {
+    const panel = read("src/components/FoodPhotoPanel.tsx");
+    const nutrition = read("src/pages/Nutrition.tsx");
+    const photoSrc = read("src/lib/foodPhoto.ts");
+    const workerSrc = read("worker/foodPhoto.ts");
+    const indexSrc = read("worker/index.ts");
+    const readme = read("README.md");
+    const wrangler = read("wrangler.jsonc");
+    const cfg = JSON.parse(wrangler.replace(/^\s*\/\/.*$/gm, "")) as { vars?: Record<string, string>; secrets?: unknown; env?: unknown };
+    check("Food photo wiring: /api/food-photo is routed, the Worker caps the body and uses the shared Gemini key aliases, and the panel is only reachable from Nutrition's Add food dialog", indexSrc.includes('url.pathname === "/api/food-photo"') && indexSrc.includes("handleFoodPhoto") && indexSrc.includes("photoRateLimited") && /PHOTO_LIMIT = 12/.test(indexSrc) && /MAX_PHOTO_BODY/.test(workerSrc) && /GEMINI_MODELS/.test(workerSrc) && !/AIza[0-9A-Za-z_-]{20,}|generativelanguage|x-goog-api-key/.test(photoSrc + panel) && nutrition.includes("<FoodPhotoPanel") && nutrition.includes('mode === "photo"') && !cfg.secrets && !cfg.env && !("GEMINI_API_KEY" in (cfg.vars ?? {})));
+    check("Food photo panel: hidden photo picker and camera input (JPEG/PNG/WebP, rear camera), sign-in gate, editable review rows with servings, Add to meal button, and privacy copy", panel.includes('data-photo-input="choose"') && panel.includes('data-photo-input="camera"') && panel.includes('capture="environment"') && panel.includes('accept="image/jpeg,image/png,image/webp"')
+      && panel.includes("Sign in to identify food from a photo") && panel.includes("Sign in from Profile") && panel.includes("Take photo") && panel.includes("Choose photo") && panel.includes("Add {readyEntries.length > 0 ?") && panel.includes("Stepper") && panel.includes("Photo recognition not available here") && panel.includes("doesn&apos;t keep the photo on the server") && !/localStorage|fetch\("/.test(panel));
+    check("README documents food photo recognition: Food photo tab, sign-in required, Google Gemini via GEMINI_API_KEY, project id, 12 photos per 10 minutes, 1024 px JPEG, photo never stored, editable review, 422 no food, and the preview limit", readme.includes("## Food photo recognition") && /Food photo/.test(readme) && /Sign-in required/.test(readme) && /GEMINI_API_KEY/.test(readme) && /gen-lang-client-0864764097/.test(readme) && /12 photos per 10 minutes/.test(readme) && /1024 px/.test(readme) && /never\s+stored/.test(readme) && /no_food/.test(readme) && /editable\s+checklist/.test(readme) && /Photo recognition not available here/.test(readme));
+    check("README documents the coach chat history: 20 conversations in coachChats, rename, pin and unpin confirmation, delete confirmation, 60/40 message caps, thirteenth backup field and the old single chat upgrade", /20 conversations/.test(readme) && /`coachChats`/.test(readme) && /Rename/.test(readme) && /Pin/.test(readme) && /unpinning asks for confirmation/.test(readme) && /Delete chat/.test(readme) && /40 messages per chat/.test(readme) && /thirteenth backup field/.test(readme) && /`coachChat` conversation is upgraded/.test(readme) && /\/api\/food-photo/.test(readme));
   }
 }
 

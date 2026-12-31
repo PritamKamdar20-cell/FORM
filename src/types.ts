@@ -197,15 +197,29 @@ export interface SyncedAccount {
 }
 
 /**
- * One saved AI Coach message. The chat is plain text kept with the rest of
- * FORM's data (last 60 messages in the browser, last 40 in the backup), so the
- * conversation survives a reload and comes back on a new device.
+ * One saved AI Coach message. Messages are plain text kept with the rest of
+ * FORM's data (last 60 per chat in the browser, last 40 per chat in the
+ * backup), so the conversation survives a reload and comes back on a new device.
  */
 export interface CoachMessage {
   role: "user" | "coach";
   text: string;
   /** When the message was saved (epoch ms). */
   at: number;
+}
+
+/**
+ * One saved AI Coach conversation (chat history). Up to 20 chats are kept;
+ * pinned chats sort first, then the most recently updated. A chat's title is
+ * taken from its first question until it is renamed (at most 60 characters).
+ */
+export interface CoachChat {
+  id: string;
+  title: string;
+  messages: CoachMessage[];
+  pinned: boolean;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface AppState {
@@ -237,8 +251,8 @@ export interface AppState {
    * video id.
    */
   arcRecords: Record<string, ArcSeasonRecord>;
-  /** AI Coach conversation, oldest first. Plain text only; never sent to backups except as its own field. */
-  coachChat: CoachMessage[];
+  /** AI Coach chat history (pinned first, then most recent). Plain text only; backed up as the `coachChats` field. */
+  coachChats: CoachChat[];
   /** Signed-in Clerk account synced into this browser, if any. */
   account?: SyncedAccount;
 }

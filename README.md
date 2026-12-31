@@ -3,7 +3,8 @@
 A simple personal fitness web app: BMI, calorie & macro targets, water, a food log, a training
 logger with form demos and custom plans, and activity logs for games, yoga and other activity.
 Signed-in users also get an **AI Coach** tab powered by Google Gemini that answers questions from
-their own FORM numbers.
+their own FORM numbers, keeps several conversations (pin, rename or delete them), and can identify
+the food in a meal photo and estimate its calories and macros.
 
 Everything is saved in the browser (`localStorage`). Signing in with Clerk (Google, Apple,
 Microsoft, email and more) is optional; while you are signed in, your profile and logs are also
@@ -16,7 +17,7 @@ Built with React 19, TypeScript and Vite.
 ## Pages
 
 - **Today** — energy budget, macros, water, seven-day intake, today's meals and the **Winter Arc** challenge card (below).
-- **Nutrition** — calorie and macro summary, meals, seven-day chart, water today, and a food library / custom-entry log.
+- **Nutrition** — calorie and macro summary, meals, seven-day chart, water today, and a food library / custom-entry / **food photo** log (photo recognition needs sign-in; see **Food photo recognition** below).
 - **Water** — daily hydration goal, logged a glass at a time.
 - **Training** — split into four divisions:
   - **Gym / calisthenics** — live session console, **Custom session + split** (below), and the **Logbook** with every gym session ever finished (finished yoga sessions have their own logbook under Yoga), plus the exercise library with a reference photo and an anatomy plate showing the worked muscles (red = primary, yellow = supporting).
@@ -34,7 +35,7 @@ Built with React 19, TypeScript and Vite.
   history`, `Yoga & pilates history` or `Other activity history`), grouped by month, newest first,
   with totals (entries, minutes, energy and logging since). Trash on any row removes that one entry
   after a confirmation and recalculates the totals and the week.
-- **Coach** — **AI Coach** on Google Gemini for signed-in users: ask about meals, protein, training, hydration or the week. Every answer is built from a snapshot shown beside the chat (see **AI Coach** below).
+- **Coach** — **AI Coach** on Google Gemini for signed-in users: several saved conversations (start a new chat, rename, pin, delete), and answers about meals, protein, training, hydration or the week built from a snapshot shown beside the chat (see **AI Coach** below).
 - **Profile** — optional Clerk sign-in or sign-up (Google, Apple, Microsoft, email, phone number, username), name, date of birth, body numbers, goal, units and diet.
 - **About** — who builds FORM and how to get in touch.
 
@@ -407,10 +408,16 @@ The **Coach** tab (between Training and About) is a chat with FORM Coach. It is 
   injury or eating-disorder topics to a doctor or registered dietitian. It is general fitness and
   nutrition guidance, **not medical advice**. If the data is missing, it says what to log in FORM
   instead of inventing it.
-- **What is saved:** the conversation is saved in this browser as `coachChat` (newest 60
-  messages) and backed up with everything else (newest 40 messages) — the thirteenth backup
-  field. **Clear chat** removes it from the device and the backup after a confirmation; your
-  profile and logs stay. Chat history sent with a question is limited to the last 8 turns.
+- **Chat history:** the Coach tab keeps up to **20 conversations** in this browser as
+  `coachChats` (pinned chats first, then the most recently updated) and backs them up with
+  everything else as the thirteenth backup field (at most the newest 40 messages per chat in a
+  backup; the browser keeps 60). A chat is only saved once its first question is sent and takes
+  its title from that question (up to 60 characters); **Rename** changes the title inline.
+  **Pin** keeps a chat at the top; unpinning asks for confirmation first. **Delete chat** asks
+  for confirmation, then removes the conversation from the device and the next backup — your
+  profile and logs stay. On narrow screens a **Chats** button folds the history away. Chat
+  history sent with a question is limited to the last 8 turns. An older save with the single
+  `coachChat` conversation is upgraded into one chat automatically.
 - **Errors you may see:** "Sign in to talk to your coach" (401), "The AI coach isn't set up on
   the server yet" (`GEMINI_API_KEY` missing), "Google rejected the Gemini API key" (replace the
   secret), "over its Gemini quota" (try later), "too long to answer" (try again) and "unreachable
@@ -418,6 +425,45 @@ The **Coach** tab (between Training and About) is a chat with FORM Coach. It is 
 - **In a local preview:** the Vite dev server has no Worker, so the Coach tab shows **Coach not
   available here**. Use the published site, or run `bun run dev:worker` with
   `--binding GEMINI_API_KEY=…` (and real Clerk sign-in) to try it locally.
+
+## Food photo recognition (Google Gemini)
+
+In **Nutrition → Add food → Food photo**, a signed-in user can take a photo of a plate or pick
+one from their device. FORM asks Google Gemini to list each food with a portion and an estimate
+of calories, protein, carbs and fat, and shows the results as an editable checklist before
+anything is added to the meal.
+
+- **Sign-in required:** the same Clerk sign-in as the AI Coach and backup. Signed out, the
+  **Food photo** tab says **Sign in to identify food from a photo** and links to Profile.
+- **Where it runs:** the same Worker and the same `GEMINI_API_KEY` secret as the AI Coach
+  (project `gen-lang-client-0864764097`). The new route `POST /api/food-photo` checks the Clerk
+  token like `/api/coach`, accepts `{ image, note? }` only, caps the JSON body at about 2.1 MB
+  and the image data URL at 2 MB, and allows **12 photos per 10 minutes per Clerk user** (its
+  own allowance; asking the Coach does not use it up).
+- **What leaves the browser:** only when a photo is chosen. FORM first shrinks it in the browser
+  to a JPEG of at most 1024 px on the long side (lower quality if needed, transparent areas
+  filled white), then sends it with an optional note of up to 120 characters. The Worker passes
+  the image and note to Gemini with the key in the server header only. **The photo is never
+  stored** on the server, in the backup or in this browser's save — only the food rows you
+  confirm are added to your log.
+- **What comes back:** at most 12 items, each with a short name (60 characters), a serving
+  (40 characters, for example "1 bowl (~250 g)"), calories (1–3000, rounded) and macros in
+  grams (0–300, one decimal). Every row in the review list can be unticked, renamed, given a
+  different serving count (0.5–10×, which scales the calories and macros), edited or removed.
+  **Add N to Breakfast/Lunch/Dinner/Snack** logs the ticked rows to that meal on the day shown.
+  Estimates are a guide, not exact nutrition — check the portion against what you ate.
+- **When nothing is found:** if Gemini sees no food or drink, the Worker answers 422 `no_food`
+  and the panel suggests a closer, well-lit photo or adding the food by hand.
+- **Errors you may see:** "That photo is too large" (over about 2 MB, or a file over 20 MB
+  picked from the device), "Use a JPEG, PNG or WebP photo", "Food photo recognition isn't set up
+  on the server yet" (`GEMINI_API_KEY` missing), "Google rejected the Gemini API key", "over its
+  Gemini quota", "You've sent a lot of photos in a short time" (rate limit), "No food was
+  recognized in that photo", "Reading that photo took too long" and "Photo recognition is
+  unreachable right now". **Try again** resends the same photo; **Choose another photo** starts
+  over.
+- **In a local preview:** like the Coach, photo recognition needs the Worker. Without it the
+  panel shows **Photo recognition not available here**; use the published site or
+  `bun run dev:worker` with `--binding GEMINI_API_KEY=…` and real Clerk sign-in.
 
 ## Run locally
 
@@ -531,15 +577,16 @@ them back through that backup.
 
 When someone is signed in, FORM backs up their profile and logs (food, water, workouts, split
 plans, activities, pinned activities, custom yoga flows, Winter Arc challenge ticks and records,
-the coach chat, and a session in progress) under their **email address**, so signing in on a
-new device brings everything back. Signed out, nothing leaves the browser. The backup has
+the coach chat history, and a session in progress) under their **email address**, so signing in
+on a new device brings everything back. Signed out, nothing leaves the browser. The backup has
 thirteen data fields.
 
 - The site is hosted on **Cloudflare Workers** with static assets, built from the project's
   GitHub repository. Cloudflare serves the built files in `dist/` itself, and `worker/index.ts`
   (the Worker entry named in `wrangler.jsonc`) runs only for `/api/*`: `/api/backup` talks to
-  GitHub, `/api/coach` talks to Google Gemini for the AI Coach, `/api/winter-arc` serves the
-  Winter Arc picks, and any other `/api/*` path answers 404 JSON. The app uses hash routing (`#/training`),
+  GitHub, `/api/coach` talks to Google Gemini for the AI Coach, `/api/food-photo` talks to
+  Google Gemini for food photo recognition, `/api/winter-arc` serves the Winter Arc picks, and
+  any other `/api/*` path answers 404 JSON. The app uses hash routing (`#/training`),
   so every page is the same `index.html` and reloading any page works.
 - The browser sends the Clerk session token as `Authorization: Bearer …`. The Worker verifies
   it against the Clerk instance's public keys (`${CLERK_ISSUER}/.well-known/jwks.json`) and takes
@@ -588,7 +635,7 @@ thirteen data fields.
    - Under **Settings → Variables and Secrets**, add:
      - `GITHUB_TOKEN` — secret, the token from step 3. The Worker reads it at runtime. Never put
        it in `.env.local`, a `VITE_` variable or any file in the repository.
-     - `GEMINI_API_KEY` — secret, the Google Gemini API key for the AI Coach (see **AI Coach**).
+     - `GEMINI_API_KEY` — secret, the Google Gemini API key for the AI Coach and food photo recognition (see **AI Coach** and **Food photo recognition**).
        `GOOGLE_API_KEY` or `GOOGLE_GENERATIVE_AI_API_KEY` work as alternative secret names.
        Never put it in `.env.local`, a `VITE_` variable or any file in the repository.
 5. Push to `main`. Workers Builds runs `bun run build` and then `npx wrangler deploy`, which
@@ -598,9 +645,10 @@ thirteen data fields.
 Local check without GitHub or Cloudflare: `bun run build`, then `bun run dev:worker` (runs
 `bunx wrangler dev`, serving the built site and `/api/backup` on `http://localhost:8787`
 with the variables from `wrangler.jsonc`; add `--binding GITHUB_TOKEN=…` to try real backups and
-`--binding GEMINI_API_KEY=…` to try the AI Coach). The Vite dev server proxies `/api` to
-`http://127.0.0.1:8787` while that is running; otherwise the app notices there is no backup API
-and behaves as before, and the Coach tab explains that the coach is not available in that preview.
+`--binding GEMINI_API_KEY=…` to try the AI Coach and food photo recognition). The Vite dev
+server proxies `/api` to `http://127.0.0.1:8787` while that is running; otherwise the app notices
+there is no backup API and behaves as before, and the Coach tab and the Food photo tab explain
+that they are not available in that preview.
 
 Things to know:
 
@@ -632,7 +680,8 @@ using the settings from step 4 above. The site is then at `https://form-fuel.<yo
 ## Notes
 
 - Estimates only — not medical advice. FORM Coach gives general fitness and nutrition guidance,
-  not medical advice.
+  not medical advice. Calories and macros estimated from a photo are a starting point to check
+  and edit, not exact values.
 - Old saves that still carry chat history, step counts, step length or an account from the
   earlier client-side sign-in (no Clerk user id) are cleaned up automatically on load; those
   features (and their data) have been removed. Winter Arc challenge ticks that match a real
