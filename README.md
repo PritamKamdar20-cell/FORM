@@ -318,7 +318,8 @@ current month's list inside the live edition:
 FORM shows three Adsterra banners and nothing else — no pop-unders, social bar, in-page push,
 smartlinks or interstitials:
 
-- **Top banner** directly under the navigation bar on Today, Nutrition, Water and Training.
+- **Top banner** directly under the navigation bar on Today, Nutrition, Water, Training and
+  Coach.
 - **Bottom banner** at the foot of those pages. On screens up to 980px wide, where the bottom
   navigation bar is fixed to the bottom of the screen, it docks directly above that bar.
 - **Opening popup**: one banner in a dialog each time the site opens, with a single **Cancel**

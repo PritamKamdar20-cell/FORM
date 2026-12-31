@@ -16,12 +16,12 @@ export const AD_SIZE: Record<AdKind, { width: number; height: number }> = {
 };
 
 /**
- * Ads only appear on the content tabs: one banner right under the top
- * navigation bar, one at the bottom of the page (docked directly above the
- * bottom navigation bar on phones) and the opening popup. Profile (settings),
- * About and onboarding never show a banner.
+ * Ads only appear on the content tabs (including Coach): one banner right
+ * under the top navigation bar, one at the bottom of the page (docked directly
+ * above the bottom navigation bar on phones) and the opening popup. Profile
+ * (settings), About and onboarding never show a banner.
  */
-export const AD_TABS: Tab[] = ["today", "nutrition", "water", "training"];
+export const AD_TABS: Tab[] = ["today", "nutrition", "water", "training", "coach"];
 
 /**
  * Sandbox for every ad frame. `allow-same-origin` has to be there: without it
