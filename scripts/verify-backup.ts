@@ -59,6 +59,7 @@ import {
   type BackupFile,
 } from "../src/lib/backup";
 import { emptyState, normalizeState, sanitizeAccount } from "../src/lib/store";
+import { COACH_SUGGESTIONS, COACH_UNAVAILABLE_TEXT, appendCoachMessage, askCoach, coachErrorText, historyForQuestion } from "../src/lib/coach";
 import type { AppState, SyncedAccount } from "../src/types";
 import { WINTER_ARC_EDITIONS, arcChallengeKey, challengesForMonth } from "../src/data/winterArc";
 
@@ -1111,6 +1112,42 @@ const flat = (s: string) => s.replace(/\s+/g, " ");
     const badDoesNotCount = await handleCoach(req("POST", "/api/coach", token, body({ question: "  " })), env, clockDeps);
     check("the window slides: the same user can ask again after 10 minutes, and rejected requests don't use up the quota", later.status === 200 && g.calls.length === 26 && badDoesNotCount.status === 400);
     resetCoachRateLimit();
+  }
+
+  // Client: askCoach never throws and tells "no Worker here" apart from real API errors.
+  {
+    const payload = { question: "  What should I eat next?  ", context: {} as CoachContext, history: [] };
+    const calls: { url: string; init: RequestInit }[] = [];
+    const fake = (status: number, body: string, type: string, ok = false) => async (input: string, init: RequestInit = {}) => {
+      calls.push({ url: input, init });
+      return new Response(body, { status, headers: { "content-type": type } });
+    };
+    const html404 = await askCoach("tok", payload, fake(404, "<!doctype html><html></html>", "text/html"));
+    const proxy502 = await askCoach("tok", payload, fake(502, "", "text/plain"));
+    const html500 = await askCoach("tok", payload, fake(500, "<h1>Worker error</h1>", "text/html"));
+    const thrown = await askCoach("tok", payload, async () => { throw new TypeError("offline"); });
+    check("askCoach: a plain-text/HTML 404 or 5xx (Vite preview with no Worker, a dead proxy, a static host) → unavailable with the notice, never a scary error", html404.kind === "unavailable" && html404.message === COACH_UNAVAILABLE_TEXT && proxy502.kind === "unavailable" && html500.kind === "unavailable" && /dev:worker/.test(COACH_UNAVAILABLE_TEXT) && /GEMINI_API_KEY/.test(COACH_UNAVAILABLE_TEXT) && thrown.kind === "error" && thrown.code === "offline");
+    const okRes = await askCoach("tok", payload, fake(200, JSON.stringify({ text: "  Eat paneer.  ", model: "gemini-3.1-flash-lite" }), "application/json", true));
+    const last = calls[calls.length - 1];
+    const sent = JSON.parse(String(last?.init.body ?? "{}")) as { question?: string; history?: unknown[] };
+    check("askCoach: success returns trimmed text and model; the POST carries the bearer token, the trimmed question and an empty history, with no key anywhere", okRes.kind === "ok" && okRes.text === "Eat paneer." && okRes.model === "gemini-3.1-flash-lite" && last?.url === "/api/coach" && last?.init.method === "POST" && new Headers(last?.init.headers).get("authorization") === "Bearer tok" && sent.question === "What should I eat next?" && Array.isArray(sent.history) && sent.history.length === 0 && !JSON.stringify(sent).includes("tok") && !("key" in sent));
+    const unauth = await askCoach("tok", payload, fake(401, JSON.stringify({ error: "unauthorized", message: "Your session is not valid." }), "application/json"));
+    const limited = await askCoach("tok", payload, fake(429, JSON.stringify({ error: "rate_limited" }), "application/json"));
+    const blocked = await askCoach("tok", payload, fake(400, JSON.stringify({ error: "blocked", message: "server copy" }), "application/json"));
+    const upstream = await askCoach("tok", payload, fake(500, JSON.stringify({ error: "internal" }), "application/json"));
+    const missing = await askCoach("tok", payload, fake(503, JSON.stringify({ error: "missing_key", message: "Add GEMINI_API_KEY." }), "application/json"));
+    check("askCoach: JSON errors keep their meaning — 401 → unauthorized, rate limit, blocked and missing key get friendly copy, an unknown Worker error falls back to 'unreachable'", unauth.kind === "unauthorized" && limited.kind === "error" && limited.code === "rate_limited" && /a lot of messages/.test(limited.message) && blocked.kind === "error" && blocked.code === "blocked" && /different way/.test(blocked.message) && upstream.kind === "error" && upstream.code === "internal" && /unreachable/.test(upstream.message) && missing.kind === "error" && /GEMINI_API_KEY/.test(missing.message));
+    const before = calls.length;
+    const blank = await askCoach("tok", { ...payload, question: "   " }, fake(200, "{}", "application/json", true));
+    const noToken = await askCoach("", payload, fake(200, "{}", "application/json", true));
+    check("askCoach: a blank question or no token never reaches the network", blank.kind === "error" && blank.code === "bad_request" && noToken.kind === "unauthorized" && calls.length === before);
+    check("coach error copy: invalid_key names GEMINI_API_KEY, quota and timeout ask to try later, unknown codes use the fallback", /GEMINI_API_KEY/.test(coachErrorText("invalid_key")) && /quota/.test(coachErrorText("quota")) && /too long/.test(coachErrorText("timeout")) && coachErrorText("weird", "Server said no.") === "Server said no." && COACH_SUGGESTIONS.length === 5 && COACH_SUGGESTIONS.every((q) => q.length <= 60), COACH_SUGGESTIONS.join(" | "));
+    const chat = Array.from({ length: 10 }, (_, i) => ({ role: i % 2 ? ("user" as const) : ("coach" as const), text: `message ${i} ${"x".repeat(i === 9 ? 3000 : 5)}`, at: i }));
+    const hist = historyForQuestion(chat, chat[9].text, false);
+    const small = [{ role: "user" as const, text: "q1", at: 1 }, { role: "coach" as const, text: "a1", at: 2 }, { role: "user" as const, text: "q2", at: 3 }];
+    check("historyForQuestion sends at most the last 8 turns with text cut to 1200 characters, and leaves a retried question out once (the server adds it back)", hist.length === 8 && hist[0].text === chat[2].text && hist[7].text.length === 1200 && hist[7].role === "user" && JSON.stringify(historyForQuestion(small, "q2", true).map((t) => t.text)) === JSON.stringify(["q1", "a1"]) && JSON.stringify(historyForQuestion(small, "q2", false).map((t) => t.text)) === JSON.stringify(["q1", "a1", "q2"]));
+    const capped = appendCoachMessage(Array.from({ length: 60 }, (_, i) => ({ role: "user" as const, text: `old ${i}`, at: i })), { role: "coach", text: "newest", at: 99 });
+    check("appendCoachMessage keeps the newest 60 messages", capped.length === 60 && capped[0].text === "old 1" && capped[59].text === "newest" && capped[59].role === "coach");
   }
 
   // Wiring and docs

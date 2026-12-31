@@ -311,7 +311,7 @@ export function coachErrorText(code: string, fallback?: string): string {
 }
 
 export const COACH_UNAVAILABLE_TEXT =
-  "The coach runs on the deployed Worker, so it isn't answering in this local preview. Open the published site, or run the Worker locally with `bun run dev:worker`.";
+  "The coach runs on the FORM Worker, and that API isn't answering here. In a local preview, open the published site or start the Worker with `bun run dev:worker`. On the published site, check the Worker deploy and that GEMINI_API_KEY is set in its secrets.";
 
 /**
  * Sends one question to `/api/coach` with the Clerk token. Never throws:
@@ -345,7 +345,12 @@ export async function askCoach(token: string, payload: CoachAskPayload, fetchImp
 
   const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
   const isJson = contentType.includes("application/json");
-  if (res.status === 404 && !isJson) return { kind: "unavailable", message: COACH_UNAVAILABLE_TEXT };
+  // The FORM Worker always answers /api/coach with JSON. A plain-text/HTML 404
+  // or 5xx means no Worker is serving the route here: the Vite dev server with
+  // no `dev:worker` running (it answers 404 HTML or 502 text/plain from its
+  // proxy), a static host, or a Worker that failed before reaching our code.
+  const notServedHere = (status: number, json: boolean) => !json && (status === 404 || status >= 500);
+  if (notServedHere(res.status, isJson)) return { kind: "unavailable", message: COACH_UNAVAILABLE_TEXT };
 
   let data: unknown = null;
   try {
@@ -354,7 +359,7 @@ export async function askCoach(token: string, payload: CoachAskPayload, fetchImp
     data = null;
   }
   if (!data || typeof data !== "object" || Array.isArray(data)) {
-    if (res.status === 404) return { kind: "unavailable", message: COACH_UNAVAILABLE_TEXT };
+    if (notServedHere(res.status, isJson)) return { kind: "unavailable", message: COACH_UNAVAILABLE_TEXT };
     return { kind: "error", code: "upstream", message: ERROR_COPY.upstream };
   }
   const body = data as Record<string, unknown>;
@@ -362,7 +367,13 @@ export async function askCoach(token: string, payload: CoachAskPayload, fetchImp
     return { kind: "ok", text: body.text.trim(), model: typeof body.model === "string" ? body.model : "gemini" };
   }
   if (res.status === 401) return { kind: "unauthorized", message: ERROR_COPY.unauthorized };
-  const code = typeof body.code === "string" && body.code ? body.code : "upstream";
+  // The Worker answers `{ error: "rate_limited", message }` (the same shape as the backup API).
+  const code =
+    typeof body.error === "string" && body.error
+      ? body.error
+      : typeof body.code === "string" && body.code
+        ? body.code
+        : "upstream";
   const fallback = typeof body.message === "string" && body.message.trim() ? body.message.trim() : undefined;
   return { kind: "error", code, message: coachErrorText(code, fallback) };
 }
