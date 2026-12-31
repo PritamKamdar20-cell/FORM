@@ -1,44 +1,72 @@
-# Pull request: ads that load, Winter Arc from YouTube every month, and the follow-up rules
+# Pull request: Winter Arc from YouTube every month, forever season records, and viewer-challenge picks
 
-**Branch:** `ads-banners-popup` (7 commits on top of `main` at `e7d294b`)
+**Branch:** `main` (11 commits on top of `e7d294b`; bundle `form-main.bundle` is at `1480ce5`)
 
 ## Title
 
-Winter Arc: automatic monthly YouTube picks, locked upcoming months, and end-of-arc completion
+Winter Arc: automatic monthly YouTube picks, a record kept for every season, and end-of-arc completion
 
 ## Commits
 
-1. `3d33e41` Winter Arc challenges restored
-2. `dd3422c` Remove Arc Scout
-3. `9700a3f` Tick/untick confirm dialog
+1. `3d33e41` Bring back Winter Arc challenges with the Arc Scout mini AI
+2. `dd3422c` Remove the Arc Scout mini AI
+3. `9700a3f` Ask before ticking or unticking a Winter Arc challenge
 4. `0d7f63c` Show two Adsterra banners and an opening popup, served from a real ad frame page
-5. `b946643` Mark as complete for Winter Arc (18 February to season end) and a Winter Arc record in Profile
-6. `fb9d764` Remove the hide-ads option and refresh Winter Arc from YouTube every year and month
+5. `b946643` Add a Mark as complete option for Winter Arc from 18 February and a Winter Arc record in Profile
+6. `fb9d764` Remove hide-ads option and refresh Winter Arc from YouTube every year and month
 7. `1c87166` Pick Winter Arc challenges in a 15-day preview, lock upcoming months and save slot ticks
+8. `39601b2` Refresh the push bundle and pull request notes
+9. `8cc37d6` Allow repicking November and December Winter Arc picks from a queued KV request
+10. `200832d` Refresh the push bundle
+11. `1480ce5` Keep every Winter Arc season's record for good, labelled by season, and pick viewer-challenge videos
 
 ## What changes
 
-### Winter Arc (latest commit `1c87166`)
+### Winter Arc, latest state (`1480ce5`)
 
 - **Monthly picks from YouTube**: the Worker's daily job (`worker/winterArc.ts`,
-  cron `0 6 * * *`) picks 5 fresh videos per month on 20 unique topics (5 per
-  month). Each month's five are picked in the **last 15 days of the month
-  before** (November from 17 October, December from 16 November, January from
+  cron `0 6 * * *` UTC) picks 5 fresh videos per month on 20 unique topics
+  (5 per month: 5 November, +5 December, +5 January, +5 February). Each
+  month's five are picked in the **last 15 days of the month before**
+  (November from 17 October, December from 16 November, January from
   17 December, February from 17 January) from videos uploaded inside that
-  window, so every video is at most 15 days old when picked. Rules: at least
-  90 seconds, no Shorts, topic keywords or "Winter Arc" in the title, no
-  repeated video, channel or topic across the season.
+  window, so every video is at most 15 days old when picked. Rules: at
+  least 90 seconds, no Shorts, topic keywords or "Winter Arc" in the title,
+  no repeated video, channel or topic across the season.
+- **Viewer-challenge videos only** (`1480ce5`): a title must hand a challenge
+  to the viewer ("you", "your", "try", "join", "accept", "who's in"…) and
+  creator-diary titles ("I did 75 Soft for 30 days", results, transformation,
+  before-and-after, recap) are rejected unless the title also invites the
+  viewer in ("challenge yourself", "join me", "try this challenge", "your
+  turn"…). The search queries ask for challenges in every topic (for example
+  "winter arc challenge", "90 day challenge", "daily walking challenge",
+  "dopamine detox challenge"). `repickMonthsInDoc` keeps a topic's previous
+  pick when no fresh candidate exists, so a month never shrinks.
 - **Stored in KV**: binding `WINTER_ARC`, key `arc-picks:v2:<season>`, 400-day
   TTL. **Setup needed**: create the KV namespace and paste its id into
   `wrangler.jsonc` (replacing the placeholder), add the `YOUTUBE_API_KEY`
   secret, then deploy.
+- **Repick by hand** (`8cc37d6`): add the KV entry
+  `arc-repick:v2:2026–27` = `["november","december"]` (KV Pairs → Add entry).
+  The next `GET /api/winter-arc?season=2026–27` (or the next cron run) picks
+  fresh videos for those months on the same topics, keeps every other month
+  as it was, never reuses a replaced video or channel, and deletes the flag
+  when done. Months whose preview has not opened yet stay queued.
 - **Locked upcoming months**: picks for a month are stored when its preview
-  opens but `GET /api/winter-arc` (and `?season=all`) only returns months that
-  have already started. In the app, upcoming tabs show a lock and
-  "opens 1 January" and list no challenges.
+  opens but `GET /api/winter-arc` (and `?season=all`) only returns months
+  whose preview window or start has arrived. In the app, upcoming tabs show a
+  lock and "opens 1 January" and list no challenges.
 - **No video ids saved**: automatic ticks are month + slot keys such as
-  `2026–27:pick-january-3`, plus `2026–27:arc-complete`. The Profile record
-  shows only counts of completed challenges.
+  `2026–27:pick-january-3`, plus `2026–27:arc-complete`. Saved state and
+  backups never contain a video id or title.
+- **Record kept for good, labelled by season** (`1480ce5`): new saved field
+  `arcRecords["2026–27"] = { done, total, complete, auto }` (counts only).
+  `WinterArcCard` writes it once picks load and on every tick or
+  completion change; `WinterRecordCard` shows each season as
+  "Winter Arc 2026–27". Precedence: live picks → stored record → hand-picked
+  edition. Backups now carry **twelve** fields; the Worker's `cleanData`
+  validates the new field (season keys `YYYY–YY`, whole counts, done ≤ total,
+  capped at 60 seasons).
 - **Completion window**: ticks and Mark as complete open only on 18 February
   and run to the last day of February (28, or 29 in leap years). Before that,
   ticks are disabled and the card says when ticking opens.
@@ -58,9 +86,12 @@ Winter Arc: automatic monthly YouTube picks, locked upcoming months, and end-of-
 
 ## Checks
 
-- `bun run verify` → 277/277
-- `bun run verify:backup` → 96/96
-- `npx tsc -b`, `bun run lint` (0 errors), `bun run build` pass
-- Browser pass with mocked `/api/winter-arc` at 15 December 2026 and
-  25 February 2027 (locked January tab, 20 enabled ticks, slot tick saved,
-  Mark as complete, Profile record shows 1 of 20).
+- `bun run verify` → 283/283
+- `bun run verify:backup` → 103/103
+- `npx tsc -b`, `bun run lint` (12 warnings, 0 errors), `bun run build` pass
+- Browser pass at 27 December 2026 with mocked `/api/winter-arc`: Today
+  writes `arcRecords["2026–27"]`; with the API then switched off, Profile
+  after reload still lists "Winter Arc 2026–27" with its saved counts, and
+  saved state contains no video id.
+- Not verified here: the live Worker/KV picks (no Cloudflare credentials in
+  this workspace) and Adsterra fill (needs approved zones).
