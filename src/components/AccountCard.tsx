@@ -1,14 +1,18 @@
 import { useEffect, useState } from "react";
 import { Check, LogIn, LogOut, ShieldCheck, Trash2, UserCog } from "lucide-react";
 import { SignInButton, useClerk, useSession, useUser } from "@clerk/react";
-import type { SignInMethod, SyncedAccount } from "../types";
+import type { Profile, SignInMethod, SyncedAccount } from "../types";
 import {
   SOCIAL_PROVIDERS,
+  accountProfileMeta,
+  accountProfilePatch,
   buildAccountSnapshot,
   clerkPublishableKey,
   isClerkPublishableKey,
   profileUrl,
+  type AccountProfile,
 } from "../lib/clerk";
+import { ACTIVITY, GOALS } from "../lib/calc";
 import { useConfirm } from "../lib/confirm";
 import { useCloud } from "../lib/cloud";
 
@@ -89,14 +93,18 @@ function IdleBody() {
  * session into FORM's saved state through `onSync` so the site remembers who
  * is signed in; Clerk stays the source of truth.
  */
+const GENDER_LABEL: Record<Profile["sex"], string> = { female: "Female", male: "Male" };
+
 function ClerkBody({
   notify,
   account,
   onSync,
+  profile,
 }: {
   notify: Notify;
   account?: SyncedAccount;
   onSync?: (account: SyncedAccount | null) => void;
+  profile?: Profile | null;
 }) {
   const { isLoaded, isSignedIn, user } = useUser();
   const { session } = useSession();
@@ -105,8 +113,17 @@ function ClerkBody({
   const cloud = useCloud();
   const [busy, setBusy] = useState<"signout" | "delete" | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [profileSync, setProfileSync] = useState<"idle" | "saving" | "synced" | "error">("idle");
+  const [profileAttempt, setProfileAttempt] = useState(0);
 
   const snapshot = isLoaded && isSignedIn && user ? buildAccountSnapshot(user, session ?? null, account) : null;
+  const profileMeta = profile ? accountProfileMeta(profile) : null;
+  const profileKey = profileMeta ? JSON.stringify(profileMeta) : "";
+  // Nothing to mirror outside a signed-in session with a profile; when the account
+  // already matches the profile it is in step whatever the last save did.
+  const mirrorMeta = isLoaded && isSignedIn && user && profileKey ? (JSON.parse(profileKey) as AccountProfile) : null;
+  const pendingPatch = mirrorMeta && user ? accountProfilePatch(user, mirrorMeta) : null;
+  const profileState = !mirrorMeta ? "idle" : pendingPatch ? profileSync : "synced";
 
   useEffect(() => {
     // Wait until Clerk has loaded, otherwise a slow start would look like a sign-out.
@@ -114,6 +131,32 @@ function ClerkBody({
     if (!isLoaded) return;
     onSync?.(snapshot);
   }, [isLoaded, snapshot, onSync]);
+
+  // Mirror the FORM profile onto the signed-in account: first / last name on the
+  // Clerk user, the rest under unsafeMetadata.formProfile. A short pause turns a
+  // burst of profile edits into one update; a failure is shown with a retry.
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn || !user || !profileKey) return;
+    const patch = accountProfilePatch(user, JSON.parse(profileKey) as AccountProfile);
+    if (!patch) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      setProfileSync("saving");
+      void user
+        .update(patch)
+        .then(() => {
+          if (!cancelled) setProfileSync("synced");
+        })
+        .catch(() => {
+          if (!cancelled) setProfileSync("error");
+        });
+    }, 900);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isLoaded, isSignedIn, user, profileKey, profileAttempt]);
 
   if (!isLoaded) {
     return (
@@ -247,6 +290,80 @@ function ClerkBody({
         <p className="account-card__setup">
           Synced from Clerk and saved with your data in this browser. Clearing browser data signs you out here.
         </p>
+        {profileMeta && (
+          <div className="account-profile">
+            <div className="account-profile__head">
+              <p className="kicker">On your account</p>
+              <h3>Profile synced to your sign-in</h3>
+            </div>
+            <dl className="account-profile__rows">
+              <div>
+                <dt>First name</dt>
+                <dd>{profileMeta.firstName}</dd>
+              </div>
+              <div>
+                <dt>Middle name</dt>
+                <dd>{profileMeta.middleName || "—"}</dd>
+              </div>
+              <div>
+                <dt>Last name</dt>
+                <dd>{profileMeta.lastName || "—"}</dd>
+              </div>
+              <div>
+                <dt>Date of birth</dt>
+                <dd>{profileMeta.birthDate}</dd>
+              </div>
+              <div>
+                <dt>Gender</dt>
+                <dd>{GENDER_LABEL[profileMeta.gender]}</dd>
+              </div>
+              <div>
+                <dt>Measurements</dt>
+                <dd>
+                  {profileMeta.heightCm} cm · {profileMeta.weightKg} kg
+                </dd>
+              </div>
+              <div>
+                <dt>Units</dt>
+                <dd>{profileMeta.units === "metric" ? "Metric (kg, cm)" : "Imperial (lb, ft/in)"}</dd>
+              </div>
+              <div>
+                <dt>Activity</dt>
+                <dd>{ACTIVITY[profileMeta.activity].label}</dd>
+              </div>
+              <div>
+                <dt>Goal</dt>
+                <dd>{GOALS[profileMeta.goal].label}</dd>
+              </div>
+            </dl>
+            <p className={`account-profile__status ${profileState === "error" ? "is-error" : ""}`} role="status">
+              {profileState === "saving" && "Saving your profile to your account…"}
+              {profileState === "synced" && (
+                <>
+                  <Check size={12} aria-hidden="true" /> In step with your profile — it follows your sign-in.
+                </>
+              )}
+              {profileState === "error" && (
+                <>
+                  Could not save your profile to your account. Check your connection.
+                  <button
+                    type="button"
+                    className="account-profile__retry"
+                    onClick={() => setProfileAttempt((n) => n + 1)}
+                  >
+                    Try again
+                  </button>
+                </>
+              )}
+              {profileState === "idle" && "Your profile is saved on your account with your sign-in."}
+            </p>
+            <p className="account-card__setup">
+              First and last name update the name on your Clerk account. Date of birth, gender, measurements,
+              activity and goal are kept in your account&rsquo;s profile metadata. Your session and food history
+              is backed up under your email.
+            </p>
+          </div>
+        )}
         <div className="account-card__actions">
           <button
             type="button"
@@ -297,6 +414,7 @@ export function AccountCard({
   notify,
   account,
   onSync,
+  profile,
   publishableKey,
 }: {
   notify: Notify;
@@ -304,6 +422,8 @@ export function AccountCard({
   account?: SyncedAccount;
   /** Writes (or clears) the snapshot in FORM's state. */
   onSync?: (account: SyncedAccount | null) => void;
+  /** The FORM profile to mirror onto the signed-in Clerk account. */
+  profile?: Profile | null;
   /** Only for checks: `null` forces the unconfigured card; otherwise the env key is used. */
   publishableKey?: string | null;
 }) {
@@ -312,7 +432,7 @@ export function AccountCard({
     <section className="panel account-card" aria-labelledby="account-title">
       <CardHead />
       {isClerkPublishableKey(key) ? (
-        <ClerkBody notify={notify} account={account} onSync={onSync} />
+        <ClerkBody notify={notify} account={account} onSync={onSync} profile={profile} />
       ) : (
         <IdleBody />
       )}

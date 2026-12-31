@@ -303,7 +303,7 @@ export function ProfilePage({ state, profile, update, notify }: PageAPI) {
         </form>
 
         <aside className="profile-side">
-          <AccountCard account={state.account} onSync={syncAccount} notify={notify} />
+          <AccountCard account={state.account} onSync={syncAccount} notify={notify} profile={state.profile} />
           <CloudCard />
           <WinterRecordCard state={state} />
 

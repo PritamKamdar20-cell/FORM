@@ -1,4 +1,4 @@
-import type { SignInMethod, SyncedAccount } from "../types";
+import type { ActivityKey, Goal, Profile, Sex, SignInMethod, SyncedAccount, Units } from "../types";
 import { sanitizeAccount } from "./store";
 
 /**
@@ -92,4 +92,88 @@ export function buildAccountSnapshot(
     session: session && sessionId ? { id: session.id, status: session.status, lastActiveAt: lastActive, expireAt } : undefined,
     signedInAt: sameSession ? previous.signedInAt : lastActive,
   });
+}
+
+/**
+ * The FORM profile fields mirrored to the signed-in Clerk account under
+ * `unsafeMetadata.formProfile`: the account's first and last name plus the
+ * core profile — date of birth, gender, measurements (height, weight, units),
+ * activity and goal. The email-keyed backup still carries the whole profile
+ * and history; this puts the same core fields on the account record itself, so
+ * they follow the Clerk sign-in. `updatedAt` is never part of it, so the same
+ * profile always compares equal and the sync only fires when something changed.
+ */
+export type AccountProfile = {
+  firstName: string;
+  middleName: string;
+  lastName: string;
+  birthDate: string;
+  gender: Sex;
+  heightCm: number;
+  weightKg: number;
+  units: Units;
+  activity: ActivityKey;
+  goal: Goal;
+};
+
+/** "Asha Mary Rao" → Asha / Mary / Rao; "Asha Rao" → Asha / — / Rao; "Asha" → Asha / — / —. */
+export function splitAccountName(full: string): { firstName: string; middleName: string; lastName: string } {
+  const parts = full.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return { firstName: "", middleName: "", lastName: "" };
+  if (parts.length === 1) return { firstName: parts[0], middleName: "", lastName: "" };
+  return { firstName: parts[0], middleName: parts.slice(1, -1).join(" "), lastName: parts[parts.length - 1] };
+}
+
+/** The profile fields that travel with the account, ready to store on the Clerk user. */
+export function accountProfileMeta(profile: Profile): AccountProfile {
+  const { firstName, middleName, lastName } = splitAccountName(profile.name);
+  return {
+    firstName,
+    middleName,
+    lastName,
+    birthDate: profile.birthDate,
+    gender: profile.sex,
+    heightCm: profile.heightCm,
+    weightKg: profile.weightKg,
+    units: profile.units,
+    activity: profile.activity,
+    goal: profile.goal,
+  };
+}
+
+/** JSON with sorted keys, so the same metadata always compares equal. */
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+  if (value && typeof value === "object") {
+    const obj = value as Record<string, unknown>;
+    const keys = Object.keys(obj).filter((k) => obj[k] !== undefined).sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${stableJson(obj[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+/** The parts of Clerk's User object the profile sync reads and writes. */
+export type ClerkProfileUserLike = {
+  firstName?: string | null;
+  lastName?: string | null;
+  unsafeMetadata?: Record<string, unknown> | null;
+};
+
+/**
+ * What `user.update` needs to bring the Clerk account in step with FORM's
+ * profile: the first and last name, and `unsafeMetadata.formProfile` with the
+ * other unsafe-metadata keys kept. Returns null when the account is already in step.
+ */
+export function accountProfilePatch(
+  user: ClerkProfileUserLike,
+  meta: AccountProfile,
+): { firstName: string; lastName: string; unsafeMetadata: Record<string, unknown> } | null {
+  const current = (user.unsafeMetadata ?? {}) as Record<string, unknown>;
+  const sameName = (user.firstName ?? "") === meta.firstName && (user.lastName ?? "") === meta.lastName;
+  if (sameName && stableJson(current.formProfile) === stableJson(meta)) return null;
+  return {
+    firstName: meta.firstName,
+    lastName: meta.lastName,
+    unsafeMetadata: { ...current, formProfile: meta },
+  };
 }

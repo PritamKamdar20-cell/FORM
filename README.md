@@ -438,6 +438,17 @@ credential, and the backup never includes it). **Sign out** on the card ends the
 removes the snapshot after a confirmation; your profile and logs stay exactly as they are.
 Clearing browser data also signs you out.
 
+**Profile on the account.** When you are signed in, FORM also mirrors the core of your profile
+onto your Clerk account: your first and last name on the Clerk user itself, and your middle name,
+date of birth, gender, measurements (height, weight, units), activity level and goal under the
+user's `unsafeMetadata.formProfile` (any other unsafe metadata is kept as it is). It happens by
+itself a moment after you change your profile — the card shows **Saving your profile to your
+account…** and then that it is in step. If the save fails, the card says so and offers **Try
+again**. This is a one-way copy for your account record: FORM reads your profile from this
+browser and from the email backup, which still holds the whole profile and your history (food,
+water, sessions, plans, activities, flows and Winter Arc). Signing in on a new device brings
+them back through that backup.
+
 **Changing or deleting the account**
 
 - **Manage account** on the card opens Clerk's own account window. There a signed-in person can
