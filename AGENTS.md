@@ -593,3 +593,8 @@ User asked: "Remove readymade training session feature from home page and traini
 ## Ads on the Coach tab (Dec 31 2026)
 - Request: "Add ads to coach tab". `AD_TABS` in `src/lib/ads.ts` is now `["today","nutrition","water","training","coach"]`; App.tsx already renders the top and bottom `AdSlot`s only on `AD_TABS`, so Coach gets the same two labelled banners (and no page-level banner code). Profile, About and onboarding still show no banner; the opening popup is unchanged.
 - Updated: `src/lib/ads.ts` comment, README "Ads (Adsterra)" section (Today, Nutrition, Water, Training and Coach), `scripts/verify.ts` AD_TABS check.
+
+## New favicon (Dec 31 2026)
+- Request: "Change favicon to this" with a picture of the FORM mark: cream background, dark ink outer ring, dark ink inner ring and an orange wedge from the centre toward the upper right.
+- `public/favicon.svg` redrawn as a 64×64 viewBox: `#f2f0e7` square, outer ring r 24.8 / stroke 3.5, inner ring r 8.7 / stroke 2.9 (`#10231a`), orange `#f4682c` wedge radius 15.36 from -109° to -31° drawn last.
+- Added `public/favicon-32.png`, `public/favicon-192.png`, `public/apple-touch-icon.png` (180×180) and `public/favicon.ico` (32×32 PNG inside ICO), rendered from the SVG with chromium-headless-shell; `index.html` links the SVG, both PNG sizes and the Apple touch icon.
