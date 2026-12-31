@@ -2,6 +2,8 @@
 
 A simple personal fitness web app: BMI, calorie & macro targets, water, a food log, a training
 logger with form demos and custom plans, and activity logs for games, yoga and other activity.
+Signed-in users also get an **AI Coach** tab powered by Google Gemini that answers questions from
+their own FORM numbers.
 
 Everything is saved in the browser (`localStorage`). Signing in with Clerk (Google, Apple,
 Microsoft, email and more) is optional; while you are signed in, your profile and logs are also
@@ -32,6 +34,7 @@ Built with React 19, TypeScript and Vite.
   history`, `Yoga & pilates history` or `Other activity history`), grouped by month, newest first,
   with totals (entries, minutes, energy and logging since). Trash on any row removes that one entry
   after a confirmation and recalculates the totals and the week.
+- **Coach** — **AI Coach** on Google Gemini for signed-in users: ask about meals, protein, training, hydration or the week. Every answer is built from a snapshot shown beside the chat (see **AI Coach** below).
 - **Profile** — optional Clerk sign-in or sign-up (Google, Apple, Microsoft, email, phone number, username), name, date of birth, body numbers, goal, units and diet.
 - **About** — who builds FORM and how to get in touch.
 
@@ -203,7 +206,7 @@ edition in `src/data/winterArc.ts` instead.
   data as `arcRecords["2026–27"] = { done, total, complete, auto }` (plus the optional `feedback`
   list above) — whole counts and your own feedback, never a video id or title — as soon as the
   picks load and again on every tick or completion change. It
-  syncs and backs up with everything else (the backup has twelve data fields), so a season stays
+  syncs and backs up with everything else (the backup has thirteen data fields), so a season stays
   listed in Profile with its counts even after its YouTube picks have expired from the Worker. When
   a season's picks are live they are counted directly; without picks the stored record is shown;
   seasons with neither fall back to the hand-picked editions.
@@ -374,6 +377,48 @@ Adsterra's consent (CMP/GDPR) requirements in your publisher account before shar
 Adsterra fills banners from its own advertisers; if a creative is inappropriate, report it in
 the Adsterra panel.
 
+## AI Coach (Google Gemini)
+
+The **Coach** tab (between Training and About) is a chat with FORM Coach. It is powered by
+**Google Gemini** through the FORM Worker, and it only answers signed-in Clerk users.
+
+- **Where the key lives:** the Gemini API key is the Worker secret `GEMINI_API_KEY` (Google Cloud
+  project `gen-lang-client-0864764097`; create the key in Google AI Studio → *Get API key*). Add
+  it in the Cloudflare dashboard under **Settings → Variables and Secrets**, or on the secure
+  secret card when publishing, then redeploy. The project id is public; the key is not — it is
+  never sent to the browser, never put in a `VITE_` variable and never stored in the repository.
+  Without the secret, the coach answers "not set up yet" and names `GEMINI_API_KEY`.
+- **Sign-in required:** the browser sends the Clerk session token with each question. The Worker
+  (`/api/coach`) checks it the same way as for backups, caps the request at 64 KB and allows
+  **24 questions per 10 minutes per Clerk user**. Signed out, the Coach tab shows the snapshot
+  and a **Sign in to talk to FORM Coach** button that opens Profile.
+- **What is sent to Gemini:** only when you press **Ask** — your question, up to the last 8 chat
+  turns and a compact snapshot of FORM data: first name, sex, age, height, weight, self-reported
+  activity level, goal, diet, units, calorie/macro/water targets, BMI, today's food entries,
+  water, workouts and activities, the last 7 days, the 8 most recent finished sessions (gym and
+  yoga labelled separately), the saved training plan, custom flow names, Winter Arc counts and up
+  to 45 foods from the food library that fit your diet. The snapshot is rebuilt and clamped on the
+  server. Your full name, email, Clerk account and account details are not sent. The same facts
+  are shown under **What your coach knows** beside the chat.
+- **What comes back:** plain-text guidance, usually under 180 words, from a system prompt that
+  tells the model to use only your numbers, suggest only diet-allowed foods, never go below
+  1500 kcal a day for men or 1200 kcal for women, never advise losing more than about 1% of
+  bodyweight a week, never give medicine or supplement dosages, and point medical, pregnancy,
+  injury or eating-disorder topics to a doctor or registered dietitian. It is general fitness and
+  nutrition guidance, **not medical advice**. If the data is missing, it says what to log in FORM
+  instead of inventing it.
+- **What is saved:** the conversation is saved in this browser as `coachChat` (newest 60
+  messages) and backed up with everything else (newest 40 messages) — the thirteenth backup
+  field. **Clear chat** removes it from the device and the backup after a confirmation; your
+  profile and logs stay. Chat history sent with a question is limited to the last 8 turns.
+- **Errors you may see:** "Sign in to talk to your coach" (401), "The AI coach isn't set up on
+  the server yet" (`GEMINI_API_KEY` missing), "Google rejected the Gemini API key" (replace the
+  secret), "over its Gemini quota" (try later), "too long to answer" (try again) and "unreachable
+  right now". A failed question shows **Try again**, which resends the same question.
+- **In a local preview:** the Vite dev server has no Worker, so the Coach tab shows **Coach not
+  available here**. Use the published site, or run `bun run dev:worker` with
+  `--binding GEMINI_API_KEY=…` (and real Clerk sign-in) to try it locally.
+
 ## Run locally
 
 ```sh
@@ -485,14 +530,16 @@ them back through that backup.
 ## Backup under your email (Cloudflare Worker + GitHub repo)
 
 When someone is signed in, FORM backs up their profile and logs (food, water, workouts, split
-plans, activities, pinned activities, custom yoga flows, Winter Arc challenge ticks, and a
-session in progress) under their **email address**, so signing in on a
-new device brings everything back. Signed out, nothing leaves the browser.
+plans, activities, pinned activities, custom yoga flows, Winter Arc challenge ticks and records,
+the coach chat, and a session in progress) under their **email address**, so signing in on a
+new device brings everything back. Signed out, nothing leaves the browser. The backup has
+thirteen data fields.
 
 - The site is hosted on **Cloudflare Workers** with static assets, built from the project's
   GitHub repository. Cloudflare serves the built files in `dist/` itself, and `worker/index.ts`
   (the Worker entry named in `wrangler.jsonc`) runs only for `/api/*`: `/api/backup` talks to
-  GitHub and any other `/api/*` path answers 404 JSON. The app uses hash routing (`#/training`),
+  GitHub, `/api/coach` talks to Google Gemini for the AI Coach, `/api/winter-arc` serves the
+  Winter Arc picks, and any other `/api/*` path answers 404 JSON. The app uses hash routing (`#/training`),
   so every page is the same `index.html` and reloading any page works.
 - The browser sends the Clerk session token as `Authorization: Bearer …`. The Worker verifies
   it against the Clerk instance's public keys (`${CLERK_ISSUER}/.well-known/jwks.json`) and takes
@@ -541,15 +588,19 @@ new device brings everything back. Signed out, nothing leaves the browser.
    - Under **Settings → Variables and Secrets**, add:
      - `GITHUB_TOKEN` — secret, the token from step 3. The Worker reads it at runtime. Never put
        it in `.env.local`, a `VITE_` variable or any file in the repository.
+     - `GEMINI_API_KEY` — secret, the Google Gemini API key for the AI Coach (see **AI Coach**).
+       `GOOGLE_API_KEY` or `GOOGLE_GENERATIVE_AI_API_KEY` work as alternative secret names.
+       Never put it in `.env.local`, a `VITE_` variable or any file in the repository.
 5. Push to `main`. Workers Builds runs `bun run build` and then `npx wrangler deploy`, which
    uploads the Worker and the files in `dist/`. Without `GITHUB_REPO` or `GITHUB_TOKEN` the site
    still runs, and the Profile backup card says what is missing.
 
 Local check without GitHub or Cloudflare: `bun run build`, then `bun run dev:worker` (runs
 `bunx wrangler dev`, serving the built site and `/api/backup` on `http://localhost:8787`
-with the variables from `wrangler.jsonc`; add `--binding GITHUB_TOKEN=…` to try real backups). The
-Vite dev server proxies `/api` to `http://127.0.0.1:8787` while that is running; otherwise the app
-notices there is no backup API and behaves as before.
+with the variables from `wrangler.jsonc`; add `--binding GITHUB_TOKEN=…` to try real backups and
+`--binding GEMINI_API_KEY=…` to try the AI Coach). The Vite dev server proxies `/api` to
+`http://127.0.0.1:8787` while that is running; otherwise the app notices there is no backup API
+and behaves as before, and the Coach tab explains that the coach is not available in that preview.
 
 Things to know:
 
@@ -571,8 +622,8 @@ using the settings from step 4 above. The site is then at `https://form-fuel.<yo
   when you connect the repository.
 - `wrangler.jsonc` in the repository is the Worker configuration: `main` is `worker/index.ts`,
   `assets` serves `./dist` and sends `/api/*` to the Worker first, and `vars` holds
-  `CLERK_ISSUER`, `GITHUB_REPO`, `GITHUB_BRANCH`. The secret `GITHUB_TOKEN` and the build-time
-  `VITE_*` values are set in the Cloudflare dashboard, not in the file.
+  `CLERK_ISSUER`, `GITHUB_REPO`, `GITHUB_BRANCH`. The secrets `GITHUB_TOKEN` and `GEMINI_API_KEY`
+  and the build-time `VITE_*` values are set in the Cloudflare dashboard, not in the file.
 - If you create the Worker by hand with a different name, either rename it or change `name` in
   `wrangler.jsonc` to match, then push again.
 - Any static host (or a plain folder upload of `dist/`) still works for the app and sign-in, but
@@ -580,7 +631,8 @@ using the settings from step 4 above. The site is then at `https://form-fuel.<yo
 
 ## Notes
 
-- Estimates only — not medical advice.
+- Estimates only — not medical advice. FORM Coach gives general fitness and nutrition guidance,
+  not medical advice.
 - Old saves that still carry chat history, step counts, step length or an account from the
   earlier client-side sign-in (no Clerk user id) are cleaned up automatically on load; those
   features (and their data) have been removed. Winter Arc challenge ticks that match a real

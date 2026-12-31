@@ -3,7 +3,7 @@ export type Goal = "lose" | "maintain" | "gain";
 export type Units = "metric" | "imperial";
 export type ActivityKey = "sedentary" | "light" | "moderate" | "high" | "athlete";
 export type MealKey = "breakfast" | "lunch" | "dinner" | "snack";
-export type Tab = "today" | "nutrition" | "water" | "training" | "profile" | "about";
+export type Tab = "today" | "nutrition" | "water" | "training" | "coach" | "profile" | "about";
 export type DietType = "nonveg" | "veg" | "vegan";
 
 export interface Profile {
@@ -196,6 +196,18 @@ export interface SyncedAccount {
   signedInAt: number;
 }
 
+/**
+ * One saved AI Coach message. The chat is plain text kept with the rest of
+ * FORM's data (last 60 messages in the browser, last 40 in the backup), so the
+ * conversation survives a reload and comes back on a new device.
+ */
+export interface CoachMessage {
+  role: "user" | "coach";
+  text: string;
+  /** When the message was saved (epoch ms). */
+  at: number;
+}
+
 export interface AppState {
   version: 6;
   profile: Profile | null;
@@ -225,6 +237,8 @@ export interface AppState {
    * video id.
    */
   arcRecords: Record<string, ArcSeasonRecord>;
+  /** AI Coach conversation, oldest first. Plain text only; never sent to backups except as its own field. */
+  coachChat: CoachMessage[];
   /** Signed-in Clerk account synced into this browser, if any. */
   account?: SyncedAccount;
 }

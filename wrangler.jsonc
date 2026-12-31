@@ -12,10 +12,16 @@
   // the Winter Arc refresh (`scheduled` in `worker/index.ts`).
   //
   // This file is the source of truth for the public runtime `vars` below — the
-  // dashboard shows them read-only. The secret `GITHUB_TOKEN` (fine-grained
-  // GitHub token with Contents: read and write on the backups repository) is
-  // NOT set here: add it in the Worker's dashboard under Settings → Variables
-  // and Secrets. Never commit it or put it in a `VITE_` variable.
+  // dashboard shows them read-only. Secrets are NOT set here: add them in the
+  // Worker's dashboard under Settings → Variables
+  // and Secrets (or the secure secret card when publishing). Never commit
+  // them or put them in a `VITE_` variable. The Worker uses three secrets:
+  // - GITHUB_TOKEN: fine-grained GitHub token with Contents: read and write on
+  //   the backups repository.
+  // - YOUTUBE_API_KEY: YouTube Data API v3 key for the Winter Arc refresh.
+  // - GEMINI_API_KEY: Google Gemini API key for the AI Coach tab, from the
+  //   Google Cloud project `gen-lang-client-0864764097` (Google AI Studio →
+  //   Get API key). The project id is public; the key itself is the secret.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "form-fuel",
   "main": "worker/index.ts",

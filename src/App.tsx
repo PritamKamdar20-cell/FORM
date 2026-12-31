@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Droplets, Dumbbell, Flame, Info, LayoutDashboard, Utensils } from "lucide-react";
+import { Droplets, Dumbbell, Flame, Info, LayoutDashboard, Sparkles, Utensils } from "lucide-react";
 import type { AppState, Profile, Tab } from "./types";
 import { useAppStore } from "./lib/store";
 import { GOALS, formatWeight } from "./lib/calc";
@@ -15,6 +15,7 @@ import { Today } from "./pages/Today";
 import { Nutrition } from "./pages/Nutrition";
 import { Water } from "./pages/Water";
 import { Training } from "./pages/Training";
+import { Coach } from "./pages/Coach";
 import { ProfilePage } from "./pages/Profile";
 import { About } from "./pages/About";
 
@@ -23,10 +24,11 @@ const TABS: { id: Tab; label: string; short: string; icon: typeof Flame }[] = [
   { id: "nutrition", label: "Nutrition", short: "Food", icon: Utensils },
   { id: "water", label: "Water", short: "Water", icon: Droplets },
   { id: "training", label: "Training", short: "Train", icon: Dumbbell },
+  { id: "coach", label: "Coach", short: "Coach", icon: Sparkles },
   { id: "about", label: "About", short: "About", icon: Info },
 ];
 
-const VALID_TABS: Tab[] = ["today", "nutrition", "water", "training", "profile", "about"];
+const VALID_TABS: Tab[] = ["today", "nutrition", "water", "training", "coach", "profile", "about"];
 
 function readTab(): Tab {
   const hash = window.location.hash.replace("#", "");
@@ -154,6 +156,7 @@ export default function App() {
           {tab === "nutrition" && <Nutrition {...api} />}
           {tab === "water" && <Water {...api} />}
           {tab === "training" && <Training {...api} />}
+          {tab === "coach" && <Coach {...api} />}
           {tab === "profile" && <ProfilePage {...api} />}
           {tab === "about" && <About {...api} />}
           {/* One banner at the bottom: at the foot of the page, docked above the bottom navigation bar on phones. */}

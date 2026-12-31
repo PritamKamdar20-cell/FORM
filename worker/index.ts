@@ -1,7 +1,10 @@
 /**
- * FORM's backup API: `/api/backup` keeps one JSON file per signed-in email
- * address in a GitHub repository, so signing in on a new device brings the
- * profile and logs back.
+ * FORM's Worker API:
+ * - `/api/backup` keeps one JSON file per signed-in email address in a GitHub
+ *   repository, so signing in on a new device brings the profile and logs back.
+ * - `/api/coach` asks Google Gemini for a coaching reply using the signed-in
+ *   user's FORM snapshot (see `worker/coach.ts`).
+ * - `/api/winter-arc` serves this season's Winter Arc picks from KV/YouTube.
  *
  * It runs as a Cloudflare Worker with static assets (see `wrangler.jsonc`): the
  * default export at the bottom of this file is the Worker entry, and
@@ -28,6 +31,14 @@
 import { decodeProtectedHeader, importJWK, jwtVerify, type JWK, type JWTPayload } from "jose";
 import { ensureArcPicks, readAllArcPicks, readArcPicks, repickArcPicks, SEASON_KEY, visibleArcMonths, type ArcKv } from "./winterArc";
 import { WINTER_ARC_MONTHS, winterArcStatus } from "../src/data/winterArc";
+import {
+  buildCoachPrompt,
+  callGemini,
+  MAX_COACH_BODY,
+  resolveGeminiKey,
+  sanitizeCoachRequest,
+  type CoachErrorCode,
+} from "./coach";
 
 export interface Env {
   ASSETS?: { fetch: (request: Request) => Promise<Response> };
@@ -53,6 +64,14 @@ export interface Env {
   WINTER_ARC?: ArcKv;
   /** Secret: YouTube Data API v3 key used by the daily Winter Arc refresh. */
   YOUTUBE_API_KEY?: string;
+  /**
+   * Secret: Google Gemini API key for the AI Coach tab (Google Cloud project
+   * `gen-lang-client-0864764097`). Saved under the names below are accepted as
+   * aliases; `GEMINI_API_KEY` is the name to set in the Worker secrets.
+   */
+  GEMINI_API_KEY?: string;
+  GOOGLE_API_KEY?: string;
+  GOOGLE_GENERATIVE_AI_API_KEY?: string;
 }
 
 export type WorkerDeps = {
@@ -440,6 +459,28 @@ function cleanArcRecords(
   return out;
 }
 
+/**
+ * The coach chat that goes into a backup: the last 40 messages, each with a
+ * plain role, clean text (up to 4000 characters) and a real timestamp. The
+ * chat is readable by the owner of the email backup, so junk or huge entries
+ * are dropped before they are stored.
+ */
+export function cleanCoachChat(raw: unknown): { role: "user" | "coach"; text: string; at: number }[] {
+  if (!Array.isArray(raw)) return [];
+  const out: { role: "user" | "coach"; text: string; at: number }[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const v = item as Record<string, unknown>;
+    if (v.role !== "user" && v.role !== "coach") continue;
+    if (typeof v.text !== "string") continue;
+    const text = v.text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ").trim().slice(0, 4000).trim();
+    if (!text) continue;
+    const at = typeof v.at === "number" && Number.isFinite(v.at) && v.at > 0 ? Math.min(4102444800000, Math.round(v.at)) : 0;
+    out.push({ role: v.role, text, at });
+  }
+  return out.slice(-40);
+}
+
 export function cleanData(raw: unknown, now: number = Date.now()): Record<string, unknown> | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const src = raw as Record<string, unknown>;
@@ -461,6 +502,7 @@ export function cleanData(raw: unknown, now: number = Date.now()): Record<string
     }
   }
   const arcRecords = cleanArcRecords(src.arcRecords, now);
+  const coachChat = cleanCoachChat(src.coachChat);
   const flows = Array.isArray(src.flows)
     ? src.flows
         .filter((v): v is Record<string, unknown> => isRecord(v))
@@ -488,6 +530,7 @@ export function cleanData(raw: unknown, now: number = Date.now()): Record<string
     flows,
     arcChallenges,
     arcRecords,
+    coachChat,
   };
 }
 
@@ -550,7 +593,13 @@ export async function handleBackup(request: Request, env: Env, deps: WorkerDeps)
     body = null;
   }
   const data = cleanData(body?.data, deps.now());
-  if (!data) return fail(400, "bad_request", "Send { data: { profile, onboarded, food, water, workouts, active, plans, activities } }.");
+  if (!data) {
+    return fail(
+      400,
+      "bad_request",
+      "Send { data: { profile, onboarded, food, water, workouts, active, plans, activities, pins, flows, arcChallenges, arcRecords, coachChat } }.",
+    );
+  }
   const doc = { app: "form", version: 1, email, userId: verified.sub, updatedAt: deps.now(), data };
   const docText = JSON.stringify(doc);
 
@@ -620,6 +669,102 @@ export async function handleArc(request: Request, env: Env, deps: WorkerDeps): P
   );
 }
 
+/* ----------------------------------------------------------- AI Coach */
+
+const COACH_WINDOW_MS = 10 * 60 * 1000;
+const COACH_LIMIT = 24;
+/** Best-effort per-isolate limiter: 24 coach messages per 10 minutes per signed-in Clerk user. */
+const coachHits = new Map<string, number[]>();
+
+/** Only for the check suites: forget every recorded coach request. */
+export function resetCoachRateLimit(): void {
+  coachHits.clear();
+}
+
+function coachRateLimited(userId: string, now: number): boolean {
+  const cutoff = now - COACH_WINDOW_MS;
+  const recent = (coachHits.get(userId) ?? []).filter((t) => t > cutoff);
+  if (recent.length >= COACH_LIMIT) {
+    coachHits.set(userId, recent);
+    return true;
+  }
+  recent.push(now);
+  coachHits.set(userId, recent);
+  if (coachHits.size > 500) {
+    for (const [key, times] of coachHits) {
+      if (!times.some((t) => t > cutoff)) coachHits.delete(key);
+    }
+  }
+  return false;
+}
+
+const COACH_ERROR_MESSAGES: Record<CoachErrorCode, string> = {
+  missing_key:
+    "The AI coach is not set up yet: add the GEMINI_API_KEY secret in the Worker settings and redeploy. You never need to paste it into the app.",
+  invalid_key: "Google rejected the Gemini API key on the server. Replace GEMINI_API_KEY in the Worker secrets and redeploy.",
+  quota: "The AI coach is over its Gemini quota right now. Try again later.",
+  blocked: "The coach could not answer that one. Try asking in a different way.",
+  upstream: "The coach is unreachable right now. Try again in a moment.",
+  timeout: "The coach took too long to answer. Try again.",
+};
+
+/**
+ * `POST /api/coach` — body `{ question, context, history }`. Only for
+ * signed-in Clerk users: the Bearer token is verified exactly as for backups,
+ * then the per-user limiter runs, the body is capped at 64 KB, and the
+ * snapshot/question are rebuilt by `sanitizeCoachRequest` before Gemini is
+ * called with the `GEMINI_API_KEY` secret. Success: `{ text, model }`.
+ */
+export async function handleCoach(request: Request, env: Env, deps: WorkerDeps): Promise<Response> {
+  const method = request.method.toUpperCase();
+  if (method !== "POST") {
+    return json({ error: "method_not_allowed", message: "Use POST." }, 405, { allow: "POST" });
+  }
+  const token = /^Bearer\s+(.+)$/i.exec(request.headers.get("authorization") ?? "")?.[1]?.trim() ?? "";
+  if (!token) return fail(401, "unauthorized", "Sign in to talk to your coach.");
+  const verified = await verifyClerkToken(token, env, deps);
+  if (!verified.ok) {
+    const message =
+      verified.error === "not_configured"
+        ? "The AI coach is not set up yet: CLERK_ISSUER must be the Clerk instance URL."
+        : verified.message;
+    return fail(verified.status, verified.error, message);
+  }
+
+  const raw = await request.text();
+  if (new TextEncoder().encode(raw).length > MAX_COACH_BODY) {
+    return fail(413, "too_large", "That message is too large. Keep questions under 600 characters.");
+  }
+  let body: unknown = null;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    body = null;
+  }
+  const clean = sanitizeCoachRequest(body);
+  if (!clean) {
+    return fail(400, "bad_request", "Ask a question between 1 and 600 characters.");
+  }
+
+  if (coachRateLimited(verified.sub, deps.now())) {
+    return fail(429, "rate_limited", "Too many messages. Try again in a few minutes.");
+  }
+
+  const apiKey = resolveGeminiKey(env);
+  if (!apiKey) return fail(503, "missing_key", COACH_ERROR_MESSAGES.missing_key);
+
+  const systemPrompt = buildCoachPrompt(clean.context);
+  const result = await callGemini(
+    apiKey,
+    systemPrompt,
+    clean.history,
+    clean.question,
+    (input, init) => deps.fetch(String(input), init),
+  );
+  if (!result.ok) return fail(result.status, result.code, COACH_ERROR_MESSAGES[result.code]);
+  return json({ text: result.text, model: result.model });
+}
+
 export async function handle(request: Request, env: Env, deps: Partial<WorkerDeps> = {}): Promise<Response> {
   const d: WorkerDeps = {
     fetch: deps.fetch ?? ((input, init) => fetch(input, init)),
@@ -627,6 +772,7 @@ export async function handle(request: Request, env: Env, deps: Partial<WorkerDep
   };
   const url = new URL(request.url);
   if (url.pathname === "/api/backup") return handleBackup(request, env, d);
+  if (url.pathname === "/api/coach") return handleCoach(request, env, d);
   if (url.pathname === "/api/winter-arc") return handleArc(request, env, d);
   if (url.pathname.startsWith("/api/")) return fail(404, "not_found", "Unknown API route.");
   if (env.ASSETS) return env.ASSETS.fetch(request);
