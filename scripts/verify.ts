@@ -1158,6 +1158,18 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
   const split = splitSessionHistory(mixed);
   const sessionTypes = readFileSync("src/types.ts", "utf8");
   check("A finished yoga session is saved as yoga, and sessions saved before that are recognised by their poses", isYogaSession(flowSession) && isYogaSession(poseSession) && isYogaSession(legacyFlow) && !isYogaSession(gymSession) && !isYogaSession(gymHolds) && !isYogaSession(gymWithPose) && !isYogaSession(ys("e", "2026-12-01", "Empty", [])) && (sessionTypes.match(/division\?: TrainingDivision;/g) ?? []).length === 2 && training.includes("...(yoga ? { division: \"yoga\" as const } : {}),") && training.includes('// Every flow is a yoga session, so it is saved to Yoga\'s history, not the gym logbook.') && training.includes("...(cleaned.division ? { division: cleaned.division } : {}),") && training.includes("const sessionHistory = useMemo(() => splitSessionHistory(state.workouts), [state.workouts]);"));
+  const sessionsSrc = readFileSync("src/lib/sessions.ts", "utf8");
+  // an old custom-flow session whose pose id has since left the library still counts as yoga; a gym session does not
+  const legacyUnknownPose = ys("yo4", "2026-12-19", "Old stretch", [{ exerciseId: "cat-cow", sets: [] }, { exerciseId: "pigeon-pose", sets: [] }], { startedAt: 150 });
+  const gymUnknownOnly = ys("gym4", "2026-12-18", "Old gym session", [{ exerciseId: "cut-a", sets: [] }], { startedAt: 120 });
+  const markedGym = ys("gym5", "2026-12-17", "Marked gym", yogaMoves, { division: "gym", startedAt: 110 });
+  const legacySplit = splitSessionHistory([legacyUnknownPose, gymUnknownOnly, markedGym, gymSession]);
+  check("An old custom-flow session with a pose no longer in the library still lands in Yoga, and unknown gym moves stay in the gym", isYogaSession(legacyUnknownPose) && !isYogaSession(gymUnknownOnly) && !isYogaSession(markedGym)
+    && legacySplit.yoga.map((w) => w.id).join(",") === "yo4" && legacySplit.gym.map((w) => w.id).join(",") === "gym1,gym4,gym5"
+    && !isYogaSession(ys("empty", "2026-12-16", "Empty", []))
+    && !isYogaSession(ys("unknown", "2026-12-15", "Unknown", [{ exerciseId: "nope", sets: [] }]))
+    && sessionsSrc.includes("if (session.division) return session.division === \"yoga\";")
+    && sessionsSrc.includes("else if (EXERCISE_MAP[move.exerciseId]) return false;"));
   check("Session history splits cleanly into gym and yoga: each session lands in exactly one, newest first, none dropped", split.gym.map((w) => w.id).join(",") === "gym1,gym2,gym3" && split.yoga.map((w) => w.id).join(",") === "yo1,yo3,yo2" && split.gym.length + split.yoga.length === mixed.length && sortSessions(mixed).map((w) => w.id).join(",") === "gym1,yo1,yo3,yo2,gym2,gym3" && splitSessionHistory([]).gym.length === 0 && splitSessionHistory([]).yoga.length === 0 && split.yoga.every((w) => isYogaSession(w)) && split.gym.every((w) => !isYogaSession(w)));
   check("The yoga logbook counts poses instead of kilos, opens each session to every pose and hold, and has its own empty text", (() => {
     const yHtml = renderToStaticMarkup(createElement(LogbookBody, { sessions: [flowSession, legacyFlow], variant: "yoga" }));
@@ -1206,7 +1218,8 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
       && plain.includes("**Yoga session history** panel shows the newest five finished yoga sessions")
       && plain.includes("**Open the yoga logbook** opens the **Yoga logbook**")
       && plain.includes("counting poses and sets instead of kilos (no volume)")
-      && plain.includes("Yoga sessions finished before this split are recognised as yoga when every move in them is a yoga pose");
+      && plain.includes("Yoga sessions finished before this split are recognised as yoga when every move in them that is still in the library is a yoga pose")
+      && plain.includes("A move that has since left the library (a dropped pose from an old custom flow, say) is skipped rather than counted against the session, and a session saved with a division always goes by that mark.");
   })());
   check("A long workout log is kept whole on this device and in the email backup, and backups can carry thousands of sessions", (() => {
     const workouts: WorkoutSession[] = Array.from({ length: 600 }, (_, i) => ({

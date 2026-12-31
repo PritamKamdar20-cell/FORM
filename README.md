@@ -116,7 +116,10 @@ count and the **Logbook** never list them. Under Yoga, the **Yoga session histor
 the newest five finished yoga sessions, and **Open the yoga logbook** opens the **Yoga logbook**:
 the same month-grouped log, counting poses and sets instead of kilos (no volume), with each
 session opening to its poses and holds. Yoga sessions finished before this split are recognised
-as yoga when every move in them is a yoga pose, so they move to the yoga logbook by themselves.
+as yoga when every move in them that is still in the library is a yoga pose, so they move to
+the yoga logbook by themselves. A move that has since left the library (a dropped pose from an
+old custom flow, say) is skipped rather than counted against the session, and a session saved
+with a division always goes by that mark.
 
 Finished sessions are only removed when you delete them. Every row in the logbook and in the
 **Session history** panel has a delete button (the trash icon); it asks for confirmation first,
