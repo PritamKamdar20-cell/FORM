@@ -1,6 +1,6 @@
 # Pull request: Winter Arc from YouTube every month, forever season records, and viewer-challenge picks
 
-**Branch:** `main` (23 commits on top of `e7d294b`; bundle `form-main.bundle` is at `c1b20ba`)
+**Branch:** `main` (25 commits on top of `e7d294b`; bundle `form-main.bundle` is at `2d548a5`, sha256 `3c51db43fbb0912c…`)
 
 ## Title
 
@@ -33,6 +33,30 @@ Winter Arc: automatic monthly YouTube picks, a record kept for every season, and
 23. `c1b20ba` Keep Winter Arc feedback until 31 March after the season, then clear it for the whole season
 
 ## What changes
+
+### Forever training log, redesigned live session, delete saved sessions (`2d548a5`)
+
+- **Log kept for good:** `state.workouts` is never trimmed on the device or in the email
+  backup. The Session history panel on Training shows the newest five; **Open the logbook**
+  opens the new **Logbook** (`src/components/SessionLogbook.tsx`), listing every finished
+  session grouped by month, newest first, with totals (sessions, sets, volume, logging
+  since). Opening a row reveals its moves and every set, including timed holds.
+- **Delete a saved session:** every row in the logbook and in the Session history panel has
+  a trash button. It asks for confirmation first ("Delete session", destructive), then
+  removes only that session from the device, the logbook and the backup.
+- **No adding moves mid-session:** the exercise picker and "Add another exercise" are gone
+  from the live session. While a session runs, the library shows **Session live** instead
+  of a start button; `selectExercise` only switches between moves already in the session.
+- **Next exercise:** **Previous** and **Next exercise** buttons step the logger through the
+  session's moves, name the neighbouring move and disable at the first / last move.
+- **Session redesign:** a dark ink console with live pulse, clock and running stats, a moves
+  rail beside the logger (a swipeable strip on tablet and phone), a paper-coloured logger
+  stage with numbered set pills, and a footer with a quiet Discard and a lime Finish.
+- **Backup capacity:** the Worker accepts backups up to 4 MB (was 512 KB) and, for files over
+  GitHub's 1 MB inline limit, re-reads the same file as raw bytes so a long log still loads.
+- Checks: `scripts/verify.ts` 337/337, `scripts/verify-backup.ts` 115/115 (including a 5,000
+  session round-trip over 1 MB), both typechecks clean, lint 0 errors, build OK; the delete
+  flow and logbook were exercised in Chromium at desktop and phone widths.
 
 ### Winter Arc feedback lasts until 31 March after the season (`c1b20ba`)
 
