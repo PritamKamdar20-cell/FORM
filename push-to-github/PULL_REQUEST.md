@@ -1,6 +1,6 @@
 # Pull request: Winter Arc from YouTube every month, forever season records, and viewer-challenge picks
 
-**Branch:** `main` (27 commits on top of `e7d294b`; bundle `form-main.bundle` is at `7fa854c`, sha256 `29e3117507963be2…`)
+**Branch:** `main` (29 commits on top of `e7d294b`; bundle `form-main.bundle` is at `b6a5115`, sha256 `33e02aecdb34dc9e…`)
 
 ## Title
 
@@ -34,7 +34,9 @@ Winter Arc: automatic monthly YouTube picks, a record kept for every season, and
 24. `2d548a5` Keep the training log for good, redesign the live session, add Previous/Next exercise and delete saved sessions
 25. `32581eb` Refresh the push bundle and pull request notes
 26. `7fa854c` Mirror the profile's name, birth date, gender, measurements, activity and goal to the signed-in account
-27. Refresh the push bundle and pull request notes (this commit, on top of `7fa854c`)
+27. `e01527f` Refresh the push bundle and pull request notes
+28. `b6a5115` Keep games, yoga and other activity history, grouped by month, with delete
+29. Refresh the push bundle and pull request notes (this commit, on top of `b6a5115`)
 
 ## What changes
 
@@ -66,6 +68,54 @@ Winter Arc: automatic monthly YouTube picks, a record kept for every season, and
 - **Not verified here:** the real `user.update` call against Clerk (no signed-in Clerk session in
   this workspace; sign-up stalls at Turnstile). The patch uses Clerk's client-writable
   `firstName`, `lastName` and `unsafeMetadata`.
+
+### Activity history for games, yoga and other activity (`b6a5115`)
+
+- **Request:** "Yoga, game and other activity history". Before this, Games, Yoga and Other
+  activity only listed today's entries; older entries counted in the week totals but were
+  invisible. Each division now has a **History** block under Today and a full-history dialog;
+  nothing trims `state.activities`.
+- **Bug fixed on the way:** `activityDivision` in `src/data/activities.ts` looked at the
+  entry's own id (`act_…`) instead of its preset id (`activityId`), so logged yoga and pilates
+  classes were filed under **Other activity**. It now accepts presets or entries and reads
+  `activityId` from logged entries, so yoga classes count in the Yoga division (week totals,
+  today's list and history).
+- **New files:** `src/lib/activityHistory.ts` (pure: dialog titles `Games history`,
+  `Yoga & pilates history`, `Other activity history`; empty-state lines; month key/label;
+  `activityDateText` → "Thu 31 Dec 2026"; `sortActivities` newest day first with same-day
+  ties broken by id; `groupActivitiesByMonth` with minutes and kcal per month) and
+  `src/components/ActivityHistory.tsx` (`ActivityHistoryPreview`, `ActivityHistoryBody`,
+  `ActivityHistoryDialog` on the wide Modal).
+- **UI:** under Today in Games / Yoga / Other activity — "History" head with
+  `N entries · X min · Y kcal`, the five newest entries from earlier days (never today's),
+  "Newest 5 from earlier days · all N entries kept for good" when there are more, and
+  **Open history** with the all-time count. The dialog shows Entries, Minutes, Energy,
+  Logging since, then month groups with per-month count and minutes and every entry (date,
+  name, `minutes · intensity · MET`, kcal). Trash on any row asks "Remove this activity?" with
+  the entry name and date, then removes that one entry, recalculates totals and the week and
+  says "Activity removed from your history." Today's rows use the same confirmation.
+- **Docs and tests:** README Training History paragraph; AGENTS.md section; `scripts/verify.ts`
+  357/357 (logged-entry division, month grouping and sums, date/month helpers, SSR of the
+  dialog body and the preview with no-delete/empty/today-only/many cases, ActivityLog source,
+  CSS incl. 560 px, coarse-pointer and reduced-motion rules, README). `verify-backup.ts`
+  115/115 unchanged. tsc app + worker clean, lint 14 warnings / 0 errors, build passes.
+- **Browser pass** (`/tmp/fcheck/ah1.mjs`, dev preview after HMR, seeded 14 activities: 8 games
+  incl. 2 today + 6 earlier over Dec/Nov/Oct, 3 yoga, 3 other; 1280 / 390 / 320):
+  - Games panel "History | 8 entries · 455 min · 3,308 kcal", five earlier rows newest first
+    with year, note "Newest 5 from earlier days · all 8 entries kept for good",
+    "Open history | 8"; dialog "Games history" totals ENTRIES 8 / MINUTES 455 /
+    ENERGY 3,308 kcal / LOGGING SINCE October 2026; months December 6 entries · 345 min,
+    November 1 · 70, October 1 · 40; 8 delete buttons; no card or page overflow.
+  - Deleting Squash (Mon 5 Oct 2026): confirm text shows the name and date; Cancel keeps 8;
+    Remove → 7 entries / 415 min / 2,928 kcal, October group gone, "LOGGING SINCE
+    November 2026", panel head and "Open history | 7" updated, the "more" note gone; after a
+    reload 13 entries are stored and `act_g8` is still absent.
+  - Yoga panel "3 entries · 180 min · 560 kcal" with Pilates and Yoga in the preview and the
+    dialog "Yoga & pilates history"; Other panel "3 entries · 130 min · 790 kcal" and dialog
+    "Other activity history" (Walking, brisk; Swimming, laps; Cycling, leisure).
+  - No dialog button under 28 px, no console or page errors at any of the three widths.
+- **Not verified here / not changed:** ad fill (needs approved zones), the live Worker/KV
+  picks, and real Clerk `user.update`. Backup stays 12 fields; `AppState.version` stays 6.
 
 ### Forever training log, redesigned live session, delete saved sessions (`2d548a5`)
 
@@ -271,5 +321,10 @@ Winter Arc: automatic monthly YouTube picks, a record kept for every season, and
 - Browser pass at 31 December 2026 with the API off: Today shows the
   refreshed built-in list (November 0/5, December 0/5, January and February
   locked), with the new YouTube links.
+- Activity history (31 December 2026, seeded 14 activities at 1280 / 390 / 320): panel,
+  dialog, user delete with Cancel/Remove, totals and reload persistence all pass (details in
+  the activity history section above).
+- Current suite: `bun run verify` 357/357, `bun run verify:backup` 115/115, tsc app + worker
+  clean, lint 14 warnings / 0 errors, build passes.
 - Not verified here: the live Worker/KV picks (no Cloudflare credentials in
   this workspace) and Adsterra fill (needs approved zones).
