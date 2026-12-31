@@ -1,6 +1,6 @@
 # Pull request: Winter Arc from YouTube every month, forever season records, and viewer-challenge picks
 
-**Branch:** `main` (33 commits on top of `e7d294b`; bundle `form-main.bundle` is at `4d350be`, sha256 `bf534f9b1bd7bd66…`)
+**Branch:** `main` (38 commits on top of `e7d294b`; bundle `form-main.bundle` is at `5c6d30f`, sha256 `51bee64af7322517…`)
 
 ## Title
 
@@ -41,8 +41,50 @@ Winter Arc: automatic monthly YouTube picks, a record kept for every season, and
 31. `ee4b17e` Keep finished yoga sessions in Yoga's own session history, never in the gym logbook
 32. `4d350be` Keep old custom-flow sessions in Yoga history even when a pose has left the library
 33. Refresh the push bundle and pull request notes (this commit, on top of `4d350be`)
+34. `f6bef1e` Refresh the push bundle and pull request notes
+35. `ffa9289` Add an AI Coach tab on Google Gemini with a signed-in Worker route
+36. `140880c` Show the Coach unavailable notice when no Worker answers, and read Worker error codes correctly
+37. `3502f87` Coach chat history (rename, pin/unpin confirm, delete) and food photo recognition via Gemini
+38. `5c6d30f` Unlimited coach chat history (no chat or message caps); document chat history and food photo in AGENTS.md
 
 ## What changes
+
+### AI Coach on Google Gemini (`ffa9289`, `140880c`)
+
+- New **Coach** tab between Training and About (six bottom tabs on phones). Signed-in Clerk users
+  ask questions through `POST /api/coach`; the Worker verifies the Clerk token, caps the body at
+  64 KB, allows 24 questions per 10 minutes per user and calls Gemini with the `GEMINI_API_KEY`
+  Worker secret (project `gen-lang-client-0864764097`). Without the secret the route answers 503
+  `missing_key`; errors map to `invalid_key`, `quota`, `blocked`, `timeout`, `upstream`. A
+  plain-text/HTML 404 or 5xx (local preview with no Worker) shows the Coach-unavailable notice.
+  The browser only ever sees `{ text, model }`; the snapshot shown under "What your coach knows"
+  is exactly what is sent. Not medical advice.
+
+### Coach chat history — unlimited (`3502f87`, `5c6d30f`)
+
+- Several saved conversations in `AppState.coachChats` (backup still **thirteen** fields, now
+  ending `coachChats`; an older single `coachChat` upgrades into one chat). History column with
+  **New chat** (lazy, saved on first question), inline **Rename**, **Pin** (immediate) and
+  **Unpin** (asks for confirmation), **Delete chat** (asks for confirmation), and a **Chats**
+  toggle on screens ≤900px. Chat history sent with a question stays limited to the last 8 turns.
+- **No cap** on the number of chats or messages per chat in the browser, the backup or the
+  Worker (`COACH_CHATS_MAX`, `COACH_CHAT_MAX`, `COACH_BACKUP_CHAT_MAX` removed; single-message
+  text still capped at 4,000 characters). Only localStorage space and the Worker's 4 MB backup
+  `PUT` bound how much fits; over 4 MB the backup card shows "This backup is too large to save
+  (the limit is 4 MB)." The Worker's `cleanCoachChats` mirrors the client sanitizer.
+
+### Food photo recognition (`3502f87`)
+
+- **Nutrition → Add food → Food photo**: a signed-in user takes or chooses a JPEG/PNG/WebP
+  photo; the browser shrinks it to a ≤1024 px JPEG and posts `{ image, note? }` to
+  `POST /api/food-photo` (`worker/foodPhoto.ts`). The Worker checks the Clerk token, caps the
+  body at ~2.1 MB and the image data URL at 2 MB, allows 12 photos per 10 minutes per user (a
+  separate limiter from the Coach) and asks Gemini (`GEMINI_API_KEY`, `inlineData` + JSON
+  reply) for up to 12 foods with serving, calories (1–3000) and macros (0–300 g). The reply is
+  parsed and clamped on the server; 422 `no_food` when nothing is recognised; the photo is never
+  stored. The review list lets the user untick, rename, edit, rescale (0.5–10×) or remove rows
+  before **Add N to <Meal>**. Signed out, the tab shows **Sign in to identify food from a photo**
+  with a link to Profile; without a Worker it shows **Photo recognition not available here**.
 
 ### Profile mirrored onto the signed-in account (`7fa854c`)
 
