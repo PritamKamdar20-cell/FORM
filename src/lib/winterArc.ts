@@ -1,4 +1,4 @@
-import type { AppState, ArcSeasonRecord } from "../types";
+import type { AppState, ArcFeedback, ArcSeasonRecord } from "../types";
 import { picksCount, type WinterArcPick, type WinterArcPicks } from "./arcPicks";
 import {
   WINTER_ARC_EDITIONS,
@@ -9,6 +9,7 @@ import {
   arcPickKey,
   arcSeasonKeyOk,
   challengesForMonth,
+  sanitizeArcFeedback,
   isArcPickTickKey,
   winterArcCompleteOpen,
   winterArcEditionFor,
@@ -90,6 +91,8 @@ export interface WinterArcRecordRow {
   completed: boolean;
   tried: number;
   total: number;
+  /** What the user said changed after completing challenges (or the whole arc), oldest first. */
+  feedback: ArcFeedback[];
 }
 
 /** The automatic season's challenges: every pick, in season order (November first), with its 1–5 slot in its month. */
@@ -295,7 +298,11 @@ export function arcRecordFor(
   return { done, total, complete: saved[arcCompleteKey(season)] === true, auto };
 }
 
-/** `records` with the season's record stored; the same object when it already matches. */
+/**
+ * `records` with the season's record stored; the same object when it already
+ * matches. Feedback saved on the season's record is always carried over: the
+ * counts are rebuilt from ticks, the feedback is not.
+ */
 export function withArcRecord(
   records: Record<string, ArcSeasonRecord> | undefined,
   season: string,
@@ -304,10 +311,44 @@ export function withArcRecord(
   const current = records ?? {};
   if (!record) return current;
   const prev = current[season];
-  if (prev && prev.done === record.done && prev.total === record.total && prev.complete === record.complete && prev.auto === record.auto) {
+  const kept: ArcSeasonRecord = prev?.feedback?.length ? { ...record, feedback: prev.feedback } : record;
+  if (prev && prev.done === kept.done && prev.total === kept.total && prev.complete === kept.complete && prev.auto === kept.auto && prev.feedback === kept.feedback) {
     return current;
   }
-  return { ...current, [season]: record };
+  return { ...current, [season]: kept };
+}
+
+/**
+ * `records` with one feedback entry added to the season's record (replacing an
+ * earlier entry for the same tick). The season needs a record already — the
+ * tick that opens the feedback prompt writes it — so unknown seasons are left
+ * alone. The entry is sanitized like everything else loaded from saved data.
+ */
+export function addArcFeedback(
+  records: Record<string, ArcSeasonRecord> | undefined,
+  season: string,
+  entry: ArcFeedback,
+): Record<string, ArcSeasonRecord> {
+  const current = records ?? {};
+  const prev = current[season];
+  if (!prev) return current;
+  const feedback = sanitizeArcFeedback([...(prev.feedback ?? []).filter((f) => f.key !== entry.key), entry], season);
+  if (feedback.length === 0) return current;
+  return { ...current, [season]: { ...prev, feedback } };
+}
+
+/**
+ * A short label for a feedback entry's tick key: "Whole arc" for the season
+ * marker, "February challenge 3" for an automatic pick slot, or the hand-picked
+ * slug in sentence case ("Journaling").
+ */
+export function arcFeedbackLabel(key: string): string {
+  const rest = key.includes(":") ? key.slice(key.indexOf(":") + 1) : key;
+  if (rest === "arc-complete") return "Whole arc";
+  const pick = /^pick-(november|december|january|february)-([1-5])$/.exec(rest);
+  if (pick) return `${pick[1][0].toUpperCase()}${pick[1].slice(1)} challenge ${pick[2]}`;
+  const words = rest.replace(/-/g, " ").trim();
+  return words ? words[0].toUpperCase() + words.slice(1) : "Challenge";
 }
 
 /**
@@ -342,9 +383,10 @@ export function winterArcRecord(
     const doc = docs.get(season);
     const rec = kept[season];
     const marked = saved[arcCompleteKey(season)] === true;
+    const feedback = rec?.feedback ?? [];
     if (doc) {
       const { tried, total } = autoTally(season, doc, saved);
-      rows.push({ season, theme: edition?.theme ?? AUTO_ARC_THEME, completed: marked, tried, total });
+      rows.push({ season, theme: edition?.theme ?? AUTO_ARC_THEME, completed: marked, tried, total, feedback });
     } else if (rec) {
       // The stored record is what the season finished with: it outlives the picks in KV.
       rows.push({
@@ -353,6 +395,7 @@ export function winterArcRecord(
         completed: rec.complete || marked,
         tried: rec.done,
         total: rec.total,
+        feedback,
       });
     } else if (edition) {
       rows.push({
@@ -361,6 +404,7 @@ export function winterArcRecord(
         completed: marked,
         tried: edition.challenges.filter((c) => saved[arcChallengeKey(edition, c)] === true).length,
         total: edition.challenges.length,
+        feedback,
       });
     }
   }

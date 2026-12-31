@@ -202,6 +202,46 @@ check("cleanData keeps only well-formed Winter Arc records (season keys like 202
   const rec = d ? (d as Record<string, unknown>).arcRecords as Record<string, Record<string, unknown>> : {};
   return !!d && JSON.stringify(Object.keys(rec)) === JSON.stringify(["2026–27", "2025–26", "2029–30"]) && JSON.stringify(rec["2026–27"]) === JSON.stringify({ done: 20, total: 20, complete: true, auto: true }) && JSON.stringify(rec["2025–26"]) === JSON.stringify({ done: 4, total: 19, complete: false, auto: false }) && JSON.stringify(rec["2029–30"]) === JSON.stringify({ done: 2, total: 12, complete: false, auto: false }) && !JSON.stringify(d).includes("dQw4w9WgXcQ");
 })());
+check("cleanData keeps Winter Arc feedback on the season's record: known changes only, trimmed note capped at 280, season-prefixed tick keys, latest per key, junk dropped, no video ids", (() => {
+  const { arcRecords: _rec, ...base } = backupData(sampleState());
+  const d = cleanData({
+    ...base,
+    arcRecords: {
+      "2026–27": {
+        done: 2,
+        total: 20,
+        complete: true,
+        auto: true,
+        videoId: "dQw4w9WgXcQ",
+        feedback: [
+          { key: "2026–27:arc-complete", changes: ["Better sleep", "Fitter or stronger", "Nope", "Better sleep"], note: "  Slept   better  ", at: 1790000000000 },
+          { key: "2026–27:pick-february-3", changes: ["More energy"], note: "", at: -5 },
+          { key: "2026–27:pick-january-2", changes: [], note: "   ", at: 5 },
+          { key: "2025–26:arc-complete", changes: ["More energy"], note: "", at: 5 },
+          { key: "2026–27:has_underscore", changes: ["More energy"], note: "", at: 5 },
+          { key: "2026–27:arc-complete", changes: ["Better mood"], note: "x".repeat(400), at: 7 },
+        ],
+      },
+      "2025–26": { done: 2, total: 20, complete: false, auto: false, feedback: [{ key: "bad", changes: ["More energy"], note: "", at: 1 }] },
+    },
+  });
+  const rec = d ? (d as Record<string, unknown>).arcRecords as Record<string, Record<string, unknown>> : {};
+  const want = [
+    { key: "2026–27:arc-complete", changes: ["Better mood"], note: "x".repeat(280), at: 7 },
+    { key: "2026–27:pick-february-3", changes: ["More energy"], note: "", at: 0 },
+  ];
+  return !!d && JSON.stringify(rec["2026–27"].feedback) === JSON.stringify(want) && JSON.stringify(Object.keys(rec["2026–27"])) === JSON.stringify(["done", "total", "complete", "auto", "feedback"]) && JSON.stringify(rec["2025–26"]) === JSON.stringify({ done: 2, total: 20, complete: false, auto: false }) && !JSON.stringify(d).includes("dQw4w9WgXcQ") && !JSON.stringify(d).includes("Better sleep");
+})());
+check("cleanData caps a season's Winter Arc feedback at 40 entries and keeps records without feedback free of an empty feedback key", (() => {
+  const { arcRecords: _rec, ...base } = backupData(sampleState());
+  const many = Array.from({ length: 60 }, (_, i) => ({ key: `2026–27:slug-${i}`, changes: ["More energy"], note: "", at: i + 1 }));
+  const d = cleanData({ ...base, arcRecords: { "2026–27": { done: 1, total: 20, complete: false, auto: true, feedback: many } } });
+  const rec = d ? (d as Record<string, unknown>).arcRecords as Record<string, Record<string, unknown>> : {};
+  const list = Array.isArray(rec["2026–27"]?.feedback) ? (rec["2026–27"].feedback as { key: string }[]) : [];
+  const plain = cleanData({ ...base, arcRecords: { "2026–27": { done: 1, total: 20, complete: false, auto: true, feedback: [{ key: "bad", changes: [], note: "", at: 1 }] } } });
+  const plainRec = plain ? (plain as Record<string, unknown>).arcRecords as Record<string, Record<string, unknown>> : {};
+  return list.length === 40 && list[0]?.key === "2026–27:slug-0" && list[39]?.key === "2026–27:slug-39" && JSON.stringify(plainRec["2026–27"]) === JSON.stringify({ done: 1, total: 20, complete: false, auto: true });
+})());
 check("cleanData keeps only well-formed Winter Arc ticks and drops junk (including old Arc Scout pick keys)", (() => {
   const { arcChallenges: _arc, ...base } = backupData(sampleState());
   const d = cleanData({
@@ -360,7 +400,15 @@ check("cleanData rejects missing or misshapen fields", cleanData(null) === null 
   check("canonicalJson ignores key order but not values", canonicalJson({ b: 1, a: [2, { d: 4, c: 3 }] }) === canonicalJson({ a: [2, { c: 3, d: 4 }], b: 1 }) && canonicalJson({ a: 1 }) !== canonicalJson({ a: 2 }));
   const restored = stateFromBackup(data as BackupData, emptyState);
   check("stateFromBackup restores every log, the profile, Winter Arc ticks and records", restored.profile?.name === "Asha Rao" && restored.onboarded && restored.food.length === 1 && restored.water["2026-12-25"] === 750 && restored.workouts.length === 1 && restored.plans.length === 1 && restored.activities.length === 1 && JSON.stringify(restored.pins) === JSON.stringify(["football", "walk"]) && restored.flows.length === 1 && restored.flows[0].name === "Morning stretch" && JSON.stringify(restored.flows[0].exercises) === JSON.stringify(["yoga-mountain", "cat-cow", "yoga-fold"]) && JSON.stringify(restored.arcChallenges) === JSON.stringify({ [ARC_TICK]: true }) && JSON.stringify(restored.arcRecords) === JSON.stringify({ "2026–27": { done: 3, total: 20, complete: false, auto: true } }) && restored.active?.title === "Push" && restored.version === 6);
-  check("an older backup without Winter Arc fields restores with empty ticks and records, and junk ticks, junk records or stray arcPicks are dropped on load", (() => {
+  check("Backup round-trips Winter Arc feedback inside arcRecords (still twelve fields) and older records without feedback load unchanged", (() => {
+  const records = { "2026–27": { done: 2, total: 20, complete: true, auto: true, feedback: [{ key: "2026–27:arc-complete", changes: ["Better sleep"], note: "Slept better", at: 9 }, { key: "2026–27:pick-february-3", changes: ["More energy", "Sharper focus"], note: "", at: 10 }] } };
+  const data = backupData(sampleState({ arcRecords: records }));
+  const cleaned = cleanData(data);
+  const restored = cleaned ? stateFromBackup(cleaned as BackupData, emptyState) : null;
+  const old = stateFromBackup({ ...(data as BackupData), arcRecords: { "2026–27": { done: 3, total: 20, complete: false, auto: true } } } as BackupData, emptyState);
+  return JSON.stringify(Object.keys(data)) === JSON.stringify(TWELVE_FIELDS) && !!restored && JSON.stringify(restored.arcRecords) === JSON.stringify(records) && !!old && JSON.stringify(old.arcRecords) === JSON.stringify({ "2026–27": { done: 3, total: 20, complete: false, auto: true } }) && !("feedback" in old.arcRecords["2026–27"]);
+})());
+check("an older backup without Winter Arc fields restores with empty ticks and records, and junk ticks, junk records or stray arcPicks are dropped on load", (() => {
     const old = stateFromBackup({ ...(data as BackupData), arcChallenges: undefined, arcRecords: undefined } as unknown as BackupData, emptyState);
     const dirty = stateFromBackup({ ...(data as BackupData), arcChallenges: { "2026–27:not-a-challenge": true, "2025–26:six-am-reset": true, junk: true }, arcRecords: { "2026–27": { done: 9, total: 20, complete: true, auto: true, videoId: "dQw4w9WgXcQ" }, "bad": { done: 1, total: 2, complete: true, auto: false }, "2025–26": { done: 99, total: 19, complete: "yes", auto: 1 } }, arcPicks: [{ monthKey: "2026–27:november", videoId: "dQw4w9WgXcQ", title: "x", channel: "y", task: "z", addedAt: 1 }] } as unknown as BackupData, emptyState);
     return JSON.stringify(old.arcChallenges) === "{}" && JSON.stringify(old.arcRecords) === "{}" && !("arcPicks" in old) && JSON.stringify(dirty.arcChallenges) === "{}" && JSON.stringify(dirty.arcRecords) === JSON.stringify({ "2026–27": { done: 9, total: 20, complete: true, auto: true }, "2025–26": { done: 19, total: 19, complete: false, auto: false } }) && !JSON.stringify(dirty).includes("dQw4w9WgXcQ") && !("arcPicks" in dirty);

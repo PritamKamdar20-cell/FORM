@@ -231,6 +231,22 @@ export interface ArcSeasonRecord {
   complete: boolean;
   /** True when the season's list came from automatic YouTube picks (so it is not in the hand-picked data). */
   auto: boolean;
+  /** Optional feedback written when a challenge was marked complete: what changed for the user. */
+  feedback?: ArcFeedback[];
+}
+
+/**
+ * What the user said changed after completing a Winter Arc challenge (or the
+ * whole arc): picked changes plus an optional note, stored with the season's
+ * record. `key` is the tick it was written for ("2026–27:pick-february-3" or
+ * "2026–27:arc-complete"), never a video id.
+ */
+export interface ArcFeedback {
+  key: string;
+  changes: string[];
+  note: string;
+  /** When it was saved (epoch ms). */
+  at: number;
 }
 
 export type ExerciseGroup = "push" | "pull" | "legs" | "core" | "cardio" | "mobility" | "yoga";

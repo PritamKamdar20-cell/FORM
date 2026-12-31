@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Check, Snowflake } from "lucide-react";
 import type { AppState, ArcSeasonRecord } from "../types";
 import { fetchAllArcPicks, type WinterArcPicks } from "../lib/arcPicks";
-import { winterArcRecord } from "../lib/winterArc";
+import { arcFeedbackLabel, winterArcRecord } from "../lib/winterArc";
 
 /**
  * Profile card: one row for every Winter Arc season, newest first, labelled by
@@ -14,7 +14,10 @@ import { winterArcRecord } from "../lib/winterArc";
  * complete on Today (from 18 February to the last day of February) is flagged
  * as a completed challenge. Seasons picked automatically from YouTube
  * (`/api/winter-arc?season=all`) count their pick ticks; the hand-picked
- * editions fill in when the Worker has no picks for a season.
+ * editions fill in when the Worker has no picks for a season. When the user
+ * answered the feedback prompt after marking a challenge (or the whole arc)
+ * complete, their answers are listed under the season: the challenge label,
+ * the picked changes and any note.
  */
 export function WinterRecordCard({
   state,
@@ -41,18 +44,42 @@ export function WinterRecordCard({
       <ul className="winter-record__list">
         {rows.map((row) => (
           <li key={row.season} className={row.completed ? "is-complete" : ""}>
-            <span className="winter-record__icon" aria-hidden="true">
-              {row.completed ? <Check size={14} /> : <Snowflake size={14} />}
-            </span>
-            <div className="winter-record__copy">
-              <strong>Winter Arc {row.season}</strong>
-              <small>
-                {row.completed
-                  ? `Challenge completed · ${row.tried} of ${row.total} completed`
-                  : `${row.tried} of ${row.total} challenges completed`}
-              </small>
+            <div className="winter-record__row">
+              <span className="winter-record__icon" aria-hidden="true">
+                {row.completed ? <Check size={14} /> : <Snowflake size={14} />}
+              </span>
+              <div className="winter-record__copy">
+                <strong>Winter Arc {row.season}</strong>
+                <small>
+                  {row.completed
+                    ? `Challenge completed · ${row.tried} of ${row.total} completed`
+                    : `${row.tried} of ${row.total} challenges completed`}
+                </small>
+              </div>
+              {row.completed && <em className="winter-record__tag">Completed</em>}
             </div>
-            {row.completed && <em className="winter-record__tag">Completed</em>}
+            {row.feedback.length > 0 && (
+              <div className="winter-record__feedback">
+                <span className="winter-record__feedback-title">What changed</span>
+                <ul aria-label={`What changed in Winter Arc ${row.season}`}>
+                  {row.feedback.map((f) => (
+                    <li key={f.key} className="winter-record__fb">
+                      <em className="winter-record__fb-label">{arcFeedbackLabel(f.key)}</em>
+                      {f.changes.length > 0 && (
+                        <span className="winter-record__changes">
+                          {f.changes.map((change) => (
+                            <span key={change} className="winter-record__change">
+                              {change}
+                            </span>
+                          ))}
+                        </span>
+                      )}
+                      {f.note && <p className="winter-record__fb-note">{f.note}</p>}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </li>
         ))}
       </ul>

@@ -4,14 +4,23 @@ import type { PageAPI } from "../lib/pageTypes";
 import type { ConfirmOptions } from "../lib/confirm";
 import { BrandGlyph } from "./BrandGlyph";
 import {
+  arcCompleteKey,
   challengeSearchUrl,
   challengeUrl,
   winterArcSeasonStarting,
   winterArcStatus,
   type WinterArcMonthId,
 } from "../data/winterArc";
-import { arcRecordFor, setArcComplete, toggleArcChallenge, withArcRecord, winterArcView } from "../lib/winterArc";
+import {
+  addArcFeedback,
+  arcRecordFor,
+  setArcComplete,
+  toggleArcChallenge,
+  withArcRecord,
+  winterArcView,
+} from "../lib/winterArc";
 import { fetchArcPicks, type WinterArcPicks } from "../lib/arcPicks";
+import { ArcFeedbackDialog, type ArcFeedbackDraft } from "./ArcFeedbackDialog";
 
 type Confirm = (options: ConfirmOptions) => Promise<boolean>;
 
@@ -52,6 +61,11 @@ function shortDay(key: string): string {
  * Each season's counts are also copied into `state.arcRecords` (labelled by its
  * season, e.g. "2026–27"): counts only, never a video, kept for good so the
  * Profile record stays after the picks have gone from the server.
+ *
+ * Marking a challenge (or the whole arc) complete then asks what changed:
+ * `ArcFeedbackDialog` opens once per tick, unless feedback for that tick is
+ * already saved, and the answer is stored on the season's record
+ * (`arcRecords[season].feedback`). Skip saves nothing.
  */
 export function WinterArcCard({ state, update, now, confirm, picks: fixedPicks }: Props) {
   // The day the card is showing. Fixed when the card mounts (or passed in by a
@@ -96,6 +110,10 @@ export function WinterArcCard({ state, update, now, confirm, picks: fixedPicks }
 
   const seasonLabel = edition?.season ?? (inSeason ? status.season.key : status.next.key);
 
+  /** The tick that was just marked complete, waiting for optional feedback. */
+  const [prompt, setPrompt] = useState<{ key: string; challenge: string | null; season: string } | null>(null);
+  const hasFeedback = (season: string, key: string) => !!state.arcRecords?.[season]?.feedback?.some((f) => f.key === key);
+
   /**
    * Tick or untick a challenge only after the user confirms; Cancel leaves
    * progress as it was. Ticking opens only on 18 February (until the season
@@ -123,6 +141,8 @@ export function WinterArcCard({ state, update, now, confirm, picks: fixedPicks }
         arcRecords: withArcRecord(s.arcRecords, seasonLabel, arcRecordFor(seasonLabel, picks, arcChallenges)),
       };
     });
+    // Ask what changed once per completed challenge; unticking never asks.
+    if (!tried && !hasFeedback(seasonLabel, key)) setPrompt({ key, challenge: title, season: seasonLabel });
   };
 
   /** Mark this season complete, or undo that, only after the user confirms. */
@@ -155,6 +175,27 @@ export function WinterArcCard({ state, update, now, confirm, picks: fixedPicks }
         arcRecords: withArcRecord(s.arcRecords, seasonLabel, arcRecordFor(seasonLabel, picks, arcChallenges)),
       };
     });
+    // Ask what changed over the whole arc once, when it is marked complete (not when undone).
+    const completeKey = arcCompleteKey(seasonLabel);
+    if (complete && !hasFeedback(seasonLabel, completeKey)) {
+      setPrompt({ key: completeKey, challenge: null, season: seasonLabel });
+    }
+  };
+
+  /** Save the feedback on the season's record (the tick above already wrote it). */
+  const saveFeedback = (draft: ArcFeedbackDraft) => {
+    const at = prompt;
+    setPrompt(null);
+    if (!at) return;
+    update((s) => ({
+      ...s,
+      arcRecords: addArcFeedback(s.arcRecords, at.season, {
+        key: at.key,
+        changes: draft.changes,
+        note: draft.note,
+        at: Date.now(),
+      }),
+    }));
   };
 
   const pickMonth = (id: WinterArcMonthId) => setMonth(id);
@@ -376,6 +417,15 @@ export function WinterArcCard({ state, update, now, confirm, picks: fixedPicks }
             : `${edition ? `List last checked against YouTube on ${shortDay(edition.refreshed)}. ` : ""}A new edition is added every November around that winter&rsquo;s trend, and each month&rsquo;s list is refreshed as new videos drop. Ticking opens on 18 February, at the end of the arc. Nothing here is medical advice.`}
         </p>
       </footer>
+      {prompt && (
+        <ArcFeedbackDialog
+          key={prompt.key}
+          season={prompt.season}
+          challenge={prompt.challenge}
+          onSave={saveFeedback}
+          onSkip={() => setPrompt(null)}
+        />
+      )}
     </section>
   );
 }

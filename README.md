@@ -114,14 +114,30 @@ edition in `src/data/winterArc.ts` instead.
   a completed challenge (key `season:arc-complete`, kept beside that season's ticks) and shows an
   Undo button until the season closes; Cancel or Escape leaves everything unchanged. Each season
   needs its own mark, so every year is recorded separately and a new season starts unmarked.
+- **Feedback after completing a challenge.** As soon as you tick a challenge, and again when you
+  mark the whole arc complete, an optional dialog asks **What changed after completing this
+  challenge?** (or "What changed over Winter Arc 2026–27?" for the whole arc). Pick any of the
+  eight quick changes (More energy, Better sleep, Sharper focus, Better mood, Fitter or stronger,
+  More confident, More disciplined, Less screen time), add a note of up to 280 characters, then
+  press Save feedback; Skip, Escape, the close button and the backdrop close it and save nothing.
+  The prompt appears once per completed challenge (at most 40 entries a season), never when you
+  untick or undo, and is skipped if feedback for that tick is already saved. Each answer is saved
+  with the season's record as `arcRecords[season].feedback`, an entry `{ key, changes, note, at }`
+  where `key` is the tick it was written for (`2026–27:pick-february-3` or
+  `2026–27:arc-complete`) — still no video id or title. Unknown changes are dropped and the note
+  is trimmed on load and on backup, like every other saved field.
 - Profile has a **Winter Arc record** card listing every season, newest first. A season marked
   complete shows a tick, "Challenge completed · x of y tried" and a Completed tag; the others show
   how many of their challenges were completed. Automatic seasons count their pick ticks, so the
   record stays a count of completed challenges even though no video is ever saved in user data.
+  When feedback was saved for a season, it is listed under that season too: "What changed", the
+  challenge label ("February challenge 3", "Whole arc" or the hand-picked challenge name), the
+  picked change pills and any note.
 - Every season's record is kept **for good, labelled by its season** (for example
   "Winter Arc 2026–27"). The card copies each season's counts and completion mark into your saved
-  data as `arcRecords["2026–27"] = { done, total, complete, auto }` — whole counts only, never a
-  video id or title — as soon as the picks load and again on every tick or completion change. It
+  data as `arcRecords["2026–27"] = { done, total, complete, auto }` (plus the optional `feedback`
+  list above) — whole counts and your own feedback, never a video id or title — as soon as the
+  picks load and again on every tick or completion change. It
   syncs and backs up with everything else (the backup has twelve data fields), so a season stays
   listed in Profile with its counts even after its YouTube picks have expired from the Worker. When
   a season's picks are live they are counted directly; without picks the stored record is shown;

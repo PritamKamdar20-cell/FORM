@@ -37,11 +37,12 @@ import { FLOW_REST, FLOW_RESTS, MAX_FLOW_POSES, MAX_FLOWS, YOGA_POSES, flowMinut
 import { MAX_HOLD, MIN_HOLD, TIMED_SECONDS, clampHold, clockText, durationText, holdSeconds, holdStep, isTimedExercise, timedExerciseIds } from "../src/data/timed";
 import { MOVE_BASICS, SAFETY_OVERRIDES, avoidFor, hasOwnSafety, safetyFor } from "../src/data/safety";
 import { ACTIVITIES, ACTIVITY_KINDS, MAX_PINS, activitiesForDivision, activityDivision, activityKcal, canPinDivision, effectiveMet, orderByPins, sanitizePins, togglePin } from "../src/data/activities";
-import { WINTER_ARC_EDITIONS, WINTER_ARC_MONTHS, YOUTUBE_ID, arcChallengeKey, arcCompleteKey, arcChallengeKeys, arcPickKey, isArcPickTickKey, arcDateKey, arcDaysBetween, challengeSearchUrl, challengeUrl, challengesForMonth, latestWinterArcEdition, arcSeasonKeyOk, ARC_RECORD_MAX, sanitizeArcChallenges, sanitizeArcRecords, winterArcEdition, winterArcCompleteOpen, winterArcEditionFor, winterArcKey, winterArcSeasonStarting, winterArcStatus } from "../src/data/winterArc";
-import { arcRecordFor, arcSeasonTally, setArcComplete, toggleArcChallenge, withArcRecord, winterArcRecord, winterArcView } from "../src/lib/winterArc";
+import { WINTER_ARC_EDITIONS, WINTER_ARC_MONTHS, YOUTUBE_ID, arcChallengeKey, arcCompleteKey, arcChallengeKeys, arcPickKey, isArcPickTickKey, arcDateKey, arcDaysBetween, challengeSearchUrl, challengeUrl, challengesForMonth, latestWinterArcEdition, arcSeasonKeyOk, ARC_RECORD_MAX, ARC_FEEDBACK_CHANGES, ARC_FEEDBACK_NOTE_MAX, ARC_FEEDBACK_MAX, sanitizeArcFeedback, sanitizeArcChallenges, sanitizeArcRecords, winterArcEdition, winterArcCompleteOpen, winterArcEditionFor, winterArcKey, winterArcSeasonStarting, winterArcStatus } from "../src/data/winterArc";
+import { addArcFeedback, arcFeedbackLabel, arcRecordFor, arcSeasonTally, setArcComplete, toggleArcChallenge, withArcRecord, winterArcRecord, winterArcView } from "../src/lib/winterArc";
 import { fetchArcPicks, picksCount, sanitizeArcPicks, type WinterArcPicks } from "../src/lib/arcPicks";
 import { WinterArcCard } from "../src/components/WinterArcCard";
 import { WinterRecordCard } from "../src/components/WinterRecordCard";
+import { ArcFeedbackDialog } from "../src/components/ArcFeedbackDialog";
 import { MOTION, MUSCLE_SPOTS } from "../src/data/motion";
 import { COMMONS_PHOTOS, DB_PHOTOS, EXTRA_PHOTOS, FREE_EXERCISE_DB_BASE, mediaFor } from "../src/data/formMedia";
 import { ageHint, ageOf, ageOn, birthDateFromAge, parseBirthDate } from "../src/lib/age";
@@ -960,6 +961,81 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
   check("Ads: the popup uses its own 300×250 zone when set and otherwise the screen's banner zone; no zone at all means no popup", adsLib.includes('const own = adZone("popup");') && adsLib.includes('if (own) return { zone: own, size: "popup" };') && adsLib.includes("return zone ? { zone, size: screen } : null;"));
   check("Ads: quiet styling — top banner under the bar, bottom banner docked above the 62px bottom navigation bar up to 980px, page padding and toasts clear the dock only while it is shown, compact popup card; ads.css loads before responsive.css", adsCss.includes(".ad-slot--top {") && adsCss.includes(".ad-slot--bottom {") && adsCss.includes("position: fixed;") && adsCss.includes("bottom: calc(62px + env(safe-area-inset-bottom, 0px));") && adsCss.includes("z-index: 99;") && adsCss.includes(".shell:has(.ad-slot--bottom) .main {") && adsCss.includes("padding-bottom: calc(205px + env(safe-area-inset-bottom, 0px));") && adsCss.includes("padding-bottom: calc(166px + env(safe-area-inset-bottom, 0px));") && adsCss.includes(".shell:has(.ad-slot--bottom) .toast {") && adsCss.includes("bottom: calc(198px + env(safe-area-inset-bottom, 0px));") && adsCss.includes("bottom: calc(158px + env(safe-area-inset-bottom, 0px));") && adsCss.includes(".ad-slot--mobile:not(.ad-slot--bottom)") && adsCss.includes("margin-left: calc(50% - 50vw);") && adsCss.includes(".ad-pop__card {") && adsCss.includes(".ad-pop__cancel {") && !adsCss.includes(".ad-pref__toggle") && adsCss.includes(".ad-pref__note") && indexCss.indexOf("./styles/ads.css") > indexCss.indexOf("./styles/about.css") && indexCss.indexOf("./styles/ads.css") < indexCss.indexOf("./styles/responsive.css"));
   check("README explains Adsterra setup and placements: top banner under the nav, bottom banner above the mobile bottom bar, opening popup with Cancel, the three VITE_ names, Cloudflare build variables and no way to hide ads", readme.includes("## Ads (Adsterra)") && readmeFlat.includes("VITE_ADSTERRA_BANNER_DESKTOP=your_728x90_zone_key") && readmeFlat.includes("VITE_ADSTERRA_BANNER_MOBILE=your_320x50_zone_key") && readmeFlat.includes("VITE_ADSTERRA_BANNER_POPUP=your_300x250_zone_key") && readmeFlat.includes("no pop-unders") && readmeFlat.includes("cannot be hidden") && readmeFlat.includes("Settings → Build → Build variables and secrets") && readmeFlat.includes("public/ad-frame.html") && readmeFlat.includes("**Opening popup**") && readmeFlat.includes("**Cancel**"));
+}
+
+// Winter Arc feedback: asked when a challenge (or the whole arc) is marked complete, saved on the season's record
+{
+  const season = "2026–27";
+  const keyFeb = `${season}:pick-february-3`;
+  const keyFeb5 = `${season}:pick-february-5`;
+  const longNote = "x".repeat(400);
+  const clean = sanitizeArcFeedback(
+    [
+      { key: "2026–27:arc-complete", changes: ["Better sleep", "Fitter or stronger", "Not a real change", "Better sleep"], note: "  Slept   better\nand woke up easier.  ", at: 1790000000000 },
+      { key: keyFeb, changes: ["More energy"], note: "", at: -5 },
+      { key: "2026–27:journaling", changes: [], note: "  Wrote every night  ", at: "x" },
+      { key: "2026–27:pick-february-4", changes: [], note: "   ", at: 1 },
+      { key: "2025–26:pick-february-3", changes: ["More energy"], note: "", at: 5 },
+      { key: "2026–27:abc_DEF", changes: ["More energy"], note: "", at: 5 },
+      { key: "2026–27:arc-complete", changes: ["Better mood"], note: "kept latest", at: 7 },
+      { key: keyFeb5, changes: [], note: longNote, at: 9 },
+      "junk",
+      null,
+    ],
+    season,
+  );
+  const expected = [
+    { key: "2026–27:arc-complete", changes: ["Better mood"], note: "kept latest", at: 7 },
+    { key: keyFeb, changes: ["More energy"], note: "", at: 0 },
+    { key: "2026–27:journaling", changes: [], note: "Wrote every night", at: 0 },
+    { key: keyFeb5, changes: [], note: "x".repeat(280), at: 9 },
+  ];
+  check("Feedback choices are the eight fixed changes (so saved feedback validates) and the note is capped at 280 characters", ARC_FEEDBACK_CHANGES.length === 8 && ARC_FEEDBACK_CHANGES.every((c) => typeof c === "string" && c.length > 3) && ARC_FEEDBACK_NOTE_MAX === 280 && ARC_FEEDBACK_MAX === 40);
+  check("sanitizeArcFeedback keeps well-formed feedback for the season: known changes only, note trimmed and capped, season-prefixed tick keys (never a video id), latest entry per key, empty entries and junk dropped", JSON.stringify(clean) === JSON.stringify(expected), JSON.stringify(clean).slice(0, 200));
+  check("sanitizeArcFeedback caps a season at 40 entries and ignores non-arrays", sanitizeArcFeedback(Array.from({ length: 60 }, (_, i) => ({ key: `2026–27:slug-${i}`, changes: ["More energy"], note: "", at: i + 1 })), season).length === 40 && sanitizeArcFeedback("nope", season).length === 0 && sanitizeArcFeedback([{ key: keyFeb, changes: ["More energy"], note: "", at: 1 }], "junk").length === 0);
+  const noFb = sanitizeArcRecords({ "2026–27": { done: 2, total: 20, complete: false, auto: true } });
+  check("sanitizeArcRecords leaves a record without feedback exactly as before (no feedback key)", JSON.stringify(noFb) === JSON.stringify({ "2026–27": { done: 2, total: 20, complete: false, auto: true } }));
+  const withFb = sanitizeArcRecords({
+    "2026–27": { done: 3, total: 20, complete: true, auto: true, feedback: clean },
+    "2025–26": { done: 2, total: 20, complete: false, auto: false, feedback: [{ key: "bad", changes: ["More energy"], note: "", at: 1 }] },
+  });
+  check("sanitizeArcRecords keeps sanitized feedback on a record and drops junk feedback (and the empty feedback key)", JSON.stringify(withFb["2026–27"].feedback) === JSON.stringify(expected) && JSON.stringify(Object.keys(withFb["2026–27"])) === JSON.stringify(["done", "total", "complete", "auto", "feedback"]) && !("feedback" in withFb["2025–26"]) && JSON.stringify(withFb["2025–26"]) === JSON.stringify({ done: 2, total: 20, complete: false, auto: false }));
+
+  const baseRec = { "2026–27": { done: 1, total: 20, complete: false, auto: false, feedback: [{ key: keyFeb, changes: ["More energy"], note: "", at: 5 }] } };
+  const updated = withArcRecord(baseRec, season, { done: 2, total: 20, complete: false, auto: false });
+  check("withArcRecord carries saved feedback over when the season's counts change, and returns the same object when nothing changed", JSON.stringify(updated[season]) === JSON.stringify({ done: 2, total: 20, complete: false, auto: false, feedback: baseRec["2026–27"].feedback }) && updated[season].feedback === baseRec["2026–27"].feedback && withArcRecord(updated, season, { done: 2, total: 20, complete: false, auto: false }) === updated && withArcRecord(updated, season, null) === updated);
+  const added = addArcFeedback(updated, season, { key: arcCompleteKey(season), changes: ["Better sleep", "Nope"], note: "  Calmer  ", at: 9 });
+  const replaced = addArcFeedback(added, season, { key: keyFeb, changes: ["Sharper focus"], note: "", at: 11 });
+  const empty = addArcFeedback(added, season, { key: `${season}:journaling`, changes: [], note: "   ", at: 12 });
+  check("addArcFeedback adds an entry to the season's record (sanitized), replaces an earlier entry for the same tick, ignores empty answers and seasons with no record", added[season].feedback?.length === 2 && JSON.stringify(added[season].feedback.find((f) => f.key === arcCompleteKey(season))) === JSON.stringify({ key: arcCompleteKey(season), changes: ["Better sleep"], note: "Calmer", at: 9 }) && replaced[season].feedback?.length === 2 && JSON.stringify(replaced[season].feedback.find((f) => f.key === keyFeb)) === JSON.stringify({ key: keyFeb, changes: ["Sharper focus"], note: "", at: 11 }) && JSON.stringify(replaced[season].feedback.find((f) => f.key === arcCompleteKey(season))) === JSON.stringify({ key: arcCompleteKey(season), changes: ["Better sleep"], note: "Calmer", at: 9 }) && JSON.stringify(empty[season].feedback) === JSON.stringify(added[season].feedback) && addArcFeedback(updated, "2025–26", { key: "2025–26:arc-complete", changes: ["More energy"], note: "", at: 1 }) === updated);
+  const rowsWithFb = winterArcRecord({ ...emptyState, arcChallenges: { [keyFeb]: true }, arcRecords: { [season]: { done: 1, total: 20, complete: false, auto: true, feedback: [{ key: keyFeb, changes: ["Better sleep"], note: "Slept better", at: 5 }] } } });
+  const rowWithFb = rowsWithFb.find((r) => r.season === season);
+  check("winterArcRecord rows carry the season's saved feedback, and a row without feedback has an empty list", !!rowWithFb && rowWithFb.feedback.length === 1 && rowWithFb.feedback[0].note === "Slept better" && rowsWithFb.every((r) => Array.isArray(r.feedback)) && rowsWithFb.filter((r) => r.season !== season).every((r) => r.feedback.length === 0));
+  check("arcFeedbackLabel names the whole arc, an automatic pick slot and a hand-picked slug", arcFeedbackLabel("2026–27:arc-complete") === "Whole arc" && arcFeedbackLabel("2026–27:pick-february-3") === "February challenge 3" && arcFeedbackLabel("2026–27:november-1") === "November 1" && arcFeedbackLabel("2026–27:journaling") === "Journaling" && arcFeedbackLabel("2026–27:fifty-soft") === "Fifty soft");
+
+  const noop = () => {};
+  const fbHtml = renderToStaticMarkup(createElement(ArcFeedbackDialog, { season, challenge: "Try this challenge today", onSave: noop, onSkip: noop }));
+  check("Feedback dialog asks what changed after completing the challenge: quoted title, every quick pick as a toggle chip, optional note capped at 280, Skip first and Save disabled until answered", fbHtml.includes('role="dialog"') && fbHtml.includes('aria-modal="true"') && fbHtml.includes("Winter Arc feedback") && fbHtml.includes("What changed after completing this challenge?") && fbHtml.includes("“Try this challenge today”") && ARC_FEEDBACK_CHANGES.every((c) => fbHtml.includes(`>${c}</button>`)) && (fbHtml.match(/aria-pressed="false"/g) ?? []).length === ARC_FEEDBACK_CHANGES.length && new RegExp(`maxlength="${ARC_FEEDBACK_NOTE_MAX}"`, "i").test(fbHtml) && fbHtml.includes(">Skip</button>") && /<button[^>]*disabled=""[^>]*>Save feedback<\/button>/.test(fbHtml) && !/<button[^>]*disabled=""[^>]*>Skip<\/button>/.test(fbHtml), fbHtml.slice(0, 200));
+  const arcFbHtml = renderToStaticMarkup(createElement(ArcFeedbackDialog, { season, challenge: null, onSave: noop, onSkip: noop }));
+  check("Feedback dialog for the whole arc asks what changed over Winter Arc <season>", arcFbHtml.includes(`What changed over Winter Arc ${season}?`) && arcFbHtml.includes(`Winter Arc ${season} · whole arc`) && !arcFbHtml.includes("after completing this challenge"));
+
+  const recHtml = renderToStaticMarkup(createElement(WinterRecordCard, {
+    state: {
+      ...emptyState,
+      arcChallenges: { [keyFeb]: true },
+      arcRecords: { [season]: { done: 1, total: 20, complete: false, auto: true, feedback: [{ key: keyFeb, changes: ["Better sleep", "More energy"], note: "Slept better", at: 5 }] } },
+    },
+  }));
+  check("Profile's Winter Arc record lists saved feedback under the season: what changed, the challenge label, the picked changes and the note", recHtml.includes("winter-record__feedback") && recHtml.includes("What changed") && recHtml.includes("February challenge 3") && recHtml.includes(">Better sleep</span>") && recHtml.includes(">More energy</span>") && recHtml.includes("Slept better") && recHtml.includes("Slept better") === recHtml.includes("winter-record__fb-note"));
+
+  const arcCardFbSrc = readFileSync("src/components/WinterArcCard.tsx", "utf8");
+  check("Winter Arc card opens the feedback dialog once per newly ticked challenge and when the arc is marked complete (not on untick or undo), saves by addArcFeedback on the season's record, and Skip only closes the dialog", arcCardFbSrc.includes('import { ArcFeedbackDialog, type ArcFeedbackDraft } from "./ArcFeedbackDialog";') && arcCardFbSrc.includes("if (!tried && !hasFeedback(seasonLabel, key)) setPrompt({ key, challenge: title, season: seasonLabel });") && arcCardFbSrc.includes("if (complete && !hasFeedback(seasonLabel, completeKey))") && arcCardFbSrc.includes("arcRecords: addArcFeedback(s.arcRecords, at.season, {") && arcCardFbSrc.includes("onSkip={() => setPrompt(null)}") && /onSkip=\{\(\) => setPrompt\(null\)\}/.test(arcCardFbSrc) && !/onSkip=\{[^}]*addArcFeedback/.test(arcCardFbSrc));
+  const fbSrc = readFileSync("src/components/ArcFeedbackDialog.tsx", "utf8");
+  check("Feedback dialog: Escape, backdrop, close button and Skip all call onSkip (nothing saved); Save keeps the quick picks in their shown order and sends the trimmed note; it portals to document.body in the browser", fbSrc.includes("if (e.key === \"Escape\") onSkip();") && fbSrc.includes("onMouseDown={(e) => e.target === e.currentTarget && onSkip()}") && fbSrc.includes("aria-label=\"Close feedback and skip\"") && fbSrc.includes("changes: ARC_FEEDBACK_CHANGES.filter((c) => picked.includes(c))") && fbSrc.includes("note: cleanNote.slice(0, ARC_FEEDBACK_NOTE_MAX)") && fbSrc.includes("createPortal(dialog, document.body)"));
+  const winterCss3 = readFileSync("src/styles/winter-arc.css", "utf8");
+  check("Feedback dialog and saved-feedback styles exist (selected chip, change pills, note, record row wrapper)", winterCss3.includes(".arc-fb__card {") && winterCss3.includes(".arc-fb__chip.is-active {") && winterCss3.includes(".arc-fb__note {") && winterCss3.includes(".winter-record__row {") && winterCss3.includes(".winter-record__feedback {") && winterCss3.includes(".winter-record__change {") && winterCss3.includes(".winter-record__fb-note {"));
+  const readmeFb = readFileSync("README.md", "utf8").replace(/\s+/g, " ");
+  check("README explains the Winter Arc feedback prompt, where it is saved and shown", readmeFb.includes("**What changed after completing this challenge?**") && readmeFb.includes("arcRecords[season].feedback") && readmeFb.includes("What changed"));
 }
 
 // Report

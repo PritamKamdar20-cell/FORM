@@ -10,7 +10,7 @@
  * card shows the latest edition and says so. Everything here is plain data and
  * pure date logic so it can be unit-tested with fixed dates.
  */
-import type { ArcSeasonRecord } from "../types";
+import type { ArcFeedback, ArcSeasonRecord } from "../types";
 
 /** The four arc months, in season order. `month` is the JS month index. */
 export const WINTER_ARC_MONTHS = [
@@ -449,9 +449,69 @@ export function arcSeasonKeyOk(season: string): boolean {
 export const ARC_RECORD_MAX = 60;
 
 /**
+ * Quick-pick answers for the feedback asked when a challenge is marked
+ * complete: the changes people notice after finishing a Winter Arc challenge.
+ * Kept in this fixed list (and copied in worker/index.ts) so saved feedback
+ * can be validated and old wording still loads.
+ */
+export const ARC_FEEDBACK_CHANGES = [
+  "More energy",
+  "Better sleep",
+  "Sharper focus",
+  "Better mood",
+  "Fitter or stronger",
+  "More confident",
+  "More disciplined",
+  "Less screen time",
+] as const;
+
+/** Longest feedback note kept, in characters. */
+export const ARC_FEEDBACK_NOTE_MAX = 280;
+/** At most this many feedback entries are kept per season. */
+export const ARC_FEEDBACK_MAX = 40;
+
+/** True when `key` is a tick of `season`: its complete marker, an automatic pick slot or a hand-picked slug. */
+function arcFeedbackKeyForSeason(key: string, season: string): boolean {
+  if (!key.startsWith(`${season}:`)) return false;
+  const rest = key.slice(season.length + 1);
+  return rest === "arc-complete" || isArcPickTickKey(key) || /^[a-z0-9-]{1,40}$/.test(rest);
+}
+
+/**
+ * Keeps only well-formed feedback for one season: the key must be that
+ * season's tick (never a video id), changes must come from
+ * `ARC_FEEDBACK_CHANGES`, the note is trimmed to `ARC_FEEDBACK_NOTE_MAX`, and
+ * `at` is a whole epoch time. Entries without a change or a note are dropped,
+ * a repeated key keeps its latest entry, and at most `ARC_FEEDBACK_MAX` are kept.
+ */
+export function sanitizeArcFeedback(raw: unknown, season: string): ArcFeedback[] {
+  if (!Array.isArray(raw) || !arcSeasonKeyOk(season)) return [];
+  const out: ArcFeedback[] = [];
+  for (const item of raw) {
+    if (out.length >= ARC_FEEDBACK_MAX) break;
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const v = item as Record<string, unknown>;
+    const key = typeof v.key === "string" ? v.key : "";
+    if (!arcFeedbackKeyForSeason(key, season)) continue;
+    const changes = Array.isArray(v.changes)
+      ? [...new Set(v.changes.filter((c): c is string => typeof c === "string" && (ARC_FEEDBACK_CHANGES as readonly string[]).includes(c)))]
+      : [];
+    const note = typeof v.note === "string" ? v.note.replace(/\s+/g, " ").trim().slice(0, ARC_FEEDBACK_NOTE_MAX).trim() : "";
+    if (changes.length === 0 && note === "") continue;
+    const at = typeof v.at === "number" && Number.isFinite(v.at) && v.at > 0 ? Math.min(4102444800000, Math.round(v.at)) : 0;
+    const entry: ArcFeedback = { key, changes, note, at };
+    const seen = out.findIndex((e) => e.key === key);
+    if (seen >= 0) out[seen] = entry;
+    else out.push(entry);
+  }
+  return out;
+}
+
+/**
  * Keeps only well-formed Winter Arc records: a season key like "2026–27" and
- * whole-number counts, done never above total. Anything else is dropped.
- * Records hold counts only — never a video id or a title.
+ * whole-number counts, done never above total, plus optional sanitized
+ * feedback about what changed. Anything else is dropped. Records never hold a
+ * video id or a title.
  */
 export function sanitizeArcRecords(raw: unknown): Record<string, ArcSeasonRecord> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
@@ -463,7 +523,10 @@ export function sanitizeArcRecords(raw: unknown): Record<string, ArcSeasonRecord
     const v = value as Record<string, unknown>;
     const total = count(v.total);
     if (total <= 0) continue;
-    out[season] = { done: Math.min(total, count(v.done)), total, complete: v.complete === true, auto: v.auto === true };
+    const feedback = sanitizeArcFeedback(v.feedback, season);
+    out[season] = feedback.length
+      ? { done: Math.min(total, count(v.done)), total, complete: v.complete === true, auto: v.auto === true, feedback }
+      : { done: Math.min(total, count(v.done)), total, complete: v.complete === true, auto: v.auto === true };
   }
   return out;
 }

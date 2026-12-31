@@ -327,10 +327,62 @@ const ARC_SEASON = /^(\d{4})–(\d{2})$/;
 
 /**
  * Shape of a saved Winter Arc season record: `arcRecords["2026–27"]` is
- * `{ done, total, complete, auto }` — counts only, never a video id.
+ * `{ done, total, complete, auto }` plus an optional `feedback` list — counts
+ * and what the user said changed, never a video id or title. Feedback entries
+ * are `{ key, changes, note, at }`, where `key` is one of that season's ticks
+ * ("2026–27:pick-february-3" or "2026–27:arc-complete").
  */
-function cleanArcRecords(raw: unknown): Record<string, { done: number; total: number; complete: boolean; auto: boolean }> {
-  const out: Record<string, { done: number; total: number; complete: boolean; auto: boolean }> = {};
+const ARC_FEEDBACK_KEY = /^pick-(?:november|december|january|february)-[1-5]$|^[a-z0-9-]{1,40}$/;
+const ARC_FEEDBACK_NOTE_MAX = 280;
+const ARC_FEEDBACK_MAX = 40;
+const ARC_CHANGES = [
+  "More energy",
+  "Better sleep",
+  "Sharper focus",
+  "Better mood",
+  "Fitter or stronger",
+  "More confident",
+  "More disciplined",
+  "Less screen time",
+];
+
+interface CleanArcFeedback {
+  key: string;
+  changes: string[];
+  note: string;
+  at: number;
+}
+
+function cleanArcFeedback(raw: unknown, season: string): CleanArcFeedback[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CleanArcFeedback[] = [];
+  const prefix = `${season}:`;
+  for (const item of raw) {
+    if (out.length >= ARC_FEEDBACK_MAX) break;
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const v = item as Record<string, unknown>;
+    const key = typeof v.key === "string" ? v.key : "";
+    if (!key.startsWith(prefix)) continue;
+    const rest = key.slice(prefix.length);
+    if (rest !== "arc-complete" && !ARC_FEEDBACK_KEY.test(rest)) continue;
+    const changes = Array.isArray(v.changes)
+      ? [...new Set(v.changes.filter((c): c is string => typeof c === "string" && ARC_CHANGES.includes(c)))]
+      : [];
+    const note = typeof v.note === "string" ? v.note.replace(/\s+/g, " ").trim().slice(0, ARC_FEEDBACK_NOTE_MAX).trim() : "";
+    if (changes.length === 0 && note === "") continue;
+    const at = typeof v.at === "number" && Number.isFinite(v.at) && v.at > 0 ? Math.min(4102444800000, Math.round(v.at)) : 0;
+    const entry: CleanArcFeedback = { key, changes, note, at };
+    const seen = out.findIndex((e) => e.key === key);
+    if (seen >= 0) out[seen] = entry;
+    else out.push(entry);
+  }
+  return out;
+}
+
+function cleanArcRecords(
+  raw: unknown,
+): Record<string, { done: number; total: number; complete: boolean; auto: boolean; feedback?: CleanArcFeedback[] }> {
+  const out: Record<string, { done: number; total: number; complete: boolean; auto: boolean; feedback?: CleanArcFeedback[] }> = {};
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
   const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.min(400, Math.max(0, Math.trunc(v))) : 0);
   for (const [season, value] of Object.entries(raw as Record<string, unknown>)) {
@@ -341,7 +393,9 @@ function cleanArcRecords(raw: unknown): Record<string, { done: number; total: nu
     const v = value as Record<string, unknown>;
     const total = count(v.total);
     if (total <= 0) continue;
-    out[season] = { done: Math.min(total, count(v.done)), total, complete: v.complete === true, auto: v.auto === true };
+    const feedback = cleanArcFeedback(v.feedback, season);
+    const base = { done: Math.min(total, count(v.done)), total, complete: v.complete === true, auto: v.auto === true };
+    out[season] = feedback.length ? { ...base, feedback } : base;
   }
   return out;
 }
