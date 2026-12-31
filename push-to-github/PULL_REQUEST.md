@@ -1,6 +1,6 @@
 # Pull request: Winter Arc from YouTube every month, forever season records, and viewer-challenge picks
 
-**Branch:** `main` (38 commits on top of `e7d294b`; bundle `form-main.bundle` is at `5c6d30f`, sha256 `51bee64af7322517…`)
+**Branch:** `main` (40 commits on top of `e7d294b`; bundle `form-main.bundle` is at `aec230c`, sha256 `a5c83686b4c4a396…`)
 
 ## Title
 
@@ -46,6 +46,8 @@ Winter Arc: automatic monthly YouTube picks, a record kept for every season, and
 36. `140880c` Show the Coach unavailable notice when no Worker answers, and read Worker error codes correctly
 37. `3502f87` Coach chat history (rename, pin/unpin confirm, delete) and food photo recognition via Gemini
 38. `5c6d30f` Unlimited coach chat history (no chat or message caps); document chat history and food photo in AGENTS.md
+39. `aec230c` Close the chat history on narrow screens when the last chat is deleted, so the Coach panel never goes blank
+40. Refresh the push bundle and pull request notes (this commit, on top of `aec230c`)
 
 ## What changes
 
