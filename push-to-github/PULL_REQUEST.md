@@ -1,6 +1,6 @@
 # Pull request: Winter Arc from YouTube every month, forever season records, and viewer-challenge picks
 
-**Branch:** `main` (32 commits on top of `e7d294b`; bundle `form-main.bundle` is at `ee4b17e`, sha256 `d9a60deb14fd5c6e…`)
+**Branch:** `main` (33 commits on top of `e7d294b`; bundle `form-main.bundle` is at `4d350be`, sha256 `bf534f9b1bd7bd66…`)
 
 ## Title
 
@@ -39,7 +39,8 @@ Winter Arc: automatic monthly YouTube picks, a record kept for every season, and
 29. `b6a5115` Keep games, yoga and other activity history, grouped by month, with delete
 30. `85c47dc` Refresh the push bundle and pull request notes
 31. `ee4b17e` Keep finished yoga sessions in Yoga's own session history, never in the gym logbook
-32. Refresh the push bundle and pull request notes (this commit, on top of `ee4b17e`)
+32. `4d350be` Keep old custom-flow sessions in Yoga history even when a pose has left the library
+33. Refresh the push bundle and pull request notes (this commit, on top of `4d350be`)
 
 ## What changes
 
@@ -119,6 +120,35 @@ Winter Arc: automatic monthly YouTube picks, a record kept for every season, and
   no console or page errors at either width.
 - **Not verified here / not changed:** ad fill, live Worker/KV picks, real Clerk `user.update`.
   "Sets this week" still counts every logged set (gym and yoga) as the overall training week.
+
+### Old custom-flow sessions with a dropped pose stay in Yoga (`4d350be`)
+
+- **Follow-up report:** "Still custum flow history goes to gym history rather than yoga
+  history". Rebuilt the whole custom-flow path in the dev preview: **Custom flow** → name →
+  add poses → **Save & start** → safety "Start flow" → log hold → finish stores
+  `division: "yoga"`, and saving first (**Save flow**) then pressing **Start flow** on the
+  saved card does the same. Fresh custom flows were already listed only under Yoga (they share
+  `startCustomFlow` → `startFlow` with the ready-made flows).
+- **The hole that was left:** an old session saved before the split that holds a pose id no
+  longer in the library (for example `cat-cow` plus a pose dropped from an old custom flow)
+  failed "every move passes `isFlowPose`" and fell into gym history.
+- **Fix (`src/lib/sessions.ts`):** a session saved with a `division` now goes by that mark; for
+  unmarked sessions every move still in the library must be a flow pose, at least one flow pose
+  is required, and a move that has since left the library is skipped rather than counted
+  against the session. A gym session made only of unknown ids, or with any known gym move,
+  still stays in gym.
+- **Checks:** new verify check for the dropped-pose custom-flow session (→ yoga) against an
+  unknown-only gym session, a `division: "gym"` session holding yoga poses and an empty session
+  (→ gym), plus the source literals. README "Live session and logbook" paragraph updated.
+  `bun run verify` 363/363, `bun run verify:backup` 115/115, tsc app + worker clean,
+  lint 14 warnings / 0 errors, build passes.
+- **Browser pass** (desktop 1280 and phone 390, seed: gym "Push day", unmarked legacy custom-flow
+  "Evening unwind" and unmarked legacy "Old stretch" with `cat-cow` + `pigeon-pose`, one saved
+  custom flow): before the fix "Old stretch" appeared in Gym; now Gym lists only "Push day" and
+  Yoga lists "Evening unwind" + "Old stretch". A new custom flow built on each viewport with
+  **Save & start** was stored `division: "yoga"` and appeared first under Yoga only. No
+  overflow, no console or page errors.
+- **Not verified here:** ad fill, live Worker/KV picks, real Clerk `user.update`.
 
 ### Activity history for games, yoga and other activity (`b6a5115`)
 
@@ -378,7 +408,11 @@ Winter Arc: automatic monthly YouTube picks, a record kept for every season, and
 - Yoga session history split (31 December 2026, 2 gym sessions + 1 unmarked legacy yoga session
   + a real finished flow at 1280 and 390): gym panel/Logbook stayed gym-only, yoga panel and
   Yoga logbook listed the yoga sessions, delete and reload persisted (details above).
-- Current suite: `bun run verify` 362/362, `bun run verify:backup` 115/115, tsc app + worker
+- Old custom-flow sessions with a dropped pose (31 December 2026, desktop 1280 + phone 390:
+  legacy "Old stretch" with an unknown pose id, legacy "Evening unwind", a new custom flow
+  started with Save & start): both legacy sessions moved to Yoga, the new one was stored as yoga
+  and listed only under Yoga, Gym kept its one gym session (details above).
+- Current suite: `bun run verify` 363/363, `bun run verify:backup` 115/115, tsc app + worker
   clean, lint 14 warnings / 0 errors, build passes.
 - Not verified here: the live Worker/KV picks (no Cloudflare credentials in
   this workspace) and Adsterra fill (needs approved zones).
