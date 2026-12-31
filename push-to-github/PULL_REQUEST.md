@@ -1,6 +1,6 @@
 # Pull request: Winter Arc from YouTube every month, forever season records, and viewer-challenge picks
 
-**Branch:** `main` (12 commits on top of `e7d294b`; bundle `form-main.bundle` is at `46aff8b`)
+**Branch:** `main` (15 commits on top of `e7d294b`; bundle `form-main.bundle` is at `d5e271a`)
 
 ## Title
 
@@ -19,9 +19,26 @@ Winter Arc: automatic monthly YouTube picks, a record kept for every season, and
 9. `8cc37d6` Allow repicking November and December Winter Arc picks from a queued KV request
 10. `200832d` Refresh the push bundle
 11. `1480ce5` Keep every Winter Arc season's record for good, labelled by season, and pick viewer-challenge videos
-12. `46aff8b` Refresh the built-in Winter Arc 2026–27 list to 20 real viewer-challenge videos
+12. `85a853a` Refresh the push bundle and pull request notes
+13. `46aff8b` Refresh the built-in Winter Arc 2026–27 list to 20 real viewer-challenge videos
+14. `dd5b1a1` Refresh the push bundle and pull request notes
+15. `d5e271a` Let Adsterra's script use cookies and storage in the ad frame and ship the public zone keys in production builds
 
 ## What changes
+
+### Ads fix (`d5e271a`)
+
+- The ad frame's sandbox now includes `allow-same-origin`: without it the
+  frame had an opaque origin, and Adsterra's `invoke.js` got `SecurityError`
+  on `localStorage`, `sessionStorage` and `document.cookie` and rendered
+  nothing. Top navigation, forms and modals stay blocked by the sandbox, but
+  the ad script now runs with the same access as first-party code.
+- `.env.production` (tracked on purpose, like the public Clerk publishable
+  key) now carries the public Adsterra zone keys
+  (`VITE_ADSTERRA_BANNER_DESKTOP`, `VITE_ADSTERRA_BANNER_MOBILE`), so a
+  Cloudflare build from GitHub inlines them with no dashboard setup.
+- README has an "If ads are still blank" checklist (keys in the build,
+  Adsterra website/zone approval, ad blockers, fill vs layout).
 
 ### Winter Arc, latest state (`46aff8b`)
 
