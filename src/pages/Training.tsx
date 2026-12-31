@@ -38,6 +38,7 @@ import {
   volumeOf,
   weekdayShort,
 } from "../lib/calc";
+import { splitSessionHistory } from "../lib/sessions";
 import { EXERCISES, EXERCISE_MAP, GROUP_LABEL, TEMPLATES, filterExercises } from "../data/exercises";
 import { WEEKDAYS, planDaysDone, planToday, validWeek } from "../data/plans";
 import { flowToTemplate } from "../data/flows";
@@ -377,6 +378,7 @@ export function Training({ state, profile, update, notify }: PageAPI) {
         title: yoga ? "Custom yoga session" : "Custom session",
         startedAt: Date.now(),
         rest: yoga ? 20 : 90,
+        ...(yoga ? { division: "yoga" as const } : {}),
         exercises: [{ exerciseId, sets: [] }],
       },
     }));
@@ -404,6 +406,8 @@ export function Training({ state, profile, update, notify }: PageAPI) {
         title: template.title,
         startedAt: Date.now(),
         rest: template.rest,
+        // Every flow is a yoga session, so it is saved to Yoga's history, not the gym logbook.
+        division: "yoga",
         exercises: template.exercises.map((e) => ({ exerciseId: e.exerciseId, sets: [] })),
       },
     }));
@@ -566,6 +570,7 @@ export function Training({ state, profile, update, notify }: PageAPI) {
           exercises: cleaned.exercises,
           startedAt: cleaned.startedAt,
           ...(cleaned.planId ? { planId: cleaned.planId } : {}),
+          ...(cleaned.division ? { division: cleaned.division } : {}),
         },
       ],
     }));
@@ -602,9 +607,10 @@ export function Training({ state, profile, update, notify }: PageAPI) {
     label: weekdayShort(d),
     value: state.workouts.filter((w) => w.date === d).reduce((s, w) => s + totalSets(w), 0),
   }));
-  const history = [...state.workouts].sort(
-    (a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0) || b.date.localeCompare(a.date),
-  );
+  // Gym and Yoga keep separate session histories; yoga sessions never land in the gym logbook.
+  const sessionHistory = useMemo(() => splitSessionHistory(state.workouts), [state.workouts]);
+  const history = sessionHistory.gym;
+  const yogaHistory = sessionHistory.yoga;
 
   const bestSet = useMemo(() => {
     let best = 0;
@@ -1247,61 +1253,118 @@ export function Training({ state, profile, update, notify }: PageAPI) {
               <MiniBars data={weekSets} target={12} unit=" sets" height={120} highlight={weekdayShort(today)} />
               <div className="volume-panel__foot">
                 <div><strong>{weekSets.reduce((s, d) => s + d.value, 0)}</strong><span>sets logged</span></div>
-                <div><strong>{state.workouts.length}</strong><span>all-time sessions</span></div>
+                <div><strong>{history.length}</strong><span>all-time sessions</span></div>
                 {bestSet > 0 && <div><strong>{bestSet} kg</strong><span>heaviest set</span></div>}
               </div>
             </section>
 
-            <section className="panel history-panel">
-              <SectionHead title="Session history" hint="Your logbook, newest first." />
-              {history.length === 0 ? (
-                <EmptyState
-                  title="No sessions yet"
-                  body="Build a custom session or start a day from your plan. Logged sets appear here."
-                />
-              ) : (
-                <>
-                <ul className="history-list">
-                  {history.slice(0, 5).map((w) => (
-                    <li key={w.id}>
-                      <div className="history-list__date">
-                        <strong>{prettyDateKey(w.date).split(" ").slice(0, 2).join(" ")}</strong>
-                        <span>{prettyDateKey(w.date).split(" ").slice(2).join(" ")}</span>
-                      </div>
-                      <div className="history-list__body">
-                        <strong>{w.title}</strong>
-                        <span>
-                          {w.exercises.length} moves · {totalSets(w)} sets
-                          {Math.round(volumeOf(w)) > 0 ? ` · ${Math.round(volumeOf(w)).toLocaleString()} kg` : ""}
-                        </span>
-                      </div>
-                      <span className="history-list__pct">{Math.round(pct(totalSets(w), 15))}%</span>
-                      <button
-                        type="button"
-                        className="icon-btn history-list__del"
-                        onClick={() => void removeWorkout(w)}
-                        aria-label={`Delete session: ${w.title}`}
-                        title="Delete session"
-                      >
-                        <Trash2 size={13} aria-hidden="true" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                {history.length > 5 && (
-                  <p className="history-panel__note">
-                    Newest 5 shown · all {history.length} sessions kept for good
-                  </p>
+            {division === "gym" && (
+              <section className="panel history-panel">
+                <SectionHead title="Session history" hint="Your logbook, newest first." />
+                {history.length === 0 ? (
+                  <EmptyState
+                    title="No sessions yet"
+                    body="Build a custom session or start a day from your plan. Logged sets appear here."
+                  />
+                ) : (
+                  <>
+                  <ul className="history-list">
+                    {history.slice(0, 5).map((w) => (
+                      <li key={w.id}>
+                        <div className="history-list__date">
+                          <strong>{prettyDateKey(w.date).split(" ").slice(0, 2).join(" ")}</strong>
+                          <span>{prettyDateKey(w.date).split(" ").slice(2).join(" ")}</span>
+                        </div>
+                        <div className="history-list__body">
+                          <strong>{w.title}</strong>
+                          <span>
+                            {w.exercises.length} moves · {totalSets(w)} sets
+                            {Math.round(volumeOf(w)) > 0 ? ` · ${Math.round(volumeOf(w)).toLocaleString()} kg` : ""}
+                          </span>
+                        </div>
+                        <span className="history-list__pct">{Math.round(pct(totalSets(w), 15))}%</span>
+                        <button
+                          type="button"
+                          className="icon-btn history-list__del"
+                          onClick={() => void removeWorkout(w)}
+                          aria-label={`Delete session: ${w.title}`}
+                          title="Delete session"
+                        >
+                          <Trash2 size={13} aria-hidden="true" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  {history.length > 5 && (
+                    <p className="history-panel__note">
+                      Newest 5 shown · all {history.length} sessions kept for good
+                    </p>
+                  )}
+                  <button type="button" className="history-panel__all" onClick={() => setLogOpen(true)}>
+                    <BookOpen size={15} aria-hidden="true" />
+                    <span className="history-panel__all-label">Open the logbook</span>
+                    <em>{history.length}</em>
+                    <ChevronRight size={15} aria-hidden="true" />
+                  </button>
+                  </>
                 )}
-                <button type="button" className="history-panel__all" onClick={() => setLogOpen(true)}>
-                  <BookOpen size={15} aria-hidden="true" />
-                  <span className="history-panel__all-label">Open the logbook</span>
-                  <em>{history.length}</em>
-                  <ChevronRight size={15} aria-hidden="true" />
-                </button>
-                </>
-              )}
-            </section>
+              </section>
+            )}
+
+            {division === "yoga" && (
+              <section className="panel history-panel yoga-history" aria-label="Yoga session history">
+                <SectionHead
+                  title="Yoga session history"
+                  hint="Your yoga logbook, newest first — kept apart from the gym one."
+                />
+                {yogaHistory.length === 0 ? (
+                  <EmptyState
+                    title="No yoga sessions yet"
+                    body="Start a flow above, or a session from a pose. Finished yoga sessions appear here, never in the gym logbook."
+                  />
+                ) : (
+                  <>
+                    <ul className="history-list">
+                      {yogaHistory.slice(0, 5).map((w) => (
+                        <li key={w.id}>
+                          <div className="history-list__date">
+                            <strong>{prettyDateKey(w.date).split(" ").slice(0, 2).join(" ")}</strong>
+                            <span>{prettyDateKey(w.date).split(" ").slice(2).join(" ")}</span>
+                          </div>
+                          <div className="history-list__body">
+                            <strong>{w.title}</strong>
+                            <span>
+                              {w.exercises.length} pose{w.exercises.length === 1 ? "" : "s"} · {totalSets(w)} set
+                              {totalSets(w) === 1 ? "" : "s"}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="icon-btn history-list__del"
+                            onClick={() => void removeWorkout(w)}
+                            aria-label={`Delete session: ${w.title}`}
+                            title="Delete session"
+                          >
+                            <Trash2 size={13} aria-hidden="true" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    {yogaHistory.length > 5 && (
+                      <p className="history-panel__note">
+                        Newest 5 shown · all {yogaHistory.length} sessions kept for good
+                      </p>
+                    )}
+                    <button type="button" className="history-panel__all" onClick={() => setLogOpen(true)}>
+                      <BookOpen size={15} aria-hidden="true" />
+                      <span className="history-panel__all-label">Open the yoga logbook</span>
+                      <em>{yogaHistory.length}</em>
+                      <ChevronRight size={15} aria-hidden="true" />
+                    </button>
+                  </>
+                )}
+              </section>
+            )}
 
             <section className="panel train-tip">
               <Sparkles size={17} />
@@ -1371,7 +1434,13 @@ export function Training({ state, profile, update, notify }: PageAPI) {
         {demo && <FormDemo exercise={demo} />}
       </Modal>
 
-      <SessionLogbook open={logOpen} onClose={() => setLogOpen(false)} sessions={history} onDelete={(w) => void removeWorkout(w)} />
+      <SessionLogbook
+        open={logOpen}
+        onClose={() => setLogOpen(false)}
+        sessions={division === "yoga" ? yogaHistory : history}
+        onDelete={(w) => void removeWorkout(w)}
+        variant={division === "yoga" ? "yoga" : "gym"}
+      />
       <SessionBuilder
         open={planOpen}
         onClose={() => setPlanOpen(false)}

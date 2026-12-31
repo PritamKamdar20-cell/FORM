@@ -17,15 +17,16 @@ Built with React 19, TypeScript and Vite.
 - **Nutrition** — calorie and macro summary, meals, seven-day chart, water today, and a food library / custom-entry log.
 - **Water** — daily hydration goal, logged a glass at a time.
 - **Training** — split into four divisions:
-  - **Gym / calisthenics** — live session console, **Custom session + split** (below), and the **Logbook** with every session ever finished, plus the exercise library with a reference photo and an anatomy plate showing the worked muscles (red = primary, yellow = supporting).
+  - **Gym / calisthenics** — live session console, **Custom session + split** (below), and the **Logbook** with every gym session ever finished (finished yoga sessions have their own logbook under Yoga), plus the exercise library with a reference photo and an anatomy plate showing the worked muscles (red = primary, yellow = supporting).
   - **Games** — team and racket sports such as football, cricket, basketball, badminton and tennis.
     Pin a game (the pin on its card) to keep it at the top of the list.
-  - **Yoga** — ready-made yoga flows, **Custom flow** (below), the yoga pose library, and a log for
-    yoga and pilates classes.
+  - **Yoga** — ready-made yoga flows, **Custom flow** (below), the yoga pose library, a log for
+    yoga and pilates classes, and **Yoga session history**: every finished flow or pose session is
+    kept here in the **Yoga logbook**, never in the gym one.
   - **Other activity** — walks, runs, swims, rides, winter days and studio classes. Pin your usual
     ones to keep them at the top, just like games.
 
-  Every division counts toward the same week, today's log and session history. **History** under
+  Every division counts toward the same week and today's log. **History** under
   each activity list keeps every entry you log for that division — nothing is trimmed. The panel
   shows the five newest entries from earlier days; **Open history** opens the full log (`Games
   history`, `Yoga & pilates history` or `Other activity history`), grouped by month, newest first,
@@ -104,10 +105,18 @@ the library shows **Session live** instead of a start button while one is runnin
 discard the session, then start the next one from a split, the library or **Custom session**.
 
 Every finished session is kept for good. `state.workouts` is never trimmed on this device or in
-the email backup. The **Session history** panel on Training shows the newest five; below them,
-**Open the logbook** opens the **Logbook**, which lists every session ever saved, grouped by
-month (newest first) with totals for sessions, sets, volume and the month logging began. Open any
-session in the logbook to see its moves and every set logged in it.
+the email backup. The **Session history** panel on the Gym division shows the newest five gym
+sessions; below them, **Open the logbook** opens the **Logbook**, which lists every gym session
+ever saved, grouped by month (newest first) with totals for sessions, sets, volume and the month
+logging began. Open any session in the logbook to see its moves and every set logged in it.
+
+Yoga sessions stay in Yoga. Flows, custom flows and sessions started from a pose are saved with
+`division: "yoga"`, so the Gym division's **Session history** panel, its **all-time sessions**
+count and the **Logbook** never list them. Under Yoga, the **Yoga session history** panel shows
+the newest five finished yoga sessions, and **Open the yoga logbook** opens the **Yoga logbook**:
+the same month-grouped log, counting poses and sets instead of kilos (no volume), with each
+session opening to its poses and holds. Yoga sessions finished before this split are recognised
+as yoga when every move in them is a yoga pose, so they move to the yoga logbook by themselves.
 
 Finished sessions are only removed when you delete them. Every row in the logbook and in the
 **Session history** panel has a delete button (the trash icon); it asks for confirmation first,

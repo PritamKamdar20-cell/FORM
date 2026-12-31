@@ -55,6 +55,7 @@ import { WinterArcCard } from "../src/components/WinterArcCard";
 import { WinterRecordCard } from "../src/components/WinterRecordCard";
 import { ArcFeedbackDialog } from "../src/components/ArcFeedbackDialog";
 import { LogbookBody, SessionLogbook, groupSessionsByMonth, sessionMonthKey, sessionMonthLabel } from "../src/components/SessionLogbook";
+import { isYogaSession, sortSessions, splitSessionHistory } from "../src/lib/sessions";
 import { backupData } from "../src/lib/backup";
 import { MOTION, MUSCLE_SPOTS } from "../src/data/motion";
 import { COMMONS_PHOTOS, DB_PHOTOS, EXTRA_PHOTOS, FREE_EXERCISE_DB_BASE, mediaFor } from "../src/data/formMedia";
@@ -65,7 +66,9 @@ import { About } from "../src/pages/About";
 import type { PageAPI } from "../src/lib/pageTypes";
 
 const results: { name: string; pass: boolean; detail: string }[] = [];
-const check = (name: string, pass: boolean, detail = "") => results.push({ name, pass, detail });
+// `pass` is normally a boolean; a few checks pass a function so a crash inside it is reported as a failure, not thrown.
+const check = (name: string, pass: boolean | (() => boolean), detail = "") =>
+  results.push({ name, pass: typeof pass === "function" ? pass() : pass, detail });
 
 const base: Profile = {
   name: "Test Athlete",
@@ -923,6 +926,7 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
       && avoidFor("swimming").some((l) => /epilepsy/.test(l)) && avoidFor("no-such-move").length === 0;
   })());
   check("SafetyDialog shows the basics, the per-move (or per-move grouped) avoid list and a not-medical-advice note; it never uses the form demo", () => {
+    const formDemo = readFileSync("src/components/FormDemo.tsx", "utf8");
     const bodyOf = (start: string) => flowBuilder.slice(flowBuilder.indexOf(start), flowBuilder.indexOf("\n  };", flowBuilder.indexOf(start)));
     const addBody = bodyOf("const addPose = (id: string) => {");
     const confirmBody = bodyOf("const confirmAddPose = () => {");
@@ -1023,19 +1027,26 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
       && training.includes("No exercises left in this session. Discard it to start again from a split or the library.")
       && trainingCss.includes(".session-steps {") && trainingCss.includes("grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);") && trainingCss.includes(".session-step:disabled {");
   })());
-  check("Session history shows the newest five, says every session is kept, and opens the Logbook for the whole log", () => {
+  check("Session history shows the newest five gym sessions, says every session is kept, and opens the Logbook for the whole log", () => {
+    const logbookSrc = readFileSync("src/components/SessionLogbook.tsx", "utf8");
+    const flatTraining = training.replace(/\s+/g, " ");
     const historyAt = training.indexOf('className="panel history-panel"');
     const panel = historyAt > 0 ? training.slice(historyAt, training.indexOf("</section>", historyAt)) : "";
     return panel.length > 0
       && panel.includes('title="Session history" hint="Your logbook, newest first."')
+      && !panel.includes("yogaHistory")
       && panel.includes("{history.slice(0, 5).map((w) => (") && !panel.includes("history.slice(0, 8)")
       && panel.includes("Newest 5 shown · all {history.length} sessions kept for good")
       && panel.includes('className="history-panel__all" onClick={() => setLogOpen(true)}')
       && panel.includes("Open the logbook") && panel.includes("<em>{history.length}</em>")
-      && training.includes("const history = useMemo(") && !training.includes("workouts.slice") && !training.includes("splice(")
+      && training.includes("const sessionHistory = useMemo(() => splitSessionHistory(state.workouts), [state.workouts]);")
+      && training.includes("const history = sessionHistory.gym;") && training.includes("const yogaHistory = sessionHistory.yoga;")
+      && !training.includes("workouts.slice") && !training.includes("splice(")
       && training.includes("const [logOpen, setLogOpen] = useState(false);")
-      && training.includes("<SessionLogbook open={logOpen} onClose={() => setLogOpen(false)} sessions={history} onDelete={(w) => void removeWorkout(w)} />")
-      && readFileSync("src/components/SessionLogbook.tsx", "utf8").includes('description="Every session you finish is kept here for good — nothing is trimmed. Delete any you don\'t want, and it\'s gone for good."');
+      && flatTraining.includes("<SessionLogbook open={logOpen} onClose={() => setLogOpen(false)} sessions={division === \"yoga\" ? yogaHistory : history} onDelete={(w) => void removeWorkout(w)} variant={division === \"yoga\" ? \"yoga\" : \"gym\"} />")
+      && logbookSrc.includes("Every gym session you finish is kept here for good — nothing is trimmed. Delete any you don't want, and it's gone for good.")
+      && logbookSrc.includes("Every yoga session you finish is kept here for good — nothing is trimmed. Delete any you don't want, and it's gone for good.")
+      && logbookSrc.includes('title={yoga ? "Yoga logbook" : "Logbook"}');
   });
   check("The logbook lists every finished session, grouped by month newest first, with totals; opening a session reveals every set", (() => {
     // 42 sessions across six months of two years, deliberately out of order, some of them timed holds.
@@ -1120,11 +1131,11 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
       && removeBody.includes("if (!ok) return;") && updateAt > removeBody.indexOf("if (!ok) return;")
       && /totalSets\(w\)/.test(removeBody) && /prettyDateKey\(w\.date\)/.test(removeBody)
       && panel.includes("onClick={() => void removeWorkout(w)}") && panel.includes("Delete session: ${w.title}") && panel.includes('className="icon-btn history-list__del"')
-      && training.includes("<SessionLogbook open={logOpen} onClose={() => setLogOpen(false)} sessions={history} onDelete={(w) => void removeWorkout(w)} />")
+      && training.replace(/\s+/g, " ").includes("<SessionLogbook open={logOpen} onClose={() => setLogOpen(false)} sessions={division === \"yoga\" ? yogaHistory : history} onDelete={(w) => void removeWorkout(w)} variant={division === \"yoga\" ? \"yoga\" : \"gym\"} />")
       && (logbookSrc.match(/onDelete\?: \(session: WorkoutSession\) => void;/g) ?? []).length === 2
       && logbookSrc.includes("{onDelete && (") && logbookSrc.includes("onClick={() => onDelete(w)}")
       && logbookSrc.includes("aria-label={`Delete saved session: ${w.title}, ${prettyDateKey(w.date)}`}") && logbookSrc.includes('title="Delete session"')
-      && logbookSrc.includes("<LogbookBody sessions={sessions} onDelete={onDelete} />")
+      && logbookSrc.includes("<LogbookBody sessions={sessions} onDelete={onDelete} variant={variant} />")
       // the toggle and the delete button are siblings, never nested buttons
       && logbookSrc.indexOf('className="logbook-row__head"') > 0 && logbookSrc.indexOf('className="logbook-row__head"') < logbookSrc.indexOf('className="logbook-row__toggle"') && logbookSrc.indexOf('className="logbook-row__toggle"') < logbookSrc.indexOf('className="icon-btn logbook-row__delete"')
       && (withDelete.match(/logbook-row__delete/g) ?? []).length === 3 && (withDelete.match(/logbook-row__toggle/g) ?? []).length === 3
@@ -1132,6 +1143,70 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
       // deleting removes one session and keeps the rest; the store never trims anything by itself
       && after.workouts.length === 2 && after.workouts.map((w) => w.id).join(",") === "a,c" && backupAfter.workouts.length === 2
       && !/workouts\.filter|workouts\.splice|workouts\.slice/.test(store);
+  })());
+  // Yoga sessions keep their own history: a finished flow or pose session never lands in the gym logbook
+  const ys = (id: string, date: string, title: string, exercises: WorkoutSession["exercises"], extra: Partial<WorkoutSession> = {}): WorkoutSession => ({ id, date, title, exercises, ...extra });
+  const yogaMoves = [{ exerciseId: "yoga-child", sets: [] }, { exerciseId: "down-dog", sets: [] }];
+  const benchMoves = [{ exerciseId: "bench", sets: [] }];
+  const flowSession = ys("yo1", "2026-12-31", "Morning flow", yogaMoves, { division: "yoga", startedAt: 300 });
+  const poseSession = ys("yo2", "2026-12-28", "Custom yoga session", [{ exerciseId: "yoga-child", sets: [] }], { division: "yoga", startedAt: 100 });
+  const legacyFlow = ys("yo3", "2026-12-20", "Wind-down", [...yogaMoves, { exerciseId: "cat-cow", sets: [] }], { startedAt: 200 });
+  const gymSession = ys("gym1", "2026-12-30", "Push", benchMoves, { startedAt: 400 });
+  const gymHolds = ys("gym2", "2026-12-29", "Core holds", [{ exerciseId: "plank", sets: [] }], { startedAt: 50 });
+  const gymWithPose = ys("gym3", "2026-12-27", "Push + stretch", [...benchMoves, { exerciseId: "cat-cow", sets: [] }], { startedAt: 25 });
+  const mixed = [gymSession, flowSession, legacyFlow, poseSession, gymHolds, gymWithPose];
+  const split = splitSessionHistory(mixed);
+  const sessionTypes = readFileSync("src/types.ts", "utf8");
+  check("A finished yoga session is saved as yoga, and sessions saved before that are recognised by their poses", isYogaSession(flowSession) && isYogaSession(poseSession) && isYogaSession(legacyFlow) && !isYogaSession(gymSession) && !isYogaSession(gymHolds) && !isYogaSession(gymWithPose) && !isYogaSession(ys("e", "2026-12-01", "Empty", [])) && (sessionTypes.match(/division\?: TrainingDivision;/g) ?? []).length === 2 && training.includes("...(yoga ? { division: \"yoga\" as const } : {}),") && training.includes('// Every flow is a yoga session, so it is saved to Yoga\'s history, not the gym logbook.') && training.includes("...(cleaned.division ? { division: cleaned.division } : {}),") && training.includes("const sessionHistory = useMemo(() => splitSessionHistory(state.workouts), [state.workouts]);"));
+  check("Session history splits cleanly into gym and yoga: each session lands in exactly one, newest first, none dropped", split.gym.map((w) => w.id).join(",") === "gym1,gym2,gym3" && split.yoga.map((w) => w.id).join(",") === "yo1,yo3,yo2" && split.gym.length + split.yoga.length === mixed.length && sortSessions(mixed).map((w) => w.id).join(",") === "gym1,yo1,yo3,yo2,gym2,gym3" && splitSessionHistory([]).gym.length === 0 && splitSessionHistory([]).yoga.length === 0 && split.yoga.every((w) => isYogaSession(w)) && split.gym.every((w) => !isYogaSession(w)));
+  check("The yoga logbook counts poses instead of kilos, opens each session to every pose and hold, and has its own empty text", (() => {
+    const yHtml = renderToStaticMarkup(createElement(LogbookBody, { sessions: [flowSession, legacyFlow], variant: "yoga" }));
+    const yEmpty = renderToStaticMarkup(createElement(LogbookBody, { sessions: [], variant: "yoga" }));
+    const gHtml = renderToStaticMarkup(createElement(LogbookBody, { sessions: [gymSession], variant: "gym" }));
+    const gDefault = renderToStaticMarkup(createElement(LogbookBody, { sessions: [gymSession] }));
+    const gEmpty = renderToStaticMarkup(createElement(LogbookBody, { sessions: [] }));
+    return yHtml.includes("<dt>Poses</dt>") && yHtml.includes("<dt>Sets</dt>") && yHtml.includes(">5</dd>") && !yHtml.includes("Volume") && !yHtml.includes(" kg") && !yHtml.includes("move")
+      && yHtml.includes("2 poses · 0 sets") && yHtml.includes("3 poses · 0 sets") && yHtml.includes("<strong>Morning flow</strong>") && yHtml.includes("<strong>Wind-down</strong>")
+      && !yHtml.includes("Push") && yHtml.includes("1 month, newest first. Open a session to see every pose and hold in it.") && yHtml.includes('class="logbook__since">December 2026</dd>')
+      && !yHtml.includes("logbook-row__sets") && (yHtml.match(/logbook-row__toggle/g) ?? []).length === 2
+      && yEmpty.includes("No yoga sessions yet") && yEmpty.includes("Start a flow above, or a session from a pose. Finished yoga sessions stay here for good.") && !yEmpty.includes("logbook__month")
+      && gHtml === gDefault && gHtml.includes("<dt>Volume</dt>") && gHtml.includes("1 move · 0 sets") && !gHtml.includes("<dt>Poses</dt>")
+      && gEmpty.includes("No sessions yet") && gEmpty.includes("Build a custom session or start a day from your plan. Finished sessions stay in your logbook for good.");
+  })());
+  check("The Yoga division shows its own session history panel and opens the yoga logbook, never the gym one", (() => {
+    const yogaAt = training.indexOf('aria-label="Yoga session history"');
+    const panel = yogaAt > 0 ? training.slice(training.lastIndexOf("<section", yogaAt), training.indexOf("</section>", yogaAt)) : "";
+    const gymAt = training.indexOf('className="panel history-panel"');
+    const tipAt = training.indexOf('className="panel train-tip"');
+    return panel.length > 0 && gymAt > 0 && yogaAt > gymAt && tipAt > yogaAt
+      // both panels sit in the side column of the gym/yoga layout, each behind its own division guard
+      && (training.match(/aria-label="Yoga session history"/g) ?? []).length === 1
+      && training.slice(gymAt - 80, gymAt).includes('{division === "gym" && (')
+      && training.slice(training.indexOf("</section>", gymAt), yogaAt).includes('{division === "yoga" && (')
+      && panel.includes('className="panel history-panel yoga-history"')
+      && panel.includes('title="Yoga session history"') && panel.includes('hint="Your yoga logbook, newest first — kept apart from the gym one."')
+      && panel.includes("{yogaHistory.slice(0, 5).map((w) => (") && panel.includes("{yogaHistory.length > 5 && (")
+      && panel.includes("Newest 5 shown · all {yogaHistory.length} sessions kept for good")
+      && panel.includes("No yoga sessions yet") && panel.includes("Finished yoga sessions appear here, never in the gym logbook.")
+      && panel.includes('onClick={() => void removeWorkout(w)}') && panel.includes("Delete session: ${w.title}")
+      && panel.includes('className="history-panel__all" onClick={() => setLogOpen(true)}') && panel.includes("Open the yoga logbook") && panel.includes("<em>{yogaHistory.length}</em>")
+      && panel.includes("{w.exercises.length} pose{w.exercises.length === 1 ? \"\" : \"s\"} · {totalSets(w)} set")
+      && !panel.includes("history-list__pct") && !panel.includes("history.slice(")
+      && training.includes("<div><strong>{history.length}</strong><span>all-time sessions</span></div>")
+      && training.includes('sessions={division === "yoga" ? yogaHistory : history}')
+      && training.includes('variant={division === "yoga" ? "yoga" : "gym"}');
+  })());
+  check("README documents that yoga sessions keep their own history and logbook, apart from the gym one", (() => {
+    const plain = readFileSync("README.md", "utf8").replace(/\s+/g, " ");
+    return plain.includes("**Logbook** with every gym session ever finished (finished yoga sessions have their own logbook under Yoga)")
+      && plain.includes("**Yoga session history**")
+      && plain.includes("Yoga sessions stay in Yoga.")
+      && plain.includes('saved with `division: "yoga"`')
+      && plain.includes("never list them")
+      && plain.includes("**Yoga session history** panel shows the newest five finished yoga sessions")
+      && plain.includes("**Open the yoga logbook** opens the **Yoga logbook**")
+      && plain.includes("counting poses and sets instead of kilos (no volume)")
+      && plain.includes("Yoga sessions finished before this split are recognised as yoga when every move in them is a yoga pose");
   })());
   check("A long workout log is kept whole on this device and in the email backup, and backups can carry thousands of sessions", (() => {
     const workouts: WorkoutSession[] = Array.from({ length: 600 }, (_, i) => ({
@@ -1172,7 +1247,7 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
       && flat.includes("A live session cannot have moves added to it: there is no exercise picker inside the session")
       && flat.includes("the library shows **Session live** instead of a start button")
       && flat.includes("Every finished session is kept for good.")
-      && flat.includes("**Open the logbook** opens the **Logbook**, which lists every session ever saved, grouped by month (newest first)")
+      && flat.includes("**Open the logbook** opens the **Logbook**, which lists every gym session ever saved, grouped by month (newest first)")
       && flat.includes("A backup can be up to **4 MB**") && flat.includes("re-reads the same file as raw bytes")
       && flat.includes("Finished sessions are only removed when you delete them.") && flat.includes("Every row in the logbook and in the **Session history** panel has a delete button (the trash icon)")
       && !readme.includes("or added to a session, FORM shows a safety warning");
@@ -1191,7 +1266,7 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
       && training.includes("label=\"hold time\"") && training.includes("step={holdStep(hold.total)}") && training.includes("min={MIN_HOLD}") && training.includes("max={MAX_HOLD}") && training.includes("suffix=\"sec\"")
       && training.includes("<Check size={17} /> Log hold") && training.includes("onClick={logHold}") && training.includes("onClick={logSet}")
       && training.includes("const logHold = () => {") && training.includes("const held: WorkoutSet = { reps: 0, weight: 0, seconds };")
-      && training.includes("notify(`Hold logged — ${name} for ${durationText(seconds)}. Rest ${active.rest ?? 90}s.`);") && training.includes("})();")
+      && training.includes("notify(`Hold logged — ${name} for ${durationText(seconds)}. Rest ${active.rest ?? 90}s.`);")
       && training.includes("{isTimed && hold ? (") && training.includes("<Stepper label=\"weight\" value={weight}") && training.includes("<Stepper label=\"reps\" value={reps}")
       && training.includes("{setLabel(set)}") && training.includes("body: `${EXERCISE_MAP[exerciseId]?.name ?? \"Exercise\"} — ${setSummary(set)}.`,") && !training.includes("${set.weight > 0 ? `${set.weight} kg × ` : \"\"}${set.reps} reps")
       && training.includes("{active.rest ?? 90}-second rest starts after each logged set.");
@@ -1199,7 +1274,7 @@ check("Templates only use known exercises", Object.values(TEMPLATES).every((t) =
   check("Timed sessions: finishing without weight leaves kg out of the toast and history; weight sessions keep it", () => {
     return training.includes("if (isTimedExercise(currentExerciseId)) {") && training.includes("setHold(null);")
       && training.includes("notify(\n      volume > 0\n        ? `Session saved — ${setCount} set${setCount === 1 ? \"\" : \"s\"}, ${volume.toLocaleString()} kg of work.`\n        : `Session saved — ${setCount} set${setCount === 1 ? \"\" : \"s\"} of holds and movement.`,\n    );")
-      && training.includes("{w.exercises.length} moves · {totalSets(w)} sets\n                          {Math.round(volumeOf(w)) > 0 ? ` · ${Math.round(volumeOf(w)).toLocaleString()} kg` : \"\"}");
+      && training.replace(/\s+/g, " ").includes("{w.exercises.length} moves · {totalSets(w)} sets {Math.round(volumeOf(w)) > 0 ? ` · ${Math.round(volumeOf(w)).toLocaleString()} kg` : \"\"}");
   });
   check("Timed + safety styles: hold logger card, countdown ring text, warning blocks, grouped moves, sticky actions and phone layout", trainingCss.includes(".hold-logger {") && trainingCss.includes(".hold-logger.is-running {") && trainingCss.includes(".hold-logger.is-done {") && trainingCss.includes(".hold-logger__clock .ring__body strong {") && trainingCss.includes(".hold-logger__controls .btn {") && trainingCss.includes(".hold-logger__hint {") && trainingCss.includes(".modal.safety-modal {") && trainingCss.includes("z-index: 560;") && trainingCss.includes(".safety-modal__card {") && trainingCss.includes("border-top: 5px solid var(--orange);") && trainingCss.includes(".safety-block--basics {") && trainingCss.includes(".safety-block--avoid {") && trainingCss.includes(".safety-list li::before {") && trainingCss.includes(".safety-moves > li > strong {") && trainingCss.includes(".safety-note {") && trainingCss.includes(".safety-modal__actions {") && trainingCss.includes(".safety-modal__actions .btn {"));
   check("Custom session opens the split picker; Custom flow opens the flow builder instead of a blank session", training.includes('import { SessionBuilder } from "../components/SessionBuilder";') && training.includes('onClick={() => (division === "yoga" ? openFlow(null) : setPlanOpen(true))}') && training.includes("<SessionBuilder") && training.includes('import { FlowBuilder } from "../components/FlowBuilder";') && training.includes("<FlowBuilder") && training.includes("onCreate={createFlow}") && training.includes("onUpdate={updateFlow}") && training.includes("onStart={startCustomFlow}") && !training.includes("startEmpty") && training.includes("plans={state.plans}") && training.includes("onCreate={createPlan}") && training.includes("onUpdate={updatePlan}") && training.includes("onStart={startPlan}") && !existsSync("src/components/PlanBuilder.tsx") && !training.includes("PlanBuilder") && !training.includes("nextPlanDay"));

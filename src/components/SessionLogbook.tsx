@@ -51,35 +51,49 @@ export function groupSessionsByMonth(sessions: WorkoutSession[]): MonthGroup[] {
   return groups;
 }
 
+/** Which logbook is being shown: the gym's (sets and kg) or Yoga's (poses). */
+export type LogbookVariant = "gym" | "yoga";
+
 /**
  * The body of the logbook: totals, then every session grouped by month. Kept
- * separate from the modal so it can be rendered on its own in checks.
+ * separate from the modal so it can be rendered on its own in checks. The gym
+ * logbook counts sets and kilos; the yoga logbook counts poses, since yoga
+ * sessions carry holds rather than weights.
  */
 export function LogbookBody({
   sessions,
   onDelete,
+  variant = "gym",
 }: {
   sessions: WorkoutSession[];
   onDelete?: (session: WorkoutSession) => void;
+  variant?: LogbookVariant;
 }) {
+  const yoga = variant === "yoga";
   const [expanded, setExpanded] = useState<string | null>(null);
   const groups = useMemo(() => groupSessionsByMonth(sessions), [sessions]);
   const totals = useMemo(() => {
     let sets = 0;
     let volume = 0;
+    let poses = 0;
     for (const w of sessions) {
       sets += totalSets(w);
       volume += volumeOf(w);
+      poses += w.exercises.length;
     }
-    return { sets, volume };
+    return { sets, volume, poses };
   }, [sessions]);
   const oldest = groups[groups.length - 1];
 
   if (groups.length === 0) {
     return (
       <EmptyState
-        title="No sessions yet"
-        body="Build a custom session or start a day from your plan. Finished sessions stay in your logbook for good."
+        title={yoga ? "No yoga sessions yet" : "No sessions yet"}
+        body={
+          yoga
+            ? "Start a flow above, or a session from a pose. Finished yoga sessions stay here for good."
+            : "Build a custom session or start a day from your plan. Finished sessions stay in your logbook for good."
+        }
       />
     );
   }
@@ -96,10 +110,16 @@ export function LogbookBody({
           <dd>{totals.sets.toLocaleString()}</dd>
         </div>
         <div>
-          <dt>Volume</dt>
+          <dt>{yoga ? "Poses" : "Volume"}</dt>
           <dd>
-            {Math.round(totals.volume).toLocaleString()}
-            <small> kg</small>
+            {yoga ? (
+              totals.poses.toLocaleString()
+            ) : (
+              <>
+                {Math.round(totals.volume).toLocaleString()}
+                <small> kg</small>
+              </>
+            )}
           </dd>
         </div>
         <div>
@@ -109,7 +129,8 @@ export function LogbookBody({
       </dl>
       <p className="logbook__note">
         <BookOpen size={14} aria-hidden="true" />
-        {groups.length} month{groups.length === 1 ? "" : "s"}, newest first. Open a session to see every set in it.
+        {groups.length} month{groups.length === 1 ? "" : "s"}, newest first. Open a session to see every{" "}
+        {yoga ? "pose and hold" : "set"} in it.
       </p>
 
       {groups.map((group) => (
@@ -138,8 +159,9 @@ export function LogbookBody({
                       <span className="logbook-row__title">
                         <strong>{w.title}</strong>
                         <small>
-                          {w.exercises.length} move{w.exercises.length === 1 ? "" : "s"} · {sets} set{sets === 1 ? "" : "s"}
-                          {volume > 0 ? ` · ${volume.toLocaleString()} kg` : ""}
+                          {w.exercises.length} {yoga ? "pose" : "move"}
+                          {w.exercises.length === 1 ? "" : "s"} · {sets} set{sets === 1 ? "" : "s"}
+                          {!yoga && volume > 0 ? ` · ${volume.toLocaleString()} kg` : ""}
                         </small>
                       </span>
                       <ChevronDown size={16} aria-hidden="true" className="logbook-row__chevron" />
@@ -183,30 +205,38 @@ export function LogbookBody({
 }
 
 /**
- * The whole training log, forever: every finished session grouped by month,
- * each one opening to show its exercises and every set. Nothing is trimmed or
- * hidden — the logbook is simply the list of `state.workouts`.
+ * The whole training log, forever: every finished session of one division
+ * (the gym or Yoga) grouped by month, each one opening to show its moves and
+ * every set. Nothing is trimmed or hidden — the gym sessions are the gym
+ * `state.workouts` and the yoga sessions are the yoga ones.
  */
 export function SessionLogbook({
   open,
   onClose,
   sessions,
   onDelete,
+  variant = "gym",
 }: {
   open: boolean;
   onClose: () => void;
   sessions: WorkoutSession[];
   onDelete?: (session: WorkoutSession) => void;
+  variant?: LogbookVariant;
 }) {
+  const yoga = variant === "yoga";
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title="Logbook"
-      description="Every session you finish is kept here for good — nothing is trimmed. Delete any you don't want, and it's gone for good."
+      title={yoga ? "Yoga logbook" : "Logbook"}
+      description={
+        yoga
+          ? "Every yoga session you finish is kept here for good — nothing is trimmed. Delete any you don't want, and it's gone for good."
+          : "Every gym session you finish is kept here for good — nothing is trimmed. Delete any you don't want, and it's gone for good."
+      }
       wide
     >
-      <LogbookBody sessions={sessions} onDelete={onDelete} />
+      <LogbookBody sessions={sessions} onDelete={onDelete} variant={variant} />
     </Modal>
   );
 }

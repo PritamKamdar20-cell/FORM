@@ -70,6 +70,12 @@ export interface WorkoutSession {
   startedAt?: number;
   /** Set when the session came from a saved plan, so the plan can track its place. */
   planId?: string;
+  /**
+   * Set when the session was started from a division other than gym. Yoga
+   * flows, custom flows and sessions started from a pose save `"yoga"`, so
+   * they stay in Yoga's session history and never land in the gym logbook.
+   */
+  division?: TrainingDivision;
 }
 
 export interface ActiveSession {
@@ -79,6 +85,8 @@ export interface ActiveSession {
   rest?: number;
   planId?: string;
   planDayId?: string;
+  /** Set when the session belongs to Yoga rather than the gym (see `WorkoutSession`). */
+  division?: TrainingDivision;
 }
 
 export type SplitKey = "ppl" | "upperlower" | "fullbody";
