@@ -1,4 +1,4 @@
-import type { AppState } from "../types";
+import type { AppState, ArcSeasonRecord } from "../types";
 import { picksCount, type WinterArcPick, type WinterArcPicks } from "./arcPicks";
 import {
   WINTER_ARC_EDITIONS,
@@ -7,6 +7,7 @@ import {
   arcChallengeKeys,
   arcCompleteKey,
   arcPickKey,
+  arcSeasonKeyOk,
   challengesForMonth,
   isArcPickTickKey,
   winterArcCompleteOpen,
@@ -135,7 +136,7 @@ function autoEditionFor(picks: WinterArcPicks | null | undefined, status: Winter
 
 /** "2026–27" style key check for seasons coming from the picks document. */
 function seasonKeyOk(season: string): boolean {
-  return /^\d{4}–\d{2}$/.test(season);
+  return arcSeasonKeyOk(season);
 }
 
 /**
@@ -254,39 +255,114 @@ function autoTally(season: string, picks: WinterArcPicks, saved: Record<string, 
 }
 
 /**
- * Every season for the Profile record, newest first: whether its season was
- * marked complete and how many of its challenges were tried. Seasons with
- * automatic YouTube picks (passed in from `/api/winter-arc?season=all`) count
- * their pick ticks; the rest use the hand-picked editions in the data.
+ * Completed / total count for one season from saved ticks. With the season's
+ * automatic picks it counts pick slots; otherwise it counts the hand-picked
+ * edition's challenges. { done: 0, total: 0 } when the season has neither.
+ */
+export function arcSeasonTally(
+  season: string,
+  picks: WinterArcPicks | null | undefined,
+  saved: Record<string, true>,
+): { done: number; total: number } {
+  if (picks && picks.season === season && picksCount(picks) > 0) {
+    const { tried, total } = autoTally(season, picks, saved);
+    return { done: tried, total };
+  }
+  const edition = WINTER_ARC_EDITIONS.find((e) => e.season === season);
+  if (edition) {
+    return {
+      done: edition.challenges.filter((c) => saved[arcChallengeKey(edition, c)] === true).length,
+      total: edition.challenges.length,
+    };
+  }
+  return { done: 0, total: 0 };
+}
+
+/**
+ * The record to keep for a season: its counts and whether it was marked
+ * complete (plus whether its list came from automatic YouTube picks, so the
+ * record can be shown by its season label without the picks). Null when the
+ * season has no list yet.
+ */
+export function arcRecordFor(
+  season: string,
+  picks: WinterArcPicks | null | undefined,
+  saved: Record<string, true>,
+): ArcSeasonRecord | null {
+  const auto = !!picks && picks.season === season && picksCount(picks) > 0;
+  const { done, total } = arcSeasonTally(season, picks, saved);
+  if (total <= 0) return null;
+  return { done, total, complete: saved[arcCompleteKey(season)] === true, auto };
+}
+
+/** `records` with the season's record stored; the same object when it already matches. */
+export function withArcRecord(
+  records: Record<string, ArcSeasonRecord> | undefined,
+  season: string,
+  record: ArcSeasonRecord | null,
+): Record<string, ArcSeasonRecord> {
+  const current = records ?? {};
+  if (!record) return current;
+  const prev = current[season];
+  if (prev && prev.done === record.done && prev.total === record.total && prev.complete === record.complete && prev.auto === record.auto) {
+    return current;
+  }
+  return { ...current, [season]: record };
+}
+
+/**
+ * Every season for the Profile record, newest first, labelled by its season
+ * key (e.g. "Winter Arc 2026–27"): whether its season was marked complete and
+ * how many of its challenges were completed. The record is kept for good in
+ * `state.arcRecords`, so a season stays listed with its counts even after its
+ * YouTube picks have expired from the server. While a season's picks are at
+ * hand (`/api/winter-arc?season=all`) its live pick ticks are counted; without
+ * picks the stored record is used, and older seasons with neither fall back to
+ * the hand-picked editions in the data.
  */
 export function winterArcRecord(
-  state: Pick<AppState, "arcChallenges">,
+  state: Pick<AppState, "arcChallenges"> & { arcRecords?: Record<string, ArcSeasonRecord> },
   picksList: WinterArcPicks[] | null = null,
 ): WinterArcRecordRow[] {
   const saved = state.arcChallenges ?? {};
+  const kept = state.arcRecords ?? {};
   const docs = new Map<string, WinterArcPicks>();
   for (const p of picksList ?? []) {
     if (p && seasonKeyOk(p.season) && picksCount(p) > 0) docs.set(p.season, p);
   }
-  const rows: WinterArcRecordRow[] = WINTER_ARC_EDITIONS.map((e) => {
-    const completed = saved[arcCompleteKey(e.season)] === true;
-    const auto = docs.get(e.season);
-    if (auto) {
-      const { tried, total } = autoTally(e.season, auto, saved);
-      return { season: e.season, theme: e.theme, completed, tried, total };
+  const seasons = new Set<string>([
+    ...WINTER_ARC_EDITIONS.map((e) => e.season),
+    ...Object.keys(kept),
+    ...docs.keys(),
+  ]);
+  const rows: WinterArcRecordRow[] = [];
+  for (const season of seasons) {
+    if (!seasonKeyOk(season)) continue;
+    const edition = WINTER_ARC_EDITIONS.find((e) => e.season === season);
+    const doc = docs.get(season);
+    const rec = kept[season];
+    const marked = saved[arcCompleteKey(season)] === true;
+    if (doc) {
+      const { tried, total } = autoTally(season, doc, saved);
+      rows.push({ season, theme: edition?.theme ?? AUTO_ARC_THEME, completed: marked, tried, total });
+    } else if (rec) {
+      // The stored record is what the season finished with: it outlives the picks in KV.
+      rows.push({
+        season,
+        theme: !rec.auto && edition ? edition.theme : AUTO_ARC_THEME,
+        completed: rec.complete || marked,
+        tried: rec.done,
+        total: rec.total,
+      });
+    } else if (edition) {
+      rows.push({
+        season,
+        theme: edition.theme,
+        completed: marked,
+        tried: edition.challenges.filter((c) => saved[arcChallengeKey(edition, c)] === true).length,
+        total: edition.challenges.length,
+      });
     }
-    return {
-      season: e.season,
-      theme: e.theme,
-      completed,
-      tried: e.challenges.filter((c) => saved[arcChallengeKey(e, c)] === true).length,
-      total: e.challenges.length,
-    };
-  });
-  for (const [season, doc] of docs) {
-    if (WINTER_ARC_EDITIONS.some((e) => e.season === season)) continue;
-    const { tried, total } = autoTally(season, doc, saved);
-    rows.push({ season, theme: AUTO_ARC_THEME, completed: saved[arcCompleteKey(season)] === true, tried, total });
   }
   return rows.sort((a, b) => (a.season < b.season ? 1 : a.season > b.season ? -1 : 0));
 }

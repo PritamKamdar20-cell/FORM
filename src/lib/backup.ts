@@ -11,7 +11,7 @@ import { normalizeState } from "./store";
 /** The part of the app's state that is backed up (the Clerk snapshot is not). */
 export type BackupData = Pick<
   AppState,
-  "profile" | "onboarded" | "food" | "water" | "workouts" | "active" | "plans" | "activities" | "pins" | "flows" | "arcChallenges"
+  | "profile" | "onboarded" | "food" | "water" | "workouts" | "active" | "plans" | "activities" | "pins" | "flows" | "arcChallenges" | "arcRecords"
 >;
 
 /** The file the backup API keeps at `users/<email>.json`. */
@@ -40,6 +40,7 @@ export function backupData(state: AppState): BackupData {
     pins: state.pins,
     flows: state.flows,
     arcChallenges: state.arcChallenges,
+    arcRecords: state.arcRecords,
   };
 }
 
@@ -68,6 +69,7 @@ export function hasLocalData(state: AppState): boolean {
     state.pins.length ||
     state.flows.length ||
     Object.keys(state.arcChallenges).length ||
+    Object.keys(state.arcRecords).length ||
     state.active ||
     Object.keys(state.water).length
   );

@@ -1,19 +1,26 @@
 import { useEffect, useState } from "react";
 import { Check, Snowflake } from "lucide-react";
-import type { AppState } from "../types";
+import type { AppState, ArcSeasonRecord } from "../types";
 import { fetchAllArcPicks, type WinterArcPicks } from "../lib/arcPicks";
 import { winterArcRecord } from "../lib/winterArc";
 
 /**
- * Profile card: one row for every Winter Arc season, newest first, keeping
- * only the record — how many challenges were completed. Saved ticks never
- * contain a video: an automatic pick is stored as month + slot. A season the
- * user marked complete on Today (from 18 February to the last day of
- * February) is flagged as a completed challenge. Seasons picked automatically
- * from YouTube (`/api/winter-arc?season=all`) count their pick ticks; the
- * hand-picked editions fill in when the Worker has no picks for a season.
+ * Profile card: one row for every Winter Arc season, newest first, labelled by
+ * its season ("Winter Arc 2026–27") and keeping only the record — how many
+ * challenges were completed. The record is stored with the user's data
+ * (`state.arcRecords`) and kept for good, so a season stays listed even after
+ * its YouTube picks are gone from the server. Saved ticks never contain a
+ * video: an automatic pick is stored as month + slot. A season the user marked
+ * complete on Today (from 18 February to the last day of February) is flagged
+ * as a completed challenge. Seasons picked automatically from YouTube
+ * (`/api/winter-arc?season=all`) count their pick ticks; the hand-picked
+ * editions fill in when the Worker has no picks for a season.
  */
-export function WinterRecordCard({ state }: { state: Pick<AppState, "arcChallenges"> }) {
+export function WinterRecordCard({
+  state,
+}: {
+  state: Pick<AppState, "arcChallenges"> & { arcRecords?: Record<string, ArcSeasonRecord> };
+}) {
   const [picks, setPicks] = useState<WinterArcPicks[]>([]);
   useEffect(() => {
     let alive = true;
@@ -52,7 +59,7 @@ export function WinterRecordCard({ state }: { state: Pick<AppState, "arcChalleng
       <p className="winter-record__note">
         {done > 0 ? `${done} completed season${done === 1 ? "" : "s"} saved with your data. ` : ""}
         Tick challenges on Today from 18 February to the season&rsquo;s last day, then mark the season complete. Every
-        season stays listed here.
+        season&rsquo;s record is saved with your data for good, labelled by its season.
       </p>
     </section>
   );

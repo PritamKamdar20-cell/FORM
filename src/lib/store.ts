@@ -3,7 +3,7 @@ import { useState, useEffect } from "react";
 import { birthDateFromAge } from "./age";
 import { sanitizePins } from "../data/activities";
 import { sanitizeFlows } from "../data/flows";
-import { sanitizeArcChallenges } from "../data/winterArc";
+import { sanitizeArcChallenges, sanitizeArcRecords } from "../data/winterArc";
 
 const KEY = "form.state.v1";
 
@@ -20,6 +20,7 @@ export const emptyState: AppState = {
   pins: [],
   flows: [],
   arcChallenges: {},
+  arcRecords: {},
 };
 
 type LegacyState = {
@@ -69,6 +70,7 @@ function normalize(parsed: StoredState): AppState {
     pins: sanitizePins(parsed.pins),
     flows: sanitizeFlows(parsed.flows),
     arcChallenges: sanitizeArcChallenges(parsed.arcChallenges),
+    arcRecords: sanitizeArcRecords(parsed.arcRecords),
     workouts: Array.isArray(parsed.workouts) ? parsed.workouts : [],
     food: Array.isArray(parsed.food) ? parsed.food : [],
     water: parsed.water && typeof parsed.water === "object" ? parsed.water : {},

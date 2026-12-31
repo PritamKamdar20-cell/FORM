@@ -308,10 +308,11 @@ async function writeBackup(
 /* ------------------------------------------------------------------ routes */
 
 /**
- * Keeps only the eleven data fields of a backup, in a fixed order, or returns
+ * Keeps only the twelve data fields of a backup, in a fixed order, or returns
  * null when the shape is wrong (the browser's Clerk snapshot is never stored).
  * Backups saved before pinned activities, custom flows or Winter Arc progress
- * existed have no `pins` / `flows` / `arcChallenges` and load with empty ones.
+ * existed have no `pins` / `flows` / `arcChallenges` / `arcRecords` and load
+ * with empty ones.
  */
 /**
  * Shape of a saved Winter Arc tick: "<season>:<challenge slug>" for the
@@ -320,6 +321,30 @@ async function writeBackup(
  * user's data, only which slots count as completed).
  */
 const ARC_TICK = /^\d{4}–\d{2}:(?:pick-(?:november|december|january|february)-[1-5]|(?!pick-)[a-z0-9-]{1,40})$/;
+
+/** Season key for the forever Winter Arc record: "2026–27" (second year follows the first). */
+const ARC_SEASON = /^(\d{4})–(\d{2})$/;
+
+/**
+ * Shape of a saved Winter Arc season record: `arcRecords["2026–27"]` is
+ * `{ done, total, complete, auto }` — counts only, never a video id.
+ */
+function cleanArcRecords(raw: unknown): Record<string, { done: number; total: number; complete: boolean; auto: boolean }> {
+  const out: Record<string, { done: number; total: number; complete: boolean; auto: boolean }> = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.min(400, Math.max(0, Math.trunc(v))) : 0);
+  for (const [season, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (Object.keys(out).length >= 60) break;
+    const m = ARC_SEASON.exec(season);
+    if (!m || Number(m[2]) !== (Number(m[1]) + 1) % 100) continue;
+    if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+    const v = value as Record<string, unknown>;
+    const total = count(v.total);
+    if (total <= 0) continue;
+    out[season] = { done: Math.min(total, count(v.done)), total, complete: v.complete === true, auto: v.auto === true };
+  }
+  return out;
+}
 
 export function cleanData(raw: unknown): Record<string, unknown> | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -341,6 +366,7 @@ export function cleanData(raw: unknown): Record<string, unknown> | null {
       if ((kept += 1) >= 400) break;
     }
   }
+  const arcRecords = cleanArcRecords(src.arcRecords);
   const flows = Array.isArray(src.flows)
     ? src.flows
         .filter((v): v is Record<string, unknown> => isRecord(v))
@@ -367,6 +393,7 @@ export function cleanData(raw: unknown): Record<string, unknown> | null {
     pins,
     flows,
     arcChallenges,
+    arcRecords,
   };
 }
 

@@ -118,6 +118,14 @@ edition in `src/data/winterArc.ts` instead.
   complete shows a tick, "Challenge completed · x of y tried" and a Completed tag; the others show
   how many of their challenges were completed. Automatic seasons count their pick ticks, so the
   record stays a count of completed challenges even though no video is ever saved in user data.
+- Every season's record is kept **for good, labelled by its season** (for example
+  "Winter Arc 2026–27"). The card copies each season's counts and completion mark into your saved
+  data as `arcRecords["2026–27"] = { done, total, complete, auto }` — whole counts only, never a
+  video id or title — as soon as the picks load and again on every tick or completion change. It
+  syncs and backs up with everything else (the backup has twelve data fields), so a season stays
+  listed in Profile with its counts even after its YouTube picks have expired from the Worker. When
+  a season's picks are live they are counted directly; without picks the stored record is shown;
+  seasons with neither fall back to the hand-picked editions.
 - Off season the card counts down to 1 November and shows the latest list. In a new season before
   the first picks land it says the list is on the way and still shows the last one.
 - Ticks are saved and backed up like everything else. Unknown ticks (anything that is not a
@@ -136,9 +144,15 @@ document per season (`arc-picks:v2:<season>`, expiring after 400 days) and a dai
   stored as soon as its preview opens, but `visibleArcMonths` keeps them out of the API until the
   1st of that month: upcoming months stay locked.
 - Each pick is one video for one topic from `ARC_TOPIC_PLANS` (five per month, twenty in all), and
-  the title must match the topic or say "Winter Arc". One video per topic and per channel, never a
-  video already stored, at least 90 seconds long (no Shorts or clips), and published **at most 15
-  days before it was picked**. The highest-scoring fresh video wins.
+  the title must match the topic or say "Winter Arc". The video has to **give a challenge to the
+  viewer**, not show the creator completing one: a title needs a second-person or invitation cue
+  ("you", "your", "try", "join", "accept", "who's in"…) and creator-diary titles ("I did 75 Soft
+  for 30 days", results, transformation, before-and-after, recap) are turned away unless the title
+  also invites the viewer in ("challenge yourself", "join me", "try this challenge", "your turn"…).
+  The search queries ask for challenges in every topic (for example "winter arc challenge",
+  "90 day challenge", "daily walking challenge", "dopamine detox challenge"). One video per topic
+  and per channel, never a video already stored, at least 90 seconds long (no Shorts or clips), and
+  published **at most 15 days before it was picked**. The highest-scoring fresh video wins.
 - With the `YOUTUBE_API_KEY` secret (YouTube Data API v3 key, restricted to YouTube Data API v3)
   the job uses the official search + videos endpoints; without it, or if the API quota runs out, it
   reads YouTube's public results page instead.

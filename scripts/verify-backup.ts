@@ -142,7 +142,7 @@ function envFor(overrides: Partial<Env> = {}): Env {
 const ARC_EDITION = WINTER_ARC_EDITIONS[0];
 const ARC_TICK = arcChallengeKey(ARC_EDITION, challengesForMonth(ARC_EDITION, "december")[0]);
 const TEN_FIELDS = ["profile", "onboarded", "food", "water", "workouts", "active", "plans", "activities", "pins", "flows"];
-const ELEVEN_FIELDS = [...TEN_FIELDS, "arcChallenges"];
+const TWELVE_FIELDS = [...TEN_FIELDS, "arcChallenges", "arcRecords"];
 
 function sampleState(over: Partial<AppState> = {}): AppState {
   return {
@@ -157,6 +157,7 @@ function sampleState(over: Partial<AppState> = {}): AppState {
     pins: ["football", "walk"],
     flows: [{ id: "flow1", name: "Morning stretch", rest: 15, minutes: 6, exercises: ["yoga-mountain", "cat-cow", "yoga-fold"], createdAt: 1700000000000 }],
     arcChallenges: { [ARC_TICK]: true },
+    arcRecords: { "2026–27": { done: 3, total: 20, complete: false, auto: true } },
     ...over,
   };
 }
@@ -173,15 +174,33 @@ const req = (method: string, path: string, token?: string, body?: unknown) =>
 
 check("cleanEmail lower-cases and trims, and rejects junk", cleanEmail("  Asha@Example.COM ") === "asha@example.com" && cleanEmail("not-an-email") === "" && cleanEmail("a b@c.d") === "" && cleanEmail("") === "" && cleanEmail(null) === "");
 check("backupPath stores one file per email under users/", backupPath("Asha@Example.com") === "users/asha%40example.com.json" && backupPath("a+b@x.com") === "users/a%2Bb%40x.com.json", backupPath("Asha@Example.com"));
-check("cleanData keeps the eleven data fields only (never the Clerk account snapshot)", (() => {
+check("cleanData keeps the twelve data fields only (never the Clerk account snapshot)", (() => {
   const d = cleanData({ ...backupData(sampleState()), account: { userId: "user_1" }, extra: 1 }) as Record<string, unknown> | null;
-  return !!d && JSON.stringify(Object.keys(d)) === JSON.stringify(ELEVEN_FIELDS) && JSON.stringify(d.pins) === JSON.stringify(["football", "walk"]) && JSON.stringify(d.flows) === JSON.stringify(sampleState().flows) && JSON.stringify(d.arcChallenges) === JSON.stringify({ [ARC_TICK]: true }) && !("account" in d) && !("extra" in d);
+  return !!d && JSON.stringify(Object.keys(d)) === JSON.stringify(TWELVE_FIELDS) && JSON.stringify(d.pins) === JSON.stringify(["football", "walk"]) && JSON.stringify(d.flows) === JSON.stringify(sampleState().flows) && JSON.stringify(d.arcChallenges) === JSON.stringify({ [ARC_TICK]: true }) && JSON.stringify(d.arcRecords) === JSON.stringify({ "2026–27": { done: 3, total: 20, complete: false, auto: true } }) && !("account" in d) && !("extra" in d);
 })());
-check("cleanData: an older backup without pins, flows or Winter Arc ticks loads with empty ones, and junk pins are dropped", (() => {
-  const { pins: _pins, flows: _flows, arcChallenges: _arc, ...legacy } = backupData(sampleState());
+check("cleanData: an older backup without pins, flows, Winter Arc ticks or records loads with empty ones, and junk pins are dropped", (() => {
+  const { pins: _pins, flows: _flows, arcChallenges: _arc, arcRecords: _rec, ...legacy } = backupData(sampleState());
   const old = cleanData(legacy) as Record<string, unknown> | null;
   const junk = cleanData({ ...backupData(sampleState()), pins: ["walk", 4, null, "swim"] }) as Record<string, unknown> | null;
-  return !!old && JSON.stringify(old.pins) === "[]" && JSON.stringify(old.flows) === "[]" && JSON.stringify(old.arcChallenges) === "{}" && !!junk && JSON.stringify(junk.pins) === JSON.stringify(["walk", "swim"]);
+  return !!old && JSON.stringify(old.pins) === "[]" && JSON.stringify(old.flows) === "[]" && JSON.stringify(old.arcChallenges) === "{}" && JSON.stringify(old.arcRecords) === "{}" && !!junk && JSON.stringify(junk.pins) === JSON.stringify(["walk", "swim"]);
+})());
+check("cleanData keeps only well-formed Winter Arc records (season keys like 2026–27, whole counts, done never above total, counts only — no video ids or titles)", (() => {
+  const { arcRecords: _rec, ...base } = backupData(sampleState());
+  const d = cleanData({
+    ...base,
+    arcRecords: {
+      "2026–27": { done: 30, total: 20, complete: true, auto: true, videoId: "dQw4w9WgXcQ", title: "x" },
+      "2025–26": { done: 4, total: 19, complete: false, auto: false },
+      "2024-25": { done: 1, total: 19, complete: false, auto: false },
+      "2026–29": { done: 1, total: 19, complete: false, auto: false },
+      "junk": { done: 1, total: 19, complete: false, auto: false },
+      "2028–29": { done: -3, total: "many", complete: "yes", auto: 1 },
+      "2029–30": { done: 2.7, total: 12.9, complete: 1, auto: "true" },
+      "2030–31": { done: 1 },
+    },
+  });
+  const rec = d ? (d as Record<string, unknown>).arcRecords as Record<string, Record<string, unknown>> : {};
+  return !!d && JSON.stringify(Object.keys(rec)) === JSON.stringify(["2026–27", "2025–26", "2029–30"]) && JSON.stringify(rec["2026–27"]) === JSON.stringify({ done: 20, total: 20, complete: true, auto: true }) && JSON.stringify(rec["2025–26"]) === JSON.stringify({ done: 4, total: 19, complete: false, auto: false }) && JSON.stringify(rec["2029–30"]) === JSON.stringify({ done: 2, total: 12, complete: false, auto: false }) && !JSON.stringify(d).includes("dQw4w9WgXcQ");
 })());
 check("cleanData keeps only well-formed Winter Arc ticks and drops junk (including old Arc Scout pick keys)", (() => {
   const { arcChallenges: _arc, ...base } = backupData(sampleState());
@@ -252,7 +271,7 @@ check("cleanData rejects missing or misshapen fields", cleanData(null) === null 
   const stored = f.repo.get("users/asha%40example.com.json");
   const doc = stored ? (JSON.parse(stored.text) as BackupFile) : null;
   check("PUT saves the backup under users/<email>.json", put.status === 200 && !!doc && doc.app === "form" && doc.version === 1 && doc.email === "asha@example.com" && doc.userId === "user_2abc" && doc.updatedAt === NOW, JSON.stringify(saved).slice(0, 120));
-  check("the file holds the profile, all logs and Winter Arc ticks, but not the Clerk snapshot", !!doc && doc.data.profile?.name === "Asha Rao" && doc.data.food.length === 1 && doc.data.water["2026-12-25"] === 750 && doc.data.workouts.length === 1 && doc.data.plans.length === 1 && doc.data.activities.length === 1 && JSON.stringify(doc.data.pins) === JSON.stringify(["football", "walk"]) && doc.data.flows.length === 1 && doc.data.flows[0].name === "Morning stretch" && JSON.stringify(doc.data.flows[0].exercises) === JSON.stringify(["yoga-mountain", "cat-cow", "yoga-fold"]) && JSON.stringify(doc.data.arcChallenges) === JSON.stringify({ [ARC_TICK]: true }) && !("account" in (doc.data as Record<string, unknown>)) && JSON.stringify(Object.keys(doc.data)) === JSON.stringify(ELEVEN_FIELDS));
+  check("the file holds the profile, all logs, Winter Arc ticks and records, but not the Clerk snapshot", !!doc && doc.data.profile?.name === "Asha Rao" && doc.data.food.length === 1 && doc.data.water["2026-12-25"] === 750 && doc.data.workouts.length === 1 && doc.data.plans.length === 1 && doc.data.activities.length === 1 && JSON.stringify(doc.data.pins) === JSON.stringify(["football", "walk"]) && doc.data.flows.length === 1 && doc.data.flows[0].name === "Morning stretch" && JSON.stringify(doc.data.flows[0].exercises) === JSON.stringify(["yoga-mountain", "cat-cow", "yoga-fold"]) && JSON.stringify(doc.data.arcChallenges) === JSON.stringify({ [ARC_TICK]: true }) && JSON.stringify(doc.data.arcRecords) === JSON.stringify({ "2026–27": { done: 3, total: 20, complete: false, auto: true } }) && !("account" in (doc.data as Record<string, unknown>)) && JSON.stringify(Object.keys(doc.data)) === JSON.stringify(TWELVE_FIELDS));
   check("the Worker response carries the saved backup", saved.backup.updatedAt === NOW && saved.backup.email === "asha@example.com");
 
   const get = await handle(req("GET", "/api/backup", token), envFor(), deps(f));
@@ -335,16 +354,16 @@ check("cleanData rejects missing or misshapen fields", cleanData(null) === null 
   const acc: SyncedAccount = sanitizeAccount({ userId: "user_2abc", name: "Asha Rao", email: "asha@example.com", methods: ["email"], signedInAt: 5 })!;
   const state = { ...sampleState(), active: { title: "Push", startedAt: 99, exercises: [] }, account: acc };
   const data = backupData(state);
-  check("backupData carries profile, onboarding, food, water, workouts, active, plans, activities, pins, flows and Winter Arc ticks — no account/version",
-    JSON.stringify(Object.keys(data)) === JSON.stringify(ELEVEN_FIELDS) && JSON.stringify(data.pins) === JSON.stringify(["football", "walk"]) && JSON.stringify(data.flows) === JSON.stringify(sampleState().flows) && JSON.stringify(data.arcChallenges) === JSON.stringify({ [ARC_TICK]: true }) && !("account" in (data as Record<string, unknown>)) && !("version" in (data as Record<string, unknown>)));
-  check("hasLocalData is false only on a truly fresh device", hasLocalData(emptyState) === false && hasLocalData({ ...emptyState, water: { "2026-12-25": 250 } }) === true && hasLocalData({ ...emptyState, plans: sampleState().plans }) === true && hasLocalData({ ...emptyState, arcChallenges: { [ARC_TICK]: true } }) === true && hasLocalData(sampleState()) === true);
+  check("backupData carries profile, onboarding, food, water, workouts, active, plans, activities, pins, flows, Winter Arc ticks and records — no account/version",
+    JSON.stringify(Object.keys(data)) === JSON.stringify(TWELVE_FIELDS) && JSON.stringify(data.pins) === JSON.stringify(["football", "walk"]) && JSON.stringify(data.flows) === JSON.stringify(sampleState().flows) && JSON.stringify(data.arcChallenges) === JSON.stringify({ [ARC_TICK]: true }) && JSON.stringify(data.arcRecords) === JSON.stringify({ "2026–27": { done: 3, total: 20, complete: false, auto: true } }) && !("account" in (data as Record<string, unknown>)) && !("version" in (data as Record<string, unknown>)));
+  check("hasLocalData is false only on a truly fresh device", hasLocalData(emptyState) === false && hasLocalData({ ...emptyState, water: { "2026-12-25": 250 } }) === true && hasLocalData({ ...emptyState, plans: sampleState().plans }) === true && hasLocalData({ ...emptyState, arcChallenges: { [ARC_TICK]: true } }) === true && hasLocalData({ ...emptyState, arcRecords: sampleState().arcRecords }) === true && hasLocalData(sampleState()) === true);
   check("canonicalJson ignores key order but not values", canonicalJson({ b: 1, a: [2, { d: 4, c: 3 }] }) === canonicalJson({ a: [2, { c: 3, d: 4 }], b: 1 }) && canonicalJson({ a: 1 }) !== canonicalJson({ a: 2 }));
   const restored = stateFromBackup(data as BackupData, emptyState);
-  check("stateFromBackup restores every log, the profile and Winter Arc ticks", restored.profile?.name === "Asha Rao" && restored.onboarded && restored.food.length === 1 && restored.water["2026-12-25"] === 750 && restored.workouts.length === 1 && restored.plans.length === 1 && restored.activities.length === 1 && JSON.stringify(restored.pins) === JSON.stringify(["football", "walk"]) && restored.flows.length === 1 && restored.flows[0].name === "Morning stretch" && JSON.stringify(restored.flows[0].exercises) === JSON.stringify(["yoga-mountain", "cat-cow", "yoga-fold"]) && JSON.stringify(restored.arcChallenges) === JSON.stringify({ [ARC_TICK]: true }) && restored.active?.title === "Push" && restored.version === 6);
-  check("an older backup without Winter Arc fields restores with empty ticks, and junk ticks or stray arcPicks are dropped on load", (() => {
-    const old = stateFromBackup({ ...(data as BackupData), arcChallenges: undefined } as BackupData, emptyState);
-    const dirty = stateFromBackup({ ...(data as BackupData), arcChallenges: { "2026–27:not-a-challenge": true, "2025–26:six-am-reset": true, junk: true }, arcPicks: [{ monthKey: "2026–27:november", videoId: "dQw4w9WgXcQ", title: "x", channel: "y", task: "z", addedAt: 1 }] } as unknown as BackupData, emptyState);
-    return JSON.stringify(old.arcChallenges) === "{}" && !("arcPicks" in old) && JSON.stringify(dirty.arcChallenges) === "{}" && !("arcPicks" in dirty);
+  check("stateFromBackup restores every log, the profile, Winter Arc ticks and records", restored.profile?.name === "Asha Rao" && restored.onboarded && restored.food.length === 1 && restored.water["2026-12-25"] === 750 && restored.workouts.length === 1 && restored.plans.length === 1 && restored.activities.length === 1 && JSON.stringify(restored.pins) === JSON.stringify(["football", "walk"]) && restored.flows.length === 1 && restored.flows[0].name === "Morning stretch" && JSON.stringify(restored.flows[0].exercises) === JSON.stringify(["yoga-mountain", "cat-cow", "yoga-fold"]) && JSON.stringify(restored.arcChallenges) === JSON.stringify({ [ARC_TICK]: true }) && JSON.stringify(restored.arcRecords) === JSON.stringify({ "2026–27": { done: 3, total: 20, complete: false, auto: true } }) && restored.active?.title === "Push" && restored.version === 6);
+  check("an older backup without Winter Arc fields restores with empty ticks and records, and junk ticks, junk records or stray arcPicks are dropped on load", (() => {
+    const old = stateFromBackup({ ...(data as BackupData), arcChallenges: undefined, arcRecords: undefined } as unknown as BackupData, emptyState);
+    const dirty = stateFromBackup({ ...(data as BackupData), arcChallenges: { "2026–27:not-a-challenge": true, "2025–26:six-am-reset": true, junk: true }, arcRecords: { "2026–27": { done: 9, total: 20, complete: true, auto: true, videoId: "dQw4w9WgXcQ" }, "bad": { done: 1, total: 2, complete: true, auto: false }, "2025–26": { done: 99, total: 19, complete: "yes", auto: 1 } }, arcPicks: [{ monthKey: "2026–27:november", videoId: "dQw4w9WgXcQ", title: "x", channel: "y", task: "z", addedAt: 1 }] } as unknown as BackupData, emptyState);
+    return JSON.stringify(old.arcChallenges) === "{}" && JSON.stringify(old.arcRecords) === "{}" && !("arcPicks" in old) && JSON.stringify(dirty.arcChallenges) === "{}" && JSON.stringify(dirty.arcRecords) === JSON.stringify({ "2026–27": { done: 9, total: 20, complete: true, auto: true }, "2025–26": { done: 19, total: 19, complete: false, auto: false } }) && !JSON.stringify(dirty).includes("dQw4w9WgXcQ") && !("arcPicks" in dirty);
   })());
   check("timed holds (seconds, no reps or weight) survive the backup clean and a restore unchanged", (() => {
     const timed = sampleState({
@@ -493,7 +512,7 @@ const flat = (s: string) => s.replace(/\s+/g, " ");
       if (url.hostname === "www.googleapis.com" && url.pathname === "/youtube/v3/search") {
         const q = url.searchParams.get("q") ?? "";
         const id = `yt${String(nextVideo++).padStart(9, "0")}`;
-        return Response.json({ items: [{ id: { videoId: id }, snippet: { title: `Winter Arc ${q} challenge day 1`, channelTitle: `Creator ${id}`, publishedAt: new Date(now.getTime() - 2 * 86_400_000).toISOString() } }] });
+        return Response.json({ items: [{ id: { videoId: id }, snippet: { title: `Try this Winter Arc ${q} challenge today`, channelTitle: `Creator ${id}`, publishedAt: new Date(now.getTime() - 2 * 86_400_000).toISOString() } }] });
       }
       if (url.hostname === "www.googleapis.com" && url.pathname === "/youtube/v3/videos") {
         const ids = (url.searchParams.get("id") ?? "").split(",").filter(Boolean);
@@ -506,9 +525,13 @@ const flat = (s: string) => s.replace(/\s+/g, " ");
 
   // Pure selection rules
   const topic0 = ARC_TOPIC_PLANS.november[0];
-  const fresh = (over: Partial<ArcVideo> = {}): ArcVideo => ({ videoId: "abcdefghijk", title: "Winter Arc rules that changed my life", channel: "Fresh Creator", views: 50_000, publishedAt: new Date(at(2026, 10, 20).getTime() - 3 * 86_400_000).toISOString(), durationSec: 600, ...over });
+  const fresh = (over: Partial<ArcVideo> = {}): ArcVideo => ({ videoId: "abcdefghijk", title: "Try these Winter Arc rules for 30 days", channel: "Fresh Creator", views: 50_000, publishedAt: new Date(at(2026, 10, 20).getTime() - 3 * 86_400_000).toISOString(), durationSec: 600, ...over });
   check("Winter Arc pick rules: rejects videos older than 15 days, Shorts, clips under 90 seconds, off-topic titles and reused channels; accepts a fresh on-topic video", scoreArcVideo(fresh(), topic0, at(2026, 10, 20)) !== null && scoreArcVideo(fresh({ publishedAt: new Date(at(2026, 10, 20).getTime() - 16 * 86_400_000).toISOString() }), topic0, at(2026, 10, 20)) === null && scoreArcVideo(fresh({ publishedAt: new Date(at(2026, 10, 20).getTime() - 15 * 86_400_000).toISOString() }), topic0, at(2026, 10, 20)) !== null && scoreArcVideo(fresh({ durationSec: 45 }), topic0, at(2026, 10, 20)) === null && scoreArcVideo(fresh({ title: "Winter Arc rules #shorts" }), topic0, at(2026, 10, 20)) === null && scoreArcVideo(fresh({ title: "My cooking recipe for pasta" }), topic0, at(2026, 10, 20)) === null && scoreArcVideo(fresh(), topic0, at(2026, 10, 20), [], ["fresh creator"]) === null && scoreArcVideo(fresh(), topic0, at(2026, 10, 20), ["abcdefghijk"]) === null && parseIsoDuration("PT1H2M3S") === 3723 && parseIsoDuration("PT10M5S") === 605);
-  const pageHtml = `<script>var ytInitialData = {"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[{"videoRenderer":{"videoId":"zzzzzzzzzz1","title":{"runs":[{"text":"Winter Arc rules"}]},"ownerText":{"runs":[{"text":"Page Channel"}]},"publishedTimeText":{"simpleText":"2 days ago"},"viewCountText":{"simpleText":"1,200 views"},"lengthText":{"simpleText":"12:30"}}}]}}]}}}}};</script>`;
+  const janTopic = ARC_TOPIC_PLANS.january[0];
+  const decNow = at(2026, 12, 20);
+  const decFresh = (title: string) => fresh({ title, publishedAt: new Date(decNow.getTime() - 3 * 86_400_000).toISOString() });
+  check("Winter Arc pick rules: titles must hand a challenge to the viewer (Try / Join / you), not a creator's diary (I did X for 30 days, results, transformation, recap) unless the title invites the viewer in", scoreArcVideo(fresh({ title: "Winter Arc rules that changed my life" }), topic0, at(2026, 10, 20)) === null && scoreArcVideo(decFresh("I did 75 Soft for 30 days"), janTopic, decNow) === null && scoreArcVideo(decFresh("My 30 day challenge results (before and after)"), janTopic, decNow) === null && scoreArcVideo(decFresh("My 75 Soft transformation"), janTopic, decNow) === null && scoreArcVideo(fresh({ title: "I completed the Winter Arc challenge — here's what you should know" }), topic0, at(2026, 10, 20)) === null && scoreArcVideo(decFresh("Try this 75 Soft challenge for 30 days"), janTopic, decNow) !== null && scoreArcVideo(decFresh("Join the 75 Soft challenge with me"), janTopic, decNow) !== null && scoreArcVideo(decFresh("I did 75 Soft for 30 days — challenge yourself"), janTopic, decNow) !== null && scoreArcVideo(decFresh("You should try 75 Soft for 30 days"), janTopic, decNow) !== null);
+  const pageHtml = `<script>var ytInitialData = {"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[{"videoRenderer":{"videoId":"zzzzzzzzzz1","title":{"runs":[{"text":"Try these Winter Arc rules for 30 days"}]},"ownerText":{"runs":[{"text":"Page Channel"}]},"publishedTimeText":{"simpleText":"2 days ago"},"viewCountText":{"simpleText":"1,200 views"},"lengthText":{"simpleText":"12:30"}}}]}}]}}}}};</script>`;
   const parsed = parseSearchPage(pageHtml, at(2026, 10, 20));
   check("Winter Arc public-page fallback parses video id, title, channel, age, views and length", parsed.length === 1 && parsed[0].videoId === "zzzzzzzzzz1" && parsed[0].channel === "Page Channel" && parsed[0].views === 1200 && parsed[0].durationSec === 750 && !!parsed[0].publishedAt && Math.round((at(2026, 10, 20).getTime() - Date.parse(parsed[0].publishedAt!)) / 86_400_000) === 2);
 

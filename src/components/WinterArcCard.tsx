@@ -10,7 +10,7 @@ import {
   winterArcStatus,
   type WinterArcMonthId,
 } from "../data/winterArc";
-import { setArcComplete, toggleArcChallenge, winterArcView } from "../lib/winterArc";
+import { arcRecordFor, setArcComplete, toggleArcChallenge, withArcRecord, winterArcView } from "../lib/winterArc";
 import { fetchArcPicks, type WinterArcPicks } from "../lib/arcPicks";
 
 type Confirm = (options: ConfirmOptions) => Promise<boolean>;
@@ -49,6 +49,9 @@ function shortDay(key: string): string {
  * picks are available it shows the hand-picked edition in the data. Ticks are
  * saved in `state.arcChallenges`, so they sync and back up like every other
  * log — and ticking opens only on 18 February, for the last days of the arc.
+ * Each season's counts are also copied into `state.arcRecords` (labelled by its
+ * season, e.g. "2026–27"): counts only, never a video, kept for good so the
+ * Profile record stays after the picks have gone from the server.
  */
 export function WinterArcCard({ state, update, now, confirm, picks: fixedPicks }: Props) {
   // The day the card is showing. Fixed when the card mounts (or passed in by a
@@ -74,6 +77,20 @@ export function WinterArcCard({ state, update, now, confirm, picks: fixedPicks }
   const shownSeason = edition ? winterArcSeasonStarting(edition.startYear) : inSeason ? status.season : status.next;
   const span = `${shortDay(shownSeason.start)} – ${shortDay(shownSeason.end)}`;
 
+  // Keep this season's record in saved data once its picks are known (and again
+  // whenever the counts change): the record then outlives the picks for good.
+  useEffect(() => {
+    if (!picks || !view.auto) return;
+    const record = arcRecordFor(seasonKey, picks, state.arcChallenges ?? {});
+    if (!record) return;
+    const prev = state.arcRecords?.[seasonKey];
+    if (prev && prev.done === record.done && prev.total === record.total && prev.complete === record.complete && prev.auto === record.auto) return;
+    update((s) => ({
+      ...s,
+      arcRecords: withArcRecord(s.arcRecords, seasonKey, arcRecordFor(seasonKey, picks, s.arcChallenges ?? {})),
+    }));
+  }, [picks, seasonKey, view.auto, state.arcChallenges, state.arcRecords, update]);
+
   const [month, setMonth] = useState<WinterArcMonthId>(view.openMonth);
   const active = view.months.find((m) => m.id === month) ?? view.months[0];
 
@@ -98,7 +115,14 @@ export function WinterArcCard({ state, update, now, confirm, picks: fixedPicks }
         })
       : true;
     if (!ok) return;
-    update((s) => ({ ...s, arcChallenges: toggleArcChallenge(s.arcChallenges ?? {}, key) }));
+    update((s) => {
+      const arcChallenges = toggleArcChallenge(s.arcChallenges ?? {}, key);
+      return {
+        ...s,
+        arcChallenges,
+        arcRecords: withArcRecord(s.arcRecords, seasonLabel, arcRecordFor(seasonLabel, picks, arcChallenges)),
+      };
+    });
   };
 
   /** Mark this season complete, or undo that, only after the user confirms. */
@@ -123,10 +147,14 @@ export function WinterArcCard({ state, update, now, confirm, picks: fixedPicks }
         )
       : true;
     if (!ok) return;
-    update((s) => ({
-      ...s,
-      arcChallenges: setArcComplete(s.arcChallenges ?? {}, seasonLabel, complete, picks ? [picks] : []),
-    }));
+    update((s) => {
+      const arcChallenges = setArcComplete(s.arcChallenges ?? {}, seasonLabel, complete, picks ? [picks] : []);
+      return {
+        ...s,
+        arcChallenges,
+        arcRecords: withArcRecord(s.arcRecords, seasonLabel, arcRecordFor(seasonLabel, picks, arcChallenges)),
+      };
+    });
   };
 
   const pickMonth = (id: WinterArcMonthId) => setMonth(id);

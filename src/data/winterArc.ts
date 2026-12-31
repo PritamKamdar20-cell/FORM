@@ -10,6 +10,7 @@
  * card shows the latest edition and says so. Everything here is plain data and
  * pure date logic so it can be unit-tested with fixed dates.
  */
+import type { ArcSeasonRecord } from "../types";
 
 /** The four arc months, in season order. `month` is the JS month index. */
 export const WINTER_ARC_MONTHS = [
@@ -420,6 +421,35 @@ export function arcPickKey(season: string, month: WinterArcMonthId, slot: number
 /** True for a saved tick of an automatic YouTube pick: "season:pick-<month>-<1-5>". */
 export function isArcPickTickKey(key: string): boolean {
   return /^\d{4}–\d{2}:pick-(?:november|december|january|february)-[1-5]$/.test(key);
+}
+
+/** True for a season key like "2026–27" (en dash, the second year follows the first). */
+export function arcSeasonKeyOk(season: string): boolean {
+  const m = /^(\d{4})–(\d{2})$/.exec(season);
+  return !!m && Number(m[2]) === (Number(m[1]) + 1) % 100;
+}
+
+/** At most this many seasons are kept in the forever record. */
+export const ARC_RECORD_MAX = 60;
+
+/**
+ * Keeps only well-formed Winter Arc records: a season key like "2026–27" and
+ * whole-number counts, done never above total. Anything else is dropped.
+ * Records hold counts only — never a video id or a title.
+ */
+export function sanitizeArcRecords(raw: unknown): Record<string, ArcSeasonRecord> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, ArcSeasonRecord> = {};
+  const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.min(400, Math.max(0, Math.trunc(v))) : 0);
+  for (const [season, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (Object.keys(out).length >= ARC_RECORD_MAX) break;
+    if (!arcSeasonKeyOk(season) || !value || typeof value !== "object" || Array.isArray(value)) continue;
+    const v = value as Record<string, unknown>;
+    const total = count(v.total);
+    if (total <= 0) continue;
+    out[season] = { done: Math.min(total, count(v.done)), total, complete: v.complete === true, auto: v.auto === true };
+  }
+  return out;
 }
 
 /**

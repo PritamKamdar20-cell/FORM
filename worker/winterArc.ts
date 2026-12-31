@@ -21,6 +21,10 @@
  * - The video was published at most 15 days before it was picked, is not a
  *   Short or clip (at least 90 seconds) and is not a speech, podcast or
  *   compilation.
+ * - The video hands a challenge to the viewer ("try this for 30 days", "join
+ *   the challenge", "you should..."), not a diary of the creator completing
+ *   it ("I did 75 Soft for 30 days", results / transformation / recap titles
+ *   are turned away).
  * - The title has to match the topic or say "Winter Arc"; the topic decides
  *   the one-line challenge task.
  *
@@ -47,16 +51,16 @@ export interface ArcTopic {
 /** Five topics for each month. Every topic belongs to one month only. */
 export const ARC_TOPIC_PLANS: Record<WinterArcMonthId, ArcTopic[]> = {
   november: [
-    { id: "winter-arc-rules", label: "Winter Arc rules", query: "winter arc rules", keywords: ["winter arc", "winter lock", "lock in"], task: "Watch, then write your three winter arc rules and non-negotiables." },
-    { id: "90-day-plan", label: "90-day plan", query: "winter arc 90 day plan", keywords: ["90 day", "90-day", "90 days", "90days", "three months"], task: "Block 30 minutes a day for the next 90 days." },
-    { id: "november-reset", label: "November reset", query: "monthly reset routine", keywords: ["reset", "restart", "fresh start"], task: "Do a November reset: tidy your space, plan your week, set a bedtime." },
-    { id: "phone-free-mornings", label: "Phone-free mornings", query: "no phone morning routine", keywords: ["no phone", "phone in the morning", "without your phone", "first hour"], task: "No phone for the first 30 minutes after waking." },
-    { id: "daily-walk", label: "Daily walk", query: "daily walking habit", keywords: ["walk", "walking", "steps"], task: "Walk 20 minutes outside every day." },
+    { id: "winter-arc-rules", label: "Winter Arc rules", query: "winter arc challenge", keywords: ["winter arc", "winter lock", "lock in"], task: "Watch, then write your three winter arc rules and non-negotiables." },
+    { id: "90-day-plan", label: "90-day plan", query: "90 day challenge", keywords: ["90 day", "90-day", "90 days", "90days", "three months"], task: "Block 30 minutes a day for the next 90 days." },
+    { id: "november-reset", label: "November reset", query: "monthly reset challenge", keywords: ["reset", "restart", "fresh start"], task: "Do a November reset: tidy your space, plan your week, set a bedtime." },
+    { id: "phone-free-mornings", label: "Phone-free mornings", query: "no phone morning challenge", keywords: ["no phone", "phone in the morning", "without your phone", "first hour"], task: "No phone for the first 30 minutes after waking." },
+    { id: "daily-walk", label: "Daily walk", query: "daily walking challenge", keywords: ["walk", "walking", "steps"], task: "Walk 20 minutes outside every day." },
   ],
   december: [
     { id: "early-mornings", label: "Early mornings", query: "5am morning routine challenge", keywords: ["5am", "5 am", "6am", "6 am", "morning routine", "early morning"], task: "Wake up at 6 AM for seven days straight." },
     { id: "no-sugar", label: "No sugar", query: "no sugar challenge 30 days", keywords: ["no sugar", "quit sugar", "sugar free", "sugar-free", "without sugar", "no-sugar"], task: "Skip added sugar — sweets, soda, sugary drinks — for 30 days." },
-    { id: "dopamine-detox", label: "Dopamine detox", query: "dopamine detox", keywords: ["dopamine"], task: "Take a 48-hour dopamine detox: no short-form video, no endless scrolling." },
+    { id: "dopamine-detox", label: "Dopamine detox", query: "dopamine detox challenge", keywords: ["dopamine"], task: "Take a 48-hour dopamine detox: no short-form video, no endless scrolling." },
     { id: "winter-habits", label: "Winter habits", query: "build habits discipline challenge", keywords: ["habits", "habit", "discipline"], task: "Pick three habits from the video and keep them until the new year." },
     { id: "workout-streak", label: "Workout streak", query: "30 day workout challenge", keywords: ["workout", "gym", "exercise", "training"], task: "Move for 30 minutes every day this month — home workout, gym or a brisk walk." },
   ],
@@ -192,9 +196,49 @@ const ARC_WORDS = ["winter arc", "winter lock", "lock in"];
 const DISCOURAGED = ["motivational speech", "speeches", "compilation", "podcast", "interview"];
 
 /**
+ * The video has to hand a challenge to the viewer: second person ("you",
+ * "your", "yourself") or an invitation ("try", "join", "accept", "start",
+ * "challenge yourself", "who's in"...). A title without any of these is about
+ * the creator, not the viewer, and is not picked.
+ */
+const VIEWER_CUES: RegExp[] = [
+  /\b(?:you|your|yours|yourself|yourselves|u|ur)\b/,
+  /\b(?:try|join|accept|start|begin|commit|do this|let'?s|lets|who'?s in|who'?s with|your turn|here'?s (?:your|the|a) challenge|new challenge|challenge for)\b/,
+];
+/** A title that clearly gives the viewer a challenge to take on (scores higher). */
+const CHALLENGE_INVITE: RegExp[] = [
+  /\bi (?:challenge|dare) you\b/,
+  /\bchallenge yourself\b/,
+  /\byour turn\b/,
+  /\bwho'?s (?:in|with)\b/,
+  /\bjoin (?:me|us|the|this)\b/,
+  /\btake (?:on |the |this |my |a )?challenge\b/,
+  /\b(?:try|start|do) (?:this|it|the|your|a|my)\b[^.!?]{0,28}\bchallenge\b/,
+  /\bchallenge (?:for|to) (?:you|u)\b/,
+  /\btry (?:this|it)\b/,
+  /\bthis is your sign\b/,
+  /\bhere'?s (?:your|a) challenge\b/,
+];
+/**
+ * Videos about the YouTuber completing the challenge themselves: "I did 75
+ * Soft for 30 days", "my 30 day results", "transformation", "recap"... They
+ * are only accepted when the title explicitly invites the viewer to take the
+ * challenge on (CHALLENGE_INVITE); otherwise they are rejected.
+ */
+const CREATOR_DIARY: RegExp[] = [
+  /\bi (?:did|tried|completed|finished|survived|attempted|ran|quit|gave up|started|failed)\b/,
+  /\bi(?:'ve|'m| am| have)\b.{0,30}\b(?:doing|done|completed|finished|tried|started|quitting|trying|survived|failed)\b/,
+  /\bmy\b.{0,28}\b(?:challenge|journey|experience|results?|transformation|progress|recap|review|update|verdict)\b/,
+  /\b(?:results?|transformation|before (?:and|&) after|what happened|i survived|challenge completed|i failed|verdict|recap)\b/,
+  /\bday \d+ (?:results?|update|recap)\b/,
+];
+
+/**
  * Scores one video for one topic, or returns null when it must not be picked:
  * wrong id, already used, a Short, shorter than 90 seconds, published more
- * than 15 days before `now`, or not about this topic or Winter Arc at all.
+ * than 15 days before `now`, not about this topic or Winter Arc at all, not
+ * addressed to the viewer (no "you" / "try" / "join"), or a creator diary
+ * ("I did it", results, transformation) without an explicit challenge invite.
  */
 export function scoreArcVideo(
   video: ArcVideo,
@@ -227,9 +271,18 @@ export function scoreArcVideo(
   // Neither the topic nor Winter Arc wording: probably not a challenge video.
   if (!onTopic && !arc) return null;
 
+  // A challenge for the viewer, not a diary of the creator finishing one.
+  const viewer = VIEWER_CUES.some((re) => re.test(lower));
+  const invite = CHALLENGE_INVITE.some((re) => re.test(lower));
+  const diary = CREATOR_DIARY.some((re) => re.test(lower));
+  if (!viewer) return null;
+  if (diary && !invite) return null;
+
   let raw = 0;
   if (onTopic) raw += 25;
   if (arc) raw += 20;
+  raw += 15;
+  if (invite) raw += 10;
 
   // Views on a log scale: 1K ≈ 15, 100K ≈ 25, 1M+ ≈ 30.
   const views = Math.max(0, Math.round(Number.isFinite(video.views) ? video.views : 0));
@@ -248,7 +301,7 @@ export function scoreArcVideo(
 
   if (DISCOURAGED.some((w) => hasWords(lower, w))) raw -= 8;
 
-  const best = 25 + 20 + 30 + 25 + 8;
+  const best = 25 + 20 + 15 + 10 + 30 + 25 + 8;
   const score = Math.max(0, Math.min(100, Math.round((raw / best) * 100)));
   return {
     videoId,

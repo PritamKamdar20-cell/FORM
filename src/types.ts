@@ -210,8 +210,27 @@ export interface AppState {
    * starts unticked.
    */
   arcChallenges: Record<string, true>;
+  /**
+   * Winter Arc record kept for good, keyed by season ("2026–27"): the counts
+   * each season finished with, so a season stays listed by its label even
+   * after its YouTube picks are gone from the server. Counts only — never a
+   * video id.
+   */
+  arcRecords: Record<string, ArcSeasonRecord>;
   /** Signed-in Clerk account synced into this browser, if any. */
   account?: SyncedAccount;
+}
+
+/** One Winter Arc season's saved record: counts only, labelled by its season key (e.g. "2026–27"). */
+export interface ArcSeasonRecord {
+  /** Challenges completed in the season. */
+  done: number;
+  /** Challenges the season's list had. */
+  total: number;
+  /** True when the season was marked as a completed challenge. */
+  complete: boolean;
+  /** True when the season's list came from automatic YouTube picks (so it is not in the hand-picked data). */
+  auto: boolean;
 }
 
 export type ExerciseGroup = "push" | "pull" | "legs" | "core" | "cardio" | "mobility" | "yoga";
