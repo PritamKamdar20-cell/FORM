@@ -172,6 +172,18 @@ export function CoachView({
     setRenamingId(null);
   };
 
+  // Below 900px the open history list replaces the conversation. It only
+  // counts as open while there is a list to show, so the panel can never be
+  // left empty when the last chat is deleted (the delete handler also closes
+  // it, and deletes the chat on screen return to the conversation).
+  const historyShown = historyOpen && chats.length > 0;
+
+  const deleteChat = (id: string) => {
+    onDeleteChat(id);
+    if (id === activeChatId || chats.length <= 1) setHistoryOpen(false);
+    setRenamingId((current) => (current === id ? null : current));
+  };
+
   const startRename = (chatToRename: CoachChat) => {
     setRenamingId(chatToRename.id);
     setRenameDraft(chatToRename.title);
@@ -210,13 +222,13 @@ export function CoachView({
               type="button"
               className="btn btn--ghost coach-head-btn coach-head-btn--hist"
               onClick={() => setHistoryOpen((v) => !v)}
-              aria-expanded={historyOpen}
+              aria-expanded={historyShown}
               aria-controls="coach-history"
             >
               <History size={15} aria-hidden="true" /> Chats <span className="coach-head-count">{chats.length}</span>
             </button>
             {activeChat && (
-              <button type="button" className="btn btn--ghost coach-head-btn" onClick={() => onDeleteChat(activeChat.id)}>
+              <button type="button" className="btn btn--ghost coach-head-btn" onClick={() => deleteChat(activeChat.id)}>
                 <Trash2 size={15} aria-hidden="true" /> Delete chat
               </button>
             )}
@@ -225,7 +237,7 @@ export function CoachView({
       </header>
 
       <div className="coach-grid">
-        <section className={`panel chat-panel${historyOpen ? " is-history-open" : ""}`} aria-label="Coach chat">
+        <section className={`panel chat-panel${historyShown ? " is-history-open" : ""}`} aria-label="Coach chat">
           <div className="chat-head">
             <span className="chat-head__icon" aria-hidden="true">
               <Sparkles size={17} />
@@ -333,7 +345,7 @@ export function CoachView({
                               <button
                                 type="button"
                                 className="icon-btn icon-btn--danger"
-                                onClick={() => onDeleteChat(c.id)}
+                                onClick={() => deleteChat(c.id)}
                                 aria-label={`Delete chat ${c.title}`}
                                 title="Delete chat"
                               >
